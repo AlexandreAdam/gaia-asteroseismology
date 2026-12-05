@@ -19,7 +19,7 @@ only a larger encoder under the same training can. For 24 detected stars of the 
 is trained (the same stars for both arms):
 
 * **the exact posterior**, once per star, by the ensemble on the exact likelihood with the heavy-tailed (Cauchy)
-  outlier component (``amortized.exact.OUTLIER_DOF``), 32 walkers × 1000 steps (200 discarded), thinned to its
+  outlier component (``instrument_model.OUTLIER_DOF``), 32 walkers × 1000 steps (200 discarded), thinned to its
   autocorrelation time for the distribution tests;
 * **the head at each checkpoint**, 256 draws and their density under three solvers of the probability-flow ODE: RK4 at
   512 steps (the reference), RK4 at 128 and Heun at 32; the draws of every solver from the same noise, so that their

@@ -103,10 +103,10 @@ def test_an_empty_bin_never_turns_the_outliers_off():
     eps = np.array([[0.01, np.nan], [np.nan, np.nan], [0.03, np.nan]])
     m = fit.InstrumentFit(np.array(EDGES), np.array([-np.inf, 1.0, np.inf]),
                           np.full((3, 2), 1e-3), np.zeros((3, 2)), eps, np.ones((3, 2), np.int64))
-    from gaia_asteroseismology.star_inference.star_stage import base_instrument
-    assert m.instrument_for(1, 12.75, 0.5, base_instrument()).outlier_rate == 0.03         # its own bin
+    from gaia_asteroseismology.star_inference.instrument_model import likelihood_instrument
+    assert m.instrument_for(1, 12.75, 0.5, likelihood_instrument()).outlier_rate == 0.03         # its own bin
     assert m.outlier_rate(11.0, 0.5) in (0.01, 0.03)                                        # the nearest fitted
-    assert m.instrument_for(1, 11.0, 1.5, base_instrument()).outlier_rate == pytest.approx(0.02)   # the median
+    assert m.instrument_for(1, 11.0, 1.5, likelihood_instrument()).outlier_rate == pytest.approx(0.02)   # the median
     with pytest.raises(ValueError, match="bin is unknown"):
         m.instrument_for(1, np.nan, 0.5)
     none = fit.InstrumentFit(np.array(EDGES), np.array([-np.inf, np.inf]), np.full((3, 1), 1e-3), np.zeros((3, 1)),

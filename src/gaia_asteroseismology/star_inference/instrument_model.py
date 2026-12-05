@@ -33,7 +33,10 @@ once (M5b); in a single star's likelihood they are fixed **inputs**, collected h
       y_bj ← y_bj − d_b(t_j).
 
 Until M5b estimates them, the defaults are neutral: j = 0, no outliers, no drift, no bad
-epochs. A per-star *excess* noise, beyond the instrument's, is a separate, provisional object-level
+epochs. **The likelihood's outlier component** is fixed here once (``OUTLIER_SCALE``, ``OUTLIER_FLOOR``,
+``OUTLIER_DOF``: a Cauchy of width max(10 σ_j, 0.1), lab notebook A37), and every per-star likelihood starts from
+``likelihood_instrument`` (design/single_source_of_truth.md, R3); the instrument fit's own outlier component and the
+network's input mixture (``amortized.input_mixture``, frozen with the trained networks) are separate on purpose. A per-star *excess* noise, beyond the instrument's, is a separate, provisional object-level
 term (``noise_models.StarNoise``, off by default; whether it is needed is the subject of a
 miscalibration study).
 
@@ -53,6 +56,9 @@ code                       math        meaning
 ``bad_epochs``             [t₀, t₁]    windows of shared bad epochs [d], shape (n, 2)
 ``bad_epoch_outlier_rate`` ε_bad       outlier prior of a row inside a bad epoch
 ``drift``                  d_b(t)      calibration drift per band [relative flux]
+``OUTLIER_SCALE``          k           the likelihood's outlier width per reported error (10)
+``OUTLIER_FLOOR``          o_min       the likelihood's smallest outlier width (0.1) [relative flux]
+``OUTLIER_DOF``            ν           the likelihood's outlier degrees of freedom (1: a Cauchy)
 =========================  ==========  =========================================================
 
 Reference: the model and the code (notes/model), Chapter B3, "The instrument level".
@@ -62,6 +68,8 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 import numpy as np
+
+OUTLIER_SCALE, OUTLIER_FLOOR, OUTLIER_DOF = 10.0, 0.1, 1.0      # the likelihood's outlier component (A37)
 
 
 @dataclass(frozen=True)
@@ -137,7 +145,7 @@ class InstrumentModel:
 
     def outlier_variance(self, sigma) -> np.ndarray:
         """o_j² = max(k σ_j, o_min)²."""
-        return np.maximum(self.outlier_scale * np.asarray(sigma, float), self.outlier_floor) ** 2
+        return outlier_variance(sigma, self.outlier_scale, self.outlier_floor)
 
     def outlier_dofs(self, n: int) -> np.ndarray:
         """ν per row (the same for every row)."""
@@ -154,6 +162,18 @@ class InstrumentModel:
                             & (t[:, None] <= self.bad_epochs[None, :, 1]), axis=1)
             rate[inside] = self.bad_epoch_outlier_rate
         return rate
+
+
+def likelihood_instrument(outlier_rate: float = 0.0, outlier_floor: float = OUTLIER_FLOOR) -> InstrumentModel:
+    """The per-star likelihood's instrument before a star's own terms (module docstring): the outlier component a
+    Cauchy of width max(10 σ, o_min), ε ``outlier_rate``."""
+    return InstrumentModel(outlier_rate=outlier_rate, outlier_scale=OUTLIER_SCALE, outlier_floor=outlier_floor,
+                           outlier_dof=OUTLIER_DOF)
+
+
+def outlier_variance(sigma, outlier_scale: float, outlier_floor: float) -> np.ndarray:
+    """o² = max(k σ, o_min)²: an outlier row's extra variance."""
+    return np.maximum(outlier_scale * np.asarray(sigma, float), outlier_floor) ** 2
 
 
 def error_curve_variance(curve, sigma) -> np.ndarray:

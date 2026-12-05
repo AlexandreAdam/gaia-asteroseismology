@@ -66,11 +66,10 @@ def select_star(i: int, n_stars: int, snr_lo: float = 0.05, snr_hi: float = 30.0
     mixture of the reference likelihood. Returns (S/N, θ (7,), StarData)."""
     from ..amortized.domain import T1_BOX as T1  # the simulated box (2026-12-02)
     from ..amortized.domain import in_domain, observables
-    from ..amortized.exact import OUTLIER_DOF
     from ..amortized.stream import challenge_config, draw_stars, stream_rng
     from ..simulation.template_prior import TemplatePrior
     from ..star_inference.evidence_pipeline import star_data
-    from ..star_inference.instrument_model import InstrumentModel
+    from ..star_inference.instrument_model import likelihood_instrument
     a40 = i < A40_STARS
     n, seed = (400, 5) if a40 else (n_draw, 6)
     tokens, lcf, _ = draw_stars(n, stream_rng(seed, "validation", 0), library=_library(), split="validation",
@@ -87,7 +86,7 @@ def select_star(i: int, n_stars: int, snr_lo: float = 0.05, snr_hi: float = 30.0
             free = np.array([q for q in ok if q not in used and snr[q] > 0])
             k = free[np.argmin(np.abs(np.log(snr[free]) - np.log(t)))]
             used.add(int(k))
-    inst = InstrumentModel(outlier_rate=challenge_config(1).outlier_rate, outlier_floor=0.1, outlier_dof=OUTLIER_DOF)
+    inst = likelihood_instrument(challenge_config(1).outlier_rate)
     star = star_data(lcf.lightcurves[k], lcf.sources[k], instrument=inst, bands=("G",))
     return float(snr[k]), np.asarray(tokens[k].theta, float), star
 
@@ -246,13 +245,12 @@ def select_stratified(i: int, edges, per_stratum, n_draw: int = 6000, seed: int 
     j-th star of its cell among ``n_draw`` validation draws of ``seed`` kept in T1's domain, in draw order (so a cell's
     stars are T1's own mix of ν_max and Q). G band only, the outlier mixture of the reference likelihood. Returns (S/N,
     θ (7,), StarData, cell, the star's tokens for a network head)."""
-    from ..amortized.exact import OUTLIER_DOF
     from ..amortized.stream import challenge_config
     from ..star_inference.evidence_pipeline import star_data
-    from ..star_inference.instrument_model import InstrumentModel
+    from ..star_inference.instrument_model import likelihood_instrument
     tokens, lcf, snr, _, _ = selection_pool(n_draw, seed, lsp, donors, donor_kind)
     q, k, _ = selection_index(i, edges, per_stratum, n_draw, seed, epoch_edges, lsp, donors, donor_kind)
-    inst = InstrumentModel(outlier_rate=challenge_config(1).outlier_rate, outlier_floor=0.1, outlier_dof=OUTLIER_DOF)
+    inst = likelihood_instrument(challenge_config(1).outlier_rate)
     star = star_data(lcf.lightcurves[q], lcf.sources[q], instrument=inst, bands=("G",))
     return float(snr[q]), np.asarray(tokens[q].theta, float), star, int(k), tokens[q]
 

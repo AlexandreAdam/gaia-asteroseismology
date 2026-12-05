@@ -116,7 +116,6 @@ MIN_REFERENCE_SECONDS = 60.0                                    # a reference's 
 MAX_REFERENCES = 3
 LSP_MERGE = 1.0                                                 # nats: references with indistinguishable LSPs merged
 N_U_PROFILE = 10                                                # adaptive_grid.N_U
-OUTLIER_FLOOR, OUTLIER_DOF = 0.1, 1.0                           # the likelihood's outlier component (A37)
 MIN_ROWS = 20
 METHODS = ("grid",)
 QUANTILES = (0.16, 0.5, 0.84)
@@ -147,12 +146,6 @@ BOUNDS = ("x_lo", "x_hi", "u_lo", "u_hi", "log_mass")
 AMPLITUDE = ("a_hat", "a_sd")                                   # each cell's and draw's Â and σ_Â (audit A1)
 S_PROFILE = "s_profile"                                         # each cell's log L per node of s less its own (A1)
 N_S_MAX = 9                                                     # the s profile's stored width (NaN-padded)
-
-
-def base_instrument(outlier_rate: float = 0.0):
-    """The likelihood's instrument before a star's own terms: the outlier component a Cauchy, width floor 0.1."""
-    from .instrument_model import InstrumentModel
-    return InstrumentModel(outlier_rate=outlier_rate, outlier_floor=OUTLIER_FLOOR, outlier_dof=OUTLIER_DOF)
 
 
 def blend_mixture(log_l, teff, g_mag, ra, dec, prior=None) -> tuple[np.ndarray, np.ndarray]:

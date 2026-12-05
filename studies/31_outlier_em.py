@@ -19,7 +19,7 @@ model calls for, removed it on those stars. So every star is measured at three f
 flux).
 
 **v2 (2026-11-20, T1.3).** Since T1.3e the outlier component is a Student-t, a Cauchy (ν = 1) in the reference likelihood
-(``amortized.exact.OUTLIER_DOF``), and the exact check handles it (``mixture_check``: importance sampling over the
+(``instrument_model.OUTLIER_DOF``), and the exact check handles it (``mixture_check``: importance sampling over the
 indicators and each outlier's variance scale). The measurement is redone with the Cauchy, at floors 0 and 0.1, and from
 two starts of the EM: "zero" (every row an inlier, the code's default) and "robust" (``star_likelihood.robust_start``:
 each band's marginal mixture). Numbers ``oemCauchy…`` (``oemCauchyZeroZero…``: floor 0, start zero; ``…ZeroRobust…``,
@@ -43,7 +43,10 @@ from gaia_asteroseismology.observations.hdf5_files import lightcurves_from_excha
 from gaia_asteroseismology.simulation.epoch_library import build_epoch_library
 from gaia_asteroseismology.simulation.template_prior import TemplatePrior
 from gaia_asteroseismology.star_inference.evidence_pipeline import star_data
-from gaia_asteroseismology.star_inference.instrument_model import InstrumentModel
+from gaia_asteroseismology.star_inference.instrument_model import (
+    InstrumentModel,
+    likelihood_instrument,
+)
 from gaia_asteroseismology.star_inference.mixture_check import exact_mixture_loglike
 from gaia_asteroseismology.star_inference.signal_models import NestedTemplate, solver_factory
 from gaia_asteroseismology.star_inference.star_likelihood import fit_noise
@@ -83,8 +86,7 @@ def draws(theta, rng):
 
 
 def one(star, theta, rate, floor, key, start="zero"):
-    from gaia_asteroseismology.amortized.exact import OUTLIER_DOF
-    inst = InstrumentModel(outlier_rate=rate, outlier_floor=floor, outlier_dof=OUTLIER_DOF)
+    inst = likelihood_instrument(rate, floor)
     th = dict(zip(PARAMS, theta, strict=True))
     make = solver_factory(NestedTemplate(), (th["frequency"], th["linewidth"], 0.0, 1.0), th["amplitude"], star.t,
                           star.band, (1.0, th["ratio_bp"], th["ratio_rp"]))

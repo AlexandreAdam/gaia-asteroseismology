@@ -54,19 +54,18 @@ SQ2PI = np.sqrt(2 * np.pi)
 def stars8():
     """The first run's eight stars: simulated T1 stars, G band only, spread in log S/N from 0.3 to 30."""
     from gaia_asteroseismology.amortized.domain import T1, in_domain, observables
-    from gaia_asteroseismology.amortized.exact import OUTLIER_DOF
     from gaia_asteroseismology.amortized.stream import challenge_config, draw_stars, stream_rng
     from gaia_asteroseismology.simulation.epoch_library import build_epoch_library
     from gaia_asteroseismology.simulation.template_prior import TemplatePrior
     from gaia_asteroseismology.star_inference.evidence_pipeline import star_data
-    from gaia_asteroseismology.star_inference.instrument_model import InstrumentModel
+    from gaia_asteroseismology.star_inference.instrument_model import likelihood_instrument
     lib = build_epoch_library(300, np.random.default_rng(5), split_seed=2026)
     tokens, lcf, _ = draw_stars(400, stream_rng(5, "validation", 0), library=lib, split="validation",
                                 prior=TemplatePrior())
     snr = np.array([t.theta[0] / np.median(t.values[:, 1]) for t in tokens])
     ok = np.flatnonzero(in_domain(observables(tokens), T1))
     pick = [ok[np.argmin(np.abs(np.log(snr[ok]) - np.log(t)))] for t in np.geomspace(0.3, 30, 8)]
-    inst = InstrumentModel(outlier_rate=challenge_config(1).outlier_rate, outlier_floor=0.1, outlier_dof=OUTLIER_DOF)
+    inst = likelihood_instrument(challenge_config(1).outlier_rate)
     return [(float(snr[k]), np.asarray(tokens[k].theta, float),
              star_data(lcf.lightcurves[k], lcf.sources[k], instrument=inst, bands=("G",))) for k in pick]
 

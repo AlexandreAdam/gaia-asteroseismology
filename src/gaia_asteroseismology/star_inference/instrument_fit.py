@@ -130,6 +130,8 @@ from dataclasses import dataclass, field, replace
 
 import numpy as np
 
+from .instrument_model import OUTLIER_FLOOR, OUTLIER_SCALE, outlier_variance
+
 LEVEL = 4
 NPIX = 12 * 4**LEVEL
 SOURCE_ID_PER_LEVEL12 = 2**35
@@ -259,11 +261,6 @@ def _bin(values, edges) -> np.ndarray:
     """Bin index of each value; −1 outside the edges."""
     i = np.searchsorted(np.asarray(edges, float), np.asarray(values, float), side="right") - 1
     return np.where((i >= 0) & (i < len(edges) - 1), i, -1)
-
-
-def outlier_variance(sigma, outlier_scale: float = 10.0, outlier_floor: float = 0.0) -> np.ndarray:
-    """o² = max(k_o σ, o_min)² (``InstrumentModel.outlier_variance``)."""
-    return np.maximum(outlier_scale * np.asarray(sigma, float), outlier_floor) ** 2
 
 
 def _terms(r, sig2, o2, mask, j2, s2, eps):
@@ -725,7 +722,8 @@ def short_lag_pairs(t, y, sigma, fov, lag: float, tol: float = 0.01) -> tuple[np
     return sign * (y[k] - y[k + 1]), sigma[k] ** 2 + sigma[k + 1] ** 2
 
 
-def short_lag_jitter(pairs, outlier_scale: float = 10.0, outlier_floor: float = 0.1, interval: bool = True) -> dict:
+def short_lag_jitter(pairs, outlier_scale: float = OUTLIER_SCALE, outlier_floor: float = OUTLIER_FLOOR,
+                     interval: bool = True) -> dict:
     """The jitter of a set of stars from their short-lag pairs (lab notebook A46, "The giants as their own
     calibrators"). Across a lag of hours a T1 giant's signal (days) barely changes, so each pair's difference is the
     two epochs' white noise and the fields' offset o_k of star k, with the instrument fit's outlier mixture (an outlier
@@ -753,7 +751,7 @@ def short_lag_jitter(pairs, outlier_scale: float = 10.0, outlier_floor: float = 
     if not ds:
         return {"j": float("nan"), "lo": float("nan"), "hi": float("nan"), "eps": float("nan"), "stars": 0, "pairs": 0}
     d, s2, w = np.concatenate(ds), np.concatenate(ss), np.concatenate(ws)
-    o2 = np.maximum(outlier_scale * np.sqrt(s2), outlier_floor) ** 2
+    o2 = outlier_variance(np.sqrt(s2), outlier_scale, outlier_floor)
 
     def nll(x, lj=None):
         j2 = 10 ** (2 * (x[0] if lj is None else lj))

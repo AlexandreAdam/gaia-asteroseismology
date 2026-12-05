@@ -14,7 +14,10 @@ from gaia_asteroseismology.observations.hdf5_files import lightcurves_from_excha
 from gaia_asteroseismology.simulation.epoch_library import build_epoch_library  # noqa: E402
 from gaia_asteroseismology.simulation.template_prior import TemplatePrior  # noqa: E402
 from gaia_asteroseismology.star_inference.evidence_pipeline import star_data  # noqa: E402
-from gaia_asteroseismology.star_inference.instrument_model import InstrumentModel  # noqa: E402
+from gaia_asteroseismology.star_inference.instrument_model import (  # noqa: E402
+    InstrumentModel,
+    likelihood_instrument,
+)
 from gaia_asteroseismology.star_inference.signal_models import NestedTemplate  # noqa: E402
 from gaia_asteroseismology.validation.self_challenge import (  # noqa: E402
     ChallengeConfig,
@@ -150,7 +153,7 @@ def a_bright_star_with_outliers(seed=3):
     rng = np.random.default_rng(seed)
     t = np.sort(rng.uniform(0, 2000, 75))
     y = 0.15 * np.sin(2 * np.pi * 0.0163 * t) * (1 + 0.3 * rng.normal(size=75)) + 0.002 * rng.normal(size=75)
-    inst = InstrumentModel(outlier_rate=0.02, outlier_floor=0.1, outlier_dof=exact.OUTLIER_DOF)
+    inst = likelihood_instrument(0.02)
     return StarData(t=t, band=np.zeros(75, int), y=y, sigma=np.full(75, 0.002), instrument=inst)
 
 

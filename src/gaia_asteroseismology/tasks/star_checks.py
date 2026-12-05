@@ -71,6 +71,7 @@ def star_checks(ctx, stars: str = "", lightcurves: str = "", instrument: str = "
     from ..star_inference.evidence_pipeline import star_data
     from ..star_inference.grid_evaluator import CellEvaluator, GridPriors
     from ..star_inference.instrument_fit import InstrumentFit
+    from ..star_inference.instrument_model import likelihood_instrument
     from ..validation.held_out_sky import leave_out
     from .pipeline import star_slice
     from .star_stage import lightcurve_file, star_blend
@@ -93,7 +94,7 @@ def star_checks(ctx, stars: str = "", lightcurves: str = "", instrument: str = "
             thermo = {int(s): (float(e), float(t)) for s, e, t in zip(f["source_id"], f["ell"], f["tau"], strict=True)}
     lsp = bool(attrs.get("lsp", True))
     priors = GridPriors(n_q=n_q, n_s=n_s)
-    base = ss.base_instrument()
+    base = likelihood_instrument()
     sid_all = np.asarray(st["source_id"], np.int64)
     out = {k: np.full(mine.size, np.nan) for k in COLUMNS}
     errors = np.full(mine.size, "", dtype=object)

@@ -220,7 +220,7 @@ OUTLIER_STAR = 23          # the star whose exact likelihood failed (A29): its s
 def outlier_star(chain_file=None) -> dict:
     """Study 35's failing star, redrawn on the laptop (its candidates are deterministic from the seeds): the foreign
     transit in its light curve; its exact likelihood at the truth and at the fit's false solution, with the Gaussian
-    outlier component it was diagnosed with and with the Cauchy one (``amortized.exact.OUTLIER_DOF``); the best of
+    outlier component it was diagnosed with and with the Cauchy one (``instrument_model.OUTLIER_DOF``); the best of
     the Cauchy likelihood near the truth (Nelder-Mead from it), Δ; and how often the simulator's outliers are extreme,
     over the same candidates. Numbers ``heavy…`` (A29)."""
     import dataclasses

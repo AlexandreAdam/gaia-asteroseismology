@@ -24,8 +24,8 @@ with
 \begin{itemize}[leftmargin=*, itemsep=1pt]
 \item the outlier component a Student-$t$ of $\nu$ degrees of freedom and width $o_{bj}=\max(k\sigma_{bj},o_{\min})$
   (Chapter~\ref{ch:b3_noise}, Eq.~\eqref{eq:outliers}): on T1's path a Cauchy, $\nu=1$, with $k=10$ and $o_{\min}=0.1$
-  (\code{star\_stage.base\_instrument}, \code{amortized.exact}); $\nu=\infty$, a broad Gaussian, is
-  \code{InstrumentModel}'s default;
+  (\code{instrument\_model.likelihood\_instrument}, the instrument every per-star likelihood starts from: the
+  stage's and the exact likelihood's); $\nu=\infty$, a broad Gaussian, is \code{InstrumentModel}'s default;
 \item $s(t)$ the star's signal, a Gaussian process whose kernel $k_\theta$ depends on the class $z$ (constant,
   one mode, solar-like) and its parameters $\theta$ (Chapter~\ref{ch:b2_signals});
 \item $r_b$ the amplitude of the signal in band $b$ relative to G (Sec.~\ref{sec:bands});

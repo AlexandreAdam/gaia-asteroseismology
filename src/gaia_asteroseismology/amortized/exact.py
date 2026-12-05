@@ -59,7 +59,6 @@ from ..stars.band_ratios import DEFAULT_SCATTER
 from .parameters import LSP, RATIOS, ParameterSpace, ln_ratio_law
 from .stream import LSP_ABSENT, PARAMS
 
-OUTLIER_DOF = 1.0          # the reference likelihood's outlier component: a Cauchy (lab notebook A29, study 35)
 MODEL = NestedTemplate()
 _I = {n: i for i, n in enumerate(PARAMS)}
 

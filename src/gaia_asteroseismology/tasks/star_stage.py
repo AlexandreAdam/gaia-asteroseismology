@@ -219,8 +219,9 @@ def npe_is_stars(model, unit, *, fitted, priors, box, key, is_draws: int, head_d
     from ..star_inference import star_stage as ss
     from ..star_inference.evidence_pipeline import star_data
     from ..star_inference.grid_evaluator import CellEvaluator
+    from ..star_inference.instrument_model import likelihood_instrument
     from .production_arms import HEAD_NAMES, z_of_draws
-    base = ss.base_instrument()
+    base = likelihood_instrument()
     rungs = [0] * len(unit) if rungs is None else list(rungs)
     results, ready = [None] * len(unit), []
     for j, (lc, src) in enumerate(unit):
@@ -414,6 +415,7 @@ def star_stage(ctx, lightcurves: str = "", instrument: str = "", method: str = "
     attrs = {"method": method, "lsp": not no_lsp, "lightcurves": str(lightcurves), "instrument": str(instrument),
              "first_star": stars.start, "lightcurve_file": path.name, "fallback_from": str(fallback_from),
              "blend_prior": blend_prior}
+    from ..star_inference.instrument_model import likelihood_instrument
     from ..star_inference.lsp_marginal import LSPPrior
     from ..stars.seismic_prior import seismic_prior
     sp = seismic_prior(prior)
@@ -447,7 +449,7 @@ def star_stage(ctx, lightcurves: str = "", instrument: str = "", method: str = "
     todo = [(lc, src, prov) for lc, src, prov in pairs if int(src.source_id) not in have]
     units = [todo[i:i + batch] for i in range(0, len(todo), batch)] if npe else [[x] for x in todo]
     t0, n_new, statuses, durations = time.time(), 0, {}, []
-    base = ss.base_instrument()
+    base = likelihood_instrument()
     for u, unit in enumerate(units):
         if stop_before(time.time() - t0, durations, 60 * task_minutes):
             raise ShardIncomplete(f"time budget reached after {n_new} new stars (the longest "

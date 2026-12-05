@@ -52,6 +52,7 @@ import json
 
 import numpy as np
 
+from ..star_inference.instrument_model import OUTLIER_FLOOR
 from .detected_weights import (
     CHECKED,
     compare,
@@ -99,17 +100,16 @@ def loguniform_pick(snr, candidates, k: int) -> np.ndarray:
 
 def probe_stars(n_probe: int = N_PROBE, n_chain: int = N_CHAIN, snr_min: float = SNR_MIN,
                 n_candidates: int = N_CANDIDATES, n_positions: int = N_POSITIONS, seed: int = SEED,
-                split_seed: int = 2026, floor: float = 0.1):
+                split_seed: int = 2026, floor: float = OUTLIER_FLOOR):
     """The probe stars (module docstring): tokens, the exact likelihood's ``StarData``, A/σ̃ and the prior, the first
     ``n_chain`` those that get chains."""
     from ..amortized.domain import T1_BOX as T1  # the simulated box (2026-12-02)
     from ..amortized.domain import in_domain, observables
-    from ..amortized.exact import OUTLIER_DOF
     from ..amortized.stream import challenge_config, draw_stars, stream_rng
     from ..simulation.epoch_library import build_epoch_library
     from ..simulation.template_prior import TemplatePrior
     from ..star_inference.evidence_pipeline import star_data
-    from ..star_inference.instrument_model import InstrumentModel
+    from ..star_inference.instrument_model import likelihood_instrument
     library = build_epoch_library(n_positions, np.random.default_rng(seed), split_seed=split_seed)
     prior = TemplatePrior(shape_range=(0.0, 0.0))
     tokens, lcf, _ = draw_stars(n_candidates, stream_rng(seed, "validation", 0), library=library, split="validation",
@@ -119,7 +119,7 @@ def probe_stars(n_probe: int = N_PROBE, n_chain: int = N_CHAIN, snr_min: float =
     first = loguniform_pick(snr, ok, n_chain)
     rest = loguniform_pick(snr, np.setdiff1d(ok, first), n_probe - first.size)
     pick = np.concatenate([first, rest])
-    inst = InstrumentModel(outlier_rate=challenge_config(1).outlier_rate, outlier_floor=floor, outlier_dof=OUTLIER_DOF)
+    inst = likelihood_instrument(challenge_config(1).outlier_rate, floor)
     data = [star_data(lcf.lightcurves[k], lcf.sources[k], instrument=inst) for k in pick]
     return [tokens[k] for k in pick], data, snr[pick], prior
 

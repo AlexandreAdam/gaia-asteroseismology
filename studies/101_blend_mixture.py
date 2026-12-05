@@ -66,7 +66,7 @@ def survey(n: int, seed: int, strong: bool):
     from gaia_asteroseismology.simulation.template_prior import TemplatePrior
     from gaia_asteroseismology.star_inference import star_stage as ss
     from gaia_asteroseismology.star_inference.evidence_pipeline import star_data
-    from gaia_asteroseismology.star_inference.instrument_model import InstrumentModel
+    from gaia_asteroseismology.star_inference.instrument_model import likelihood_instrument
     from gaia_asteroseismology.tasks.star_stage import star_blend
     from gaia_asteroseismology.validation.self_challenge import draw_challenge, exchange_attrs
     over = dict(G_ONLY)
@@ -80,8 +80,8 @@ def survey(n: int, seed: int, strong: bool):
     out = []
     for lc, src in zip(lcf.lightcurves, lcf.sources, strict=True):
         i = tr[int(src.source_id)]
-        inst = InstrumentModel(jitter=float(ch.truth["jitter_fit"][i]), outlier_rate=float(ch.truth["outlier_rate"][i]),
-                               outlier_floor=ss.OUTLIER_FLOOR, outlier_dof=ss.OUTLIER_DOF)
+        inst = dataclasses.replace(likelihood_instrument(float(ch.truth["outlier_rate"][i])),
+                                   jitter=float(ch.truth["jitter_fit"][i]))
         mixed = star_data(lc, src, instrument=inst, bands=("G",), blend=star_blend(src, blend_prior="physical"))
         if mixed.t.size < ss.MIN_ROWS or mixed.blend is None:
             continue
