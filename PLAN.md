@@ -1392,6 +1392,11 @@ design document. Every remedy counts only if its rows of study 07 return to the 
       `InstrumentFit.with_error_model`, `InstrumentModel.error_scale`; run `dr4-instrument-errors-v0` planned). Tests
       caught two biases on the way (each pair's own s² in the cell fit, +8 %; a star's offset from its few pairs in a
       cell, and from a median): fixed, the synthetic bin recovered to ±5 % in variance.
+      Run: the line s σ² + j² fails the cross-validation (pulls 0.68–1.00): the noise is near proportional to σ, steeper
+      in the tail; the floor model in use is right on average but 0.78 (quietest epochs) to 1.70 (noisiest 20 %). The
+      noise curve per bin is coded; its per-epoch version needs each epoch's error kept with the pairs.
+    - [ ] (f) **Experiment 1, is it the instrument?** j(0) by luminosity at fixed G and colour
+      (`short-lag-luminosity`, run `dr4-short-lag-luminosity-v0` planned): no trend, the instrument's.
   - [ ] **T1.26 One-sided dips flagged** (**added 2026-12-04**, your worry: eclipses read as signal; "a flag for the clear
     outliers, so we can look at them later"). Study 125, lab notebook A76:
     - [x] (a) **The statistic and flag** (`observations/dips.py`, tasks `dip-flags`, `dip-flags-summary`): each epoch
@@ -1930,6 +1935,7 @@ The *Forward constraints* section of [design/M1_core_objects.md](design/M1_core_
 | 2026-12-04 | Study 127 on the floor without the held-out sky (the other session's request after your call that the held-out sky is kept even from the noise model): `INSTRUMENT` is `dr4-instrument-giants-v1`, the run renamed `kepler-tess-calibration-v1`; v0 failed at its pilot (submitted on 30e3a04, without `--source-ids`) and ran nothing; runbook §D7 and its status row | (this commit) |
 | 2026-12-04 | T1.25 (d), T1.26: **the held-out sky kept from the noise model** (your call): the short-lag and dip summaries drop DR4's held-out sky (`--hold-out-sky test`), read another run's shards (`--from-dir`) and refit by sky fold (`--folds`); runs `dr4-instrument-giants-v1` (the floor; v0 retired) and `dr4-dip-flags-v1` planned | (this commit) |
 | 2026-12-04 | T1.25 (e): **the calibrated error table** (`tasks.short_lag.error_table`, tasks `short-lag-errors`, `instrument-errors`; `InstrumentFit.with_error_model`; `InstrumentModel.error_scale`, the likelihood's noise s σ² + j²); run `dr4-instrument-errors-v0` planned; NPE pilot v1 on the grid pilot's stars planned (study 83, `npe-pilot-v1`); the DR4 book's contents list, section 6.3 (dips), gwn03 (where the noise is fitted) | (this commit) |
+| 2026-12-04 | T1.25 (e)–(f): the error table read (the line fails its cross-validation; the floor model's pulls 0.78–1.70 along the reported error; gwn04, numbers `gwe`, `gwf`); the noise curve coded (`InstrumentModel.error_curve`, `InstrumentFit.with_noise_curves`; its per-epoch fit waits for each epoch's error); **experiment 1** (`short-lag-luminosity`, run planned); floor v1 done; NPE pilot v1 and the Kepler/TESS calibration v1 submitted | (this commit) |
 
 ## Parking lot
 Ideas not yet scheduled:

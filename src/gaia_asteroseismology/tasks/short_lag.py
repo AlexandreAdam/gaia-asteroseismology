@@ -29,18 +29,26 @@ to set beside the jitter the stage applies (``InstrumentFit.jitter``) and Gaia's
   and with K the table fitted again K times, each sky sector of ``rehearsal.fold_by_sky`` left out in turn
   (``short_lag_folds.npz``: j(0) per bin per fold; the summary's largest relative departure from the full table): the
   table's stability across the sky, by cross-validation instead of a held-out set.
-* ``short-lag-errors --from-dir D --from-count N --hold-out-sky test --folds K`` (the calibrated error table; T1.25 (e)):
-  in each (G, colour) bin the pairs split into ``N_CELLS`` cells by the pair's reported variance σ̄² = (σ₁² + σ₂²)/2
-  (quantiles), each cell's per-epoch variance measured at both lags, V(λ) = median σ̄² + j(λ)², and extrapolated to
-  zero lag as j is (``zero_lag``); then per bin the line V(0) = s σ̄² + j² through its cells (weighted by their pairs):
-  the error scale s and the floor j (``error_table``). No form is assumed in the cells; the line is the likelihood's
-  form, and the cross-validation tests it: with K, for each sky sector the table refitted on the others and the left-out
-  sector's pairs at the short lag standardised by it, (d − o_k)/√(s₁ (σ₁² + σ₂²) + 2 j₁²) (the line fitted at that lag),
-  their robust width per cell (``error_folds.npz``; 1 where the model is right). Where the floor dominates (the blue
-  bins), s and j trade off: each is loose, the variance they predict tight, and the pulls judge the variance. Writes
-  ``error_table.npz``, ``summary.json``.
-* ``instrument-errors --instrument I --errors E``: the instrument file I with the calibrated error model E
-  (``InstrumentFit.with_error_model``): every star's noise s(G, colour) σ² + (j(G, colour) e^η)².
+* ``short-lag-errors --from-dir D --from-count N --hold-out-sky test --folds K`` (the giants' noise curves; T1.25 (e)):
+  in each (G, colour) bin the pairs split into ``N_CELLS`` = 8 cells by the pair's reported variance
+  σ̄² = (σ₁² + σ₂²)/2 (quantiles ``QUANTILES``, finer in the tail), each cell's per-epoch variance measured at both lags,
+  V(λ) = median σ̄² + j(λ)², and extrapolated to zero lag as j is (``zero_lag``). Each bin's **noise curve** is then its
+  cells' variance against σ̄, log-linear between them and along the end segments beyond, on the common grid
+  ``CURVE_LOG_SIGMA`` (``curve_on_grid``): at zero lag (the model) and at the short lag (its test). No form is assumed;
+  the cross-validation judges it: with K, for each sky sector the table refitted on the others and the left-out
+  sector's pairs at the short lag standardised by its short-lag curve, (d − o_k)/√(2 v₁(σ̄)), their robust width per
+  cell (``error_folds.npz``; 1 where the curve is right). The line s σ̄² + j² through the cells is kept as a record (it
+  failed: its top cell drags it steep, 2026-12-04). Writes ``error_table.npz``, ``summary.json``.
+* ``short-lag-luminosity --from-dir D --from-count N --thermometer T --hold-out-sky test`` (study 124's experiment 1,
+  2026-12-04: is the white noise the instrument's?): at fixed G and colour the instrument sees the same thing (the
+  same brightness, the same spectrum on the detector); stars of the same G and colour but different luminosity
+  (nearer and fainter, or farther and brighter) differ only in their physics. In each (G, colour) bin the stars split
+  into ``N_LUMINOSITY`` quantiles of ℓ (thermometer T's, status 0), and j at both lags and at zero lag fitted in each,
+  with its profile interval (``fit_by_luminosity``). If the white noise is the instrument's, j(0) does not change with ℓ
+  within a bin; a trend is the stars' share. Writes ``short_lag_luminosity.npz`` and ``summary.json`` (per bin the
+  trend, d ln j(0)/dℓ, and its error from the quantiles' intervals).
+* ``instrument-errors --instrument I --errors E``: the instrument file I with the noise curves E
+  (``InstrumentFit.with_noise_curves``): every star's per-epoch variance v(σ), its bin's curve at zero lag.
 * ``instrument-giants --instrument I --table S``: the instrument file I with the giants' floor from the summary's
   table S (``InstrumentFit.with_giants``: each bin's j(0), the linear extrapolation): ``instrument.npz``, every star's
   jitter max(j₀ e^η, j_g(G, colour)), and ``summary.json`` (the floor per bin and the share of T1's stars it raises).
@@ -295,7 +303,10 @@ def instrument_giants(ctx, instrument: str = "", table: str = ""):
     return {"bins": int(np.isfinite(j).sum())}
 
 
-N_CELLS = 5
+QUANTILES = (0.0, 0.2, 0.4, 0.6, 0.75, 0.85, 0.92, 0.97, 1.0)   # the cells' edges in reported σ: finer in the tail
+N_CELLS = len(QUANTILES) - 1
+N_LUMINOSITY = 3                                                  # ℓ quantiles per bin (experiment 1)
+CURVE_LOG_SIGMA = np.log(np.geomspace(1.5e-4, 1.5e-2, 16))      # the curves' common grid: σ 0.15–15 ppt
 
 
 def _cell_variance(pairs_by_star, which, lag_name):
@@ -331,6 +342,7 @@ def error_table(stars: dict, g_edges=G_EDGES, colour_edges=COLOUR_EDGES, n_cells
     nG, nC = len(g_edges) - 1, len(colour_edges) - 1
     out = {k: np.full((nG, nC, n_cells), np.nan) for k in ("sig2", "v_short", "v_next", "v0", "pairs")}
     out.update({k: np.full((nG, nC), np.nan) for k in ("scale", "floor", "scale_short", "floor_short")})
+    out.update({k: np.full((nG, nC, CURVE_LOG_SIGMA.size), np.nan) for k in ("curve_v0", "curve_short")})
     out["cell_edges"] = np.full((nG, nC, n_cells + 1), np.nan)
     for gi, (a, b) in enumerate(zip(g_edges[:-1], g_edges[1:], strict=True)):
         for ci, (p, q) in enumerate(zip(colour_edges[:-1], colour_edges[1:], strict=True)):
@@ -344,7 +356,7 @@ def error_table(stars: dict, g_edges=G_EDGES, colour_edges=COLOUR_EDGES, n_cells
             if all_s2.size < min_pairs * n_cells:
                 continue
             edges = (edges_from["cell_edges"][gi, ci] if edges_from is not None
-                     else np.quantile(all_s2, np.linspace(0, 1, n_cells + 1)))
+                     else np.quantile(all_s2, QUANTILES if n_cells == N_CELLS else np.linspace(0, 1, n_cells + 1)))
             if not np.all(np.isfinite(edges)):
                 continue
             out["cell_edges"][gi, ci] = edges
@@ -359,6 +371,8 @@ def error_table(stars: dict, g_edges=G_EDGES, colour_edges=COLOUR_EDGES, n_cells
                 out["sig2"][gi, ci, k], out["pairs"][gi, ci, k] = sig2, n
                 out["v_short"][gi, ci, k], out["v_next"][gi, ci, k] = sig2 + j2s, sig2 + j2n
                 out["v0"][gi, ci, k] = sig2 + lin**2
+            for key, c_key in (("v0", "curve_v0"), ("v_short", "curve_short")):
+                out[c_key][gi, ci] = curve_on_grid(out["sig2"][gi, ci], out[key][gi, ci])
             for key, s_key, f_key in (("v0", "scale", "floor"), ("v_short", "scale_short", "floor_short")):
                 x, y, w = out["sig2"][gi, ci], out[key][gi, ci], out["pairs"][gi, ci]
                 ok = np.isfinite(x) & np.isfinite(y)
@@ -367,13 +381,29 @@ def error_table(stars: dict, g_edges=G_EDGES, colour_edges=COLOUR_EDGES, n_cells
                     out[s_key][gi, ci] = slope
                     out[f_key][gi, ci] = np.sqrt(max(icpt, 0.0))
     out["g_edges"], out["colour_edges"] = np.asarray(g_edges, float), np.asarray(colour_edges, float)
+    out["curve_log_sigma"] = CURVE_LOG_SIGMA
     return out
+
+
+def curve_on_grid(sig2, v, min_cells: int = 4) -> np.ndarray:
+    """One bin's noise curve (log v) on ``CURVE_LOG_SIGMA`` from its cells (median σ̄², variance): log-linear between
+    the cells, along the end segments beyond (``instrument_model.error_curve_variance``); NaN with fewer than
+    ``min_cells`` cells."""
+    from ..star_inference.instrument_model import error_curve_variance
+    sig2, v = np.asarray(sig2, float), np.asarray(v, float)
+    ok = np.isfinite(sig2) & np.isfinite(v) & (sig2 > 0) & (v > 0)
+    if ok.sum() < min_cells:
+        return np.full(CURVE_LOG_SIGMA.size, np.nan)
+    x, y = 0.5 * np.log(sig2[ok]), np.log(v[ok])
+    o = np.argsort(x)
+    return np.log(error_curve_variance((x[o], y[o]), np.exp(CURVE_LOG_SIGMA)))
 
 
 def fold_pulls(stars: dict, table: dict, n_cells: int = N_CELLS) -> np.ndarray:
     """The robust width of a sample's short-lag pulls in each (G, colour, cell), against a table fitted without it:
-    (d − o_k) / √(s₁ (σ₁² + σ₂²) + 2 j₁²), s₁ and j₁ the table's line at the short lag, o_k the star's mean difference
-    (its residuals scaled by √(n/(n − 1))) (module docstring)."""
+    (d − o_k) / √(2 v₁(σ̄)), v₁ the table's noise curve at the short lag, σ̄ the pair's reported error, o_k the star's
+    mean difference (its residuals scaled by √(n/(n − 1))) (module docstring)."""
+    from ..star_inference.instrument_model import error_curve_variance
     G, c = np.asarray(stars["G"], float), np.asarray(stars["bp_rp"], float)
     ge, ce = table["g_edges"], table["colour_edges"]
     nG, nC = len(ge) - 1, len(ce) - 1
@@ -382,10 +412,11 @@ def fold_pulls(stars: dict, table: dict, n_cells: int = N_CELLS) -> np.ndarray:
     ci = np.searchsorted(ce, c, side="right") - 1
     for i, (d, s2) in enumerate(stars["short"]):
         g, k = gi[i], ci[i]
-        if not (0 <= g < nG and 0 <= k < nC) or d.size < 2 or not np.isfinite(table["scale_short"][g, k]):
+        if not (0 <= g < nG and 0 <= k < nC) or d.size < 2 or not np.all(np.isfinite(table["curve_short"][g, k])):
             continue
         r = (d - np.mean(d)) * np.sqrt(d.size / (d.size - 1.0))     # the star's offset, its exact correction
-        pull = r / np.sqrt(table["scale_short"][g, k] * s2 + 2 * table["floor_short"][g, k] ** 2)
+        v = error_curve_variance((table["curve_log_sigma"], table["curve_short"][g, k]), np.sqrt(s2 / 2.0))
+        pull = r / np.sqrt(2.0 * v)
         cell = np.clip(np.searchsorted(table["cell_edges"][g, k], s2 / 2.0, side="right") - 1, 0, n_cells - 1)
         for m in range(n_cells):
             acc[g][k][m].extend(pull[cell == m].tolist())
@@ -447,9 +478,97 @@ def instrument_errors(ctx, instrument: str = "", errors: str = ""):
     fitted = InstrumentFit.from_npz(_path(ctx, instrument))
     with np.load(_path(ctx, errors), allow_pickle=False) as z:
         t = {k: z[k] for k in z.files}
-    model = fitted.with_error_model(t["g_edges"], t["colour_edges"], t["scale"], t["floor"])
+    model = fitted.with_noise_curves(t["g_edges"], t["colour_edges"], t["curve_log_sigma"], t["curve_v0"])
     ctx.output_dir.mkdir(parents=True, exist_ok=True)
     part = ctx.output_dir / "instrument.part.npz"
     model.to_npz(part)
     part.replace(ctx.output_dir / "instrument.npz")
     return {"bins": int(np.isfinite(t["scale"]).sum())}
+
+
+def fit_by_luminosity(stars: dict, ell, n_l: int = N_LUMINOSITY, g_edges=G_EDGES, colour_edges=COLOUR_EDGES,
+                      max_stars: int = 20000, seed: int = 0, min_stars: int = 200) -> dict:
+    """Experiment 1's table (module docstring): per (G, colour) bin and ℓ quantile, the median ℓ, j at both lags with
+    their intervals and j(0) (linear); per bin the trend d ln j(0)/dℓ and its error, a weighted line through the
+    quantiles (each j(0)'s error propagated from its two lags' intervals)."""
+    from ..star_inference.instrument_fit import short_lag_jitter
+    rng = np.random.default_rng(seed)
+    G, c, ell = (np.asarray(a, float) for a in (stars["G"], stars["bp_rp"], ell))
+    nG, nC = len(g_edges) - 1, len(colour_edges) - 1
+    out = {k: np.full((nG, nC, n_l), np.nan) for k in ("ell", "j_short", "j_short_lo", "j_short_hi", "j_next",
+                                                        "j_next_lo", "j_next_hi", "j0", "j0_err", "stars")}
+    out.update({k: np.full((nG, nC), np.nan) for k in ("trend", "trend_err", "ell_span")})
+    for gi, (a, b) in enumerate(zip(g_edges[:-1], g_edges[1:], strict=True)):
+        for ci, (p, q) in enumerate(zip(colour_edges[:-1], colour_edges[1:], strict=True)):
+            idx = np.flatnonzero((G >= a) & (G < b) & (c >= p) & (c < q) & np.isfinite(ell))
+            if idx.size < min_stars * n_l:
+                continue
+            edges = np.quantile(ell[idx], np.linspace(0, 1, n_l + 1))
+            for k in range(n_l):
+                sel = idx[(ell[idx] >= edges[k]) & ((ell[idx] < edges[k + 1]) if k < n_l - 1 else True)]
+                if sel.size > max_stars:
+                    sel = np.sort(rng.choice(sel, max_stars, replace=False))
+                rs = short_lag_jitter([stars["short"][i] for i in sel if stars["short"][i][0].size >= 2])
+                rn = short_lag_jitter([stars["next"][i] for i in sel if stars["next"][i][0].size >= 2])
+                lin, _ = zero_lag(rs["j"], rn["j"])
+                # j(0)'s error: each lag's half-interval in ln j, propagated through the linear extrapolation
+                l1, l2 = LAGS["short"], LAGS["next"]
+                w1, w2 = 1 + l1 / (l2 - l1), l1 / (l2 - l1)            # j0² = w1 j1² − w2 j2²
+                e1 = 0.5 * np.log(rs["hi"] / rs["lo"]) * 2 * rs["j"] ** 2      # σ(j1²) ≈ 2 j1² σ(ln j1)
+                e2 = 0.5 * np.log(rn["hi"] / rn["lo"]) * 2 * rn["j"] ** 2
+                var_j02 = (w1 * e1) ** 2 + (w2 * e2) ** 2
+                out["ell"][gi, ci, k], out["stars"][gi, ci, k] = float(np.median(ell[sel])), sel.size
+                for name, r in (("j_short", rs), ("j_next", rn)):
+                    out[name][gi, ci, k], out[f"{name}_lo"][gi, ci, k], out[f"{name}_hi"][gi, ci, k] = (
+                        r["j"], r["lo"], r["hi"])
+                out["j0"][gi, ci, k] = lin
+                out["j0_err"][gi, ci, k] = np.sqrt(var_j02) / (2 * lin**2) if lin > 0 else np.nan   # σ(ln j0)
+            x, y, e = out["ell"][gi, ci], np.log(out["j0"][gi, ci]), out["j0_err"][gi, ci]
+            ok = np.isfinite(x) & np.isfinite(y) & np.isfinite(e) & (e > 0)
+            if ok.sum() >= 2:
+                wts = 1 / e[ok] ** 2
+                xm = np.sum(wts * x[ok]) / wts.sum()
+                sxx = np.sum(wts * (x[ok] - xm) ** 2)
+                out["trend"][gi, ci] = np.sum(wts * (x[ok] - xm) * (y[ok] - np.sum(wts * y[ok]) / wts.sum())) / sxx
+                out["trend_err"][gi, ci] = 1 / np.sqrt(sxx)
+                out["ell_span"][gi, ci] = float(x[ok].max() - x[ok].min())
+    out["g_edges"], out["colour_edges"] = np.asarray(g_edges, float), np.asarray(colour_edges, float)
+    return out
+
+
+@task("short-lag-luminosity")
+def short_lag_luminosity(ctx, from_dir: str = "", from_count: int = 0, thermometer: str = "", hold_out_sky: str = "",
+                         n_l: int = N_LUMINOSITY, max_stars: int = 20000):
+    """Experiment 1 (module docstring)."""
+    from .rehearsal import held_out_by_sky
+    from .runner import missing_indices
+    if not from_dir or from_count < 1 or not thermometer:
+        raise ValueError("short-lag-luminosity needs --from-dir, --from-count and --thermometer")
+    stage_dir = _path(ctx, from_dir)
+    missing = missing_indices(stage_dir.parent, stage_dir.name, from_count)
+    if missing:
+        raise RuntimeError(f"stage {stage_dir}: indices {missing} are not done")
+    stars = read_shards([stage_dir / f"short_lag_{i:04d}.npz" for i in range(from_count)])
+    n_read = int(stars["G"].size)
+    sid = np.asarray(stars["source_id"], np.int64)
+    if hold_out_sky:
+        stars = subset(stars, ~held_out_by_sky(sid, hold_out_sky))
+        sid = np.asarray(stars["source_id"], np.int64)
+    with np.load(_path(ctx, thermometer), allow_pickle=False) as f:
+        th_sid, th_ell, th_ok = np.asarray(f["source_id"], np.int64), np.asarray(f["ell"], float), np.asarray(f["status"]) == 0
+    o = np.argsort(th_sid)
+    pos = np.clip(np.searchsorted(th_sid[o], sid), 0, th_sid.size - 1)
+    hit = (th_sid[o][pos] == sid) & th_ok[o][pos]
+    ell = np.where(hit, th_ell[o][pos], np.nan)
+    table = fit_by_luminosity(stars, ell, n_l=n_l, max_stars=max_stars)
+    ctx.output_dir.mkdir(parents=True, exist_ok=True)
+    np.savez(ctx.output_dir / "short_lag_luminosity.npz", **table)
+    ok = np.isfinite(table["trend"])
+    summary = {"stars_read": n_read, "stars": int(sid.size), "with_ell": int(np.isfinite(ell).sum()),
+               "bins": int(ok.sum()),
+               "trend": np.round(table["trend"], 3).tolist(), "trend_err": np.round(table["trend_err"], 3).tolist(),
+               "trend_significance_median": float(np.median(np.abs(table["trend"][ok] / table["trend_err"][ok])))
+               if ok.any() else None}
+    (ctx.output_dir / "summary.json").write_text(json.dumps(summary, indent=1))
+    print(json.dumps({k: summary[k] for k in ("stars", "with_ell", "bins", "trend_significance_median")}), flush=True)
+    return {k: summary[k] for k in ("stars", "with_ell", "bins", "trend_significance_median")}

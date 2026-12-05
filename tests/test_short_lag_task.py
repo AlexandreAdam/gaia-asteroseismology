@@ -178,3 +178,89 @@ def test_the_instrument_takes_the_error_model():
     assert np.isclose(inst.noise_variance(np.array([1e-3]), 0)[0], 0.6 * 1e-6 + 2.5e-7)
     red = model.instrument_for(0, 11.0, 3.0)                       # no floor fitted there: the old jitter, scale 1
     assert np.isclose(red.error_scale, 1.0) and np.isclose(red.jitter, 7e-4)
+
+
+def _tail_stars(rng, n, colour, k, tail_from=8e-4, tail_k=1.5, walk=4e-4):
+    """Synthetic pairs whose truth is no line: per epoch variance (k σ)², times tail_k² above ``tail_from``."""
+    stars = {"source_id": rng.integers(1, 2**59, n, dtype=np.int64) * 8, "G": np.full(n, 11.0),
+             "bp_rp": np.full(n, colour), "sigma": np.full(n, 6e-4), "j_applied": np.full(n, 7e-4),
+             "short": [], "next": []}
+
+    def var(s):
+        return (k * s) ** 2 * np.where(s > tail_from, tail_k**2, 1.0)
+    for _ in range(n):
+        for name in ("short", "next"):
+            m = 12
+            s1, s2 = rng.uniform(3e-4, 1.2e-3, m), rng.uniform(3e-4, 1.2e-3, m)
+            tot = var(s1) + var(s2) + walk**2 * sl.LAGS[name] * 24
+            stars[name].append((rng.normal(0, np.sqrt(tot)), s1**2 + s2**2))
+    return stars
+
+
+@pytest.mark.xfail(strict=True, reason="a pair's two epochs carry different reported errors (a factor ~1.7 on DR4): a "
+                   "curve against the pair's mean error blurs the tail; the per-epoch curve needs each epoch's error "
+                   "kept with the pairs (study 124, the DR4 book's 'What the next model needs')")
+def test_the_noise_curve_follows_a_truth_no_line_fits():
+    """A bin whose noise is proportional to σ (k = 2) and 1.5 times steeper in its tail: the zero-lag curve follows it
+    where the cells are (within 10 % in σ), and the left-out half's pulls against the short-lag curve have unit width
+    in every cell."""
+    from gaia_asteroseismology.star_inference.instrument_model import error_curve_variance
+    rng = np.random.default_rng(11)
+    stars = _tail_stars(rng, 4000, 2.0, 2.0)
+    t = sl.error_table(stars, g_edges=(10.0, 12.0), colour_edges=(1.0, 3.0), min_pairs=100)
+    curve = (t["curve_log_sigma"], t["curve_v0"][0, 0])
+    assert np.all(np.isfinite(curve[1]))
+    for s, truth in ((4.5e-4, 2.0 * 4.5e-4), (6.5e-4, 2.0 * 6.5e-4)):
+        assert abs(np.sqrt(error_curve_variance(curve, np.array([s]))[0]) / truth - 1) < 0.1
+    half = np.arange(4000) % 2 == 0
+    train = sl.error_table(sl.subset(stars, half), g_edges=(10.0, 12.0), colour_edges=(1.0, 3.0), min_pairs=50,
+                           edges_from=t)
+    width = sl.fold_pulls(sl.subset(stars, ~half), train)
+    assert np.isfinite(width).sum() >= 6 and np.all(np.abs(width[np.isfinite(width)] - 1.0) < 0.12)
+
+
+def test_the_instrument_takes_the_noise_curve():
+    """``with_noise_curves``: the star's InstrumentModel carries its bin's curve (no jitter added) and its variance is
+    v(σ); a colour bin without a curve keeps the old rule."""
+    from gaia_asteroseismology.star_inference.instrument_fit import InstrumentFit
+    fit = InstrumentFit(g_edges=np.array([8.0, 13.0]), colour_edges=np.array([0.5, 6.0]), j0=np.full((1, 1), 7e-4),
+                        j0_error=np.full((1, 1), 0.1), eps=np.full((1, 1), 0.01), n_bin=np.full((1, 1), 100))
+    grid = np.log(np.geomspace(1e-4, 1e-2, 5))
+    lv = np.full((1, 2, 5), np.nan)
+    lv[0, 0] = 2 * (grid + np.log(2.0))                            # v = (2σ)²
+    model = fit.with_noise_curves([8.0, 13.0], [1.0, 2.5, 6.0], grid, lv)
+    inst = model.instrument_for(0, 11.0, 1.8)
+    assert inst.jitter == 0.0 and inst.error_curve is not None
+    assert np.allclose(inst.noise_variance(np.array([5e-4, 2e-3]), 0), (2 * np.array([5e-4, 2e-3])) ** 2)
+    red = model.instrument_for(0, 11.0, 3.0)
+    assert red.error_curve is None and np.isclose(red.jitter, 7e-4)
+
+
+def _lum_stars(rng, n, j_of_ell, walk=4e-4, sigma=5e-4):
+    """Synthetic giants of one G and colour, ℓ uniform over 2–3.4, each with white noise j(ℓ) beyond σ and a signal
+    adding with lag."""
+    ell = rng.uniform(2.0, 3.4, n)
+    stars = {"source_id": rng.integers(1, 2**59, n, dtype=np.int64) * 8, "G": np.full(n, 11.0),
+             "bp_rp": np.full(n, 2.0), "sigma": np.full(n, sigma), "j_applied": np.full(n, 7e-4),
+             "short": [], "next": []}
+    for e in ell:
+        j = j_of_ell(e)
+        for name in ("short", "next"):
+            m = 12
+            s2 = np.full(m, 2 * sigma**2)
+            stars[name].append((rng.normal(0, np.sqrt(s2 + 2 * j**2 + walk**2 * sl.LAGS[name] * 24)), s2))
+    return stars, ell
+
+
+def test_experiment_one_finds_a_luminosity_trend_only_where_there_is_one():
+    """At fixed G and colour: white noise the same at every ℓ (the instrument's) gives no trend within its error;
+    white noise growing with ℓ (the stars') gives a clear one."""
+    rng = np.random.default_rng(13)
+    flat, ell_f = _lum_stars(rng, 1800, lambda e: 1e-3)
+    steep, ell_s = _lum_stars(rng, 1800, lambda e: 7e-4 * 10 ** (0.5 * (e - 2.0)))
+    kw = {"g_edges": (10.0, 12.0), "colour_edges": (1.5, 2.5), "min_stars": 100}
+    tf = sl.fit_by_luminosity(flat, ell_f, **kw)
+    ts = sl.fit_by_luminosity(steep, ell_s, **kw)
+    assert abs(tf["trend"][0, 0]) < 3 * tf["trend_err"][0, 0]
+    assert ts["trend"][0, 0] > 5 * ts["trend_err"][0, 0]
+    assert abs(ts["trend"][0, 0] - 0.5 * np.log(10)) < 0.6          # d ln j / dℓ = 0.5 ln 10 ≈ 1.15

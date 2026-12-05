@@ -14,7 +14,10 @@ once (M5b); in a single star's likelihood they are fixed **inputs**, collected h
   errors' scale (``error_scale``, 1 by default). On the quiet stars a scale is nearly degenerate with a j free in G,
   and j absorbs it (lab notebook A46, "No error scale"); on T1's giants their own pairs of epochs separate the two by
   the spread of the reported errors within a bin, and the scale is 0.5–3 by colour (study 124, the calibrated error
-  table: ``InstrumentFit.with_error_model``);
+  table: ``InstrumentFit.with_error_model``). With a noise curve (``error_curve``: knots of log σ and log v), the
+  variance is the curve's instead, v_j = v(σ_j) + j², log-linear between the knots and along the end segments beyond
+  (the giants' calibrated noise curve, study 124: the real noise is near proportional to σ, by 1.4–3.7 with colour,
+  steeper in the tail; ``InstrumentFit.with_noise_curves``);
 
 * **outlier process**: a fraction ε of transits are wrong, with a width o_j = max(k σ_j, o_min);
   ε is raised to ε_bad for rows inside **shared bad epochs** [t₀, t₁] (a calibration problem that
@@ -42,6 +45,7 @@ code                       math        meaning
 ``jitter``                 j           instrument jitter where no map is given [relative flux]
 ``jitter_map``             j(Ω, G)     callable (û, G) → jitter, or None
 ``error_scale``            s           the reported errors' variance scale (the giants' calibration; 1 by default)
+``error_curve``            v(σ)        the noise curve: (log σ knots, log v knots), or None
 ``outlier_rate``           ε           fraction of outlier transits
 ``outlier_scale``          k           outlier width in units of the reported error
 ``outlier_floor``          o_min       smallest outlier width [relative flux]
@@ -67,6 +71,7 @@ class InstrumentModel:
     jitter: float = 0.0
     jitter_map: object = None
     error_scale: float = 1.0
+    error_curve: object = None
     outlier_rate: float = 0.0
     outlier_scale: float = 10.0
     outlier_floor: float = 0.0
@@ -109,10 +114,13 @@ class InstrumentModel:
             return float(self.jitter_map(position))
 
     def noise_variance(self, sigma, band, position=None, G=None) -> np.ndarray:
-        """s σ_j² + j(Ω, G)²: the instrument's noise of every row of one star, s the error scale (1 unless the giants'
-        calibrated error model gives one; ``band`` kept for the callers' signature; the jitter is the same in every band
-        until BP and RP are fitted)."""
-        return self.error_scale * np.asarray(sigma, float) ** 2 + self.jitter_at(position, G) ** 2
+        """s σ_j² + j(Ω, G)², or the noise curve's v(σ_j) + j(Ω, G)² where one is given: the instrument's noise of
+        every row of one star (``band`` kept for the callers' signature; the jitter is the same in every band until BP
+        and RP are fitted)."""
+        sigma = np.asarray(sigma, float)
+        if self.error_curve is not None:                # the giants' noise curve: the variance as a function of σ
+            return error_curve_variance(self.error_curve, sigma) + self.jitter_at(position, G) ** 2
+        return self.error_scale * sigma ** 2 + self.jitter_at(position, G) ** 2
 
     @property
     def needs_time(self) -> bool:
@@ -146,3 +154,15 @@ class InstrumentModel:
                             & (t[:, None] <= self.bad_epochs[None, :, 1]), axis=1)
             rate[inside] = self.bad_epoch_outlier_rate
         return rate
+
+
+def error_curve_variance(curve, sigma) -> np.ndarray:
+    """v(σ) from a noise curve's knots (log σ, log v): log-linear between them, along the end segments beyond (module
+    docstring)."""
+    xk, yk = (np.asarray(a, float) for a in curve)
+    ls = np.log(np.maximum(np.asarray(sigma, float), 1e-12))
+    y = np.interp(ls, xk, yk)
+    lo, hi = ls < xk[0], ls > xk[-1]
+    y = np.where(lo, yk[0] + (ls - xk[0]) * (yk[1] - yk[0]) / (xk[1] - xk[0]), y)
+    y = np.where(hi, yk[-1] + (ls - xk[-1]) * (yk[-1] - yk[-2]) / (xk[-1] - xk[-2]), y)
+    return np.exp(y)

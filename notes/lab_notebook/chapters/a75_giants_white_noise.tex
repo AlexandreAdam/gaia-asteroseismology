@@ -79,6 +79,18 @@ cell (about three), or from a median, shrinks the residuals, so it is the mean o
 corrected by $\sqrt{n/(n-1)}$. Fixed, the bin is recovered to $\pm5$\,\% in variance and the left-out pulls have unit
 width.
 
+\section{Is it the instrument? Experiment 1}\label{sec:a75_experiment}
+The short-lag measurement defines the jitter operationally: whatever is white at zero lag. That it is the instrument's
+rests on physics (a T1 giant has no variability faster than an hour) and on signatures (the gate step at $G\approx11$,
+crowding, the scan angle, whiteness between 1.8 and 4.2\,h). But the colour trend alone cannot tell the instrument from
+the stars: the red giants are also the luminous, large-amplitude ones. Experiment 1 holds the instrument fixed and varies
+the physics: at fixed $G$ and colour the instrument sees the same brightness and the same spectrum, and stars of
+different luminosity (nearer and fainter, or farther and brighter) differ only in what they are. In each bin the stars
+split into three quantiles of $\ell$ (thermometer v5), $j$ fitted at both lags and at zero lag in each, and the trend
+$d\ln j(0)/d\ell$ with its error from the quantiles' intervals (\code{short-lag-luminosity},
+\code{dr4-short-lag-luminosity-v0}). No trend: the instrument's. A trend: the stars' share. A synthetic bin with $j$
+constant gives no trend within its error; one with $j\propto10^{0.5\ell}$ recovers it.
+
 \section{Decisions}\label{sec:a75_decisions}
 \begin{enumerate}[leftmargin=*, itemsep=2pt]
 \item (2026-12-04) The jitter stays; Gaia's reported errors are not taken alone.

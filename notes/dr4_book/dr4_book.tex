@@ -516,6 +516,59 @@ in $G$ at the star's colour bin: never lower than the quiet stars', raised where
 (\code{InstrumentFit.with\_giants}; the instrument file \code{dr4-instrument-giants-v0}, which every later star stage
 reads).
 
+\paragraph{The reported errors' level (the calibrated error table).} A floor alone keeps Gaia's reported errors at face
+value. Within each $G$ and colour bin, the pairs split into five cells by their reported error, each cell's real noise
+measured at zero lag (\code{dr4-instrument-errors-v0}, the held-out sky dropped; gwn04): the real noise is close to
+\emph{proportional} to the reported error, by a factor that grows with colour. At $G$ 9.5--10.8, real over reported:
+\begin{center}
+\begin{tabular}{@{}lccccc@{}}
+\toprule
+$BP-RP$ & 1.0--1.6 & 1.6--2.0 & 2.0--2.5 & 2.5--3.2 & 3.2--6.0 \\
+\midrule
+the lower four cells & \gweLowOne & \gweLowTwo & \gweLowThree & \gweLowFour & \gweLowFive \\
+the top cell (largest 20\,\% of reported errors) & \gweTopOne & \gweTopTwo & \gweTopThree & \gweTopFour & \gweTopFive \\
+\bottomrule
+\end{tabular}
+\end{center}
+Gaia's errors are too small for every giant, by about 1.4 for the bluest and 3.5 for the reddest; the epochs with the
+largest reported errors are noisier still for the bluer giants. A line $v=s\sigma^2+j^2$ per bin, fitted through the
+cells, fails the cross-validation over the sky sectors: the left-out sectors' pulls have a median width of
+\gwePullMedian{} (5--95\,\%: \gwePullLow--\gwePullHigh), \gwePullOff\,\% of the cells off by more than 0.1. The top cell
+drags the line steep, its intercept turns negative (a zero floor), and it then overstates the noise of most epochs.
+\paragraph{The noise model in use is wrong along the reported error.} The pilots run on the floor model,
+$v=\sigma^2+\max(j_0e^{\eta},j_g)^2$. Its own pulls, cell by cell (the measured zero-lag noise over its prediction),
+have the right median, \gwfMedian, but run along the reported error in every bin (5--95\,\%: \gwfFive--\gwfNinetyFive;
+\gwfOff\,\% of the cells off by more than 0.1). Median over $G$ bins:
+\begin{center}
+\begin{tabular}{@{}lccccc@{}}
+\toprule
+$BP-RP$ & 1.0--1.6 & 1.6--2.0 & 2.0--2.5 & 2.5--3.2 & 3.2--6.0 \\
+\midrule
+the quietest epochs (lowest cell) & \gwfLowOne & \gwfLowTwo & \gwfLowThree & \gwfLowFour & \gwfLowFive \\
+the middle cell & \gwfMidOne & \gwfMidTwo & \gwfMidThree & \gwfMidFour & \gwfMidFive \\
+the noisiest 20\,\% (top cell) & \gwfTopOne & \gwfTopTwo & \gwfTopThree & \gwfTopFour & \gwfTopFive \\
+\bottomrule
+\end{tabular}
+\end{center}
+A constant floor fitted to a noise that scales with the reported error overstates the quiet epochs' noise by $\sim$1.3
+and understates the noisiest epochs' by $\sim$1.7: within each star it gives the worst epochs too much weight. The
+level, which moved $\nu_{\max}$, is right; the weighting is not.
+
+\paragraph{What the next model needs.} A noise curve per bin, the real variance as a smooth function of the reported
+error, accepted by the same cross-validation. One obstacle: a pair's two epochs, 1.8\,h apart, do not share a reported
+error (their ratio's robust spread is a factor 1.7; one pair in ten differs by more than 3), so a curve measured against
+the pair's mean error is a blurred average of two epochs, its steep tail smoothed. A per-epoch curve needs each epoch's
+reported error kept with the pairs (the shards keep only their sum), and the curve fitted to the pairs by maximum
+likelihood, $d\sim N\!\big(o_k,\,v(\sigma_1)+v(\sigma_2)\big)$.
+
+\begin{figure}[htbp]
+\centering
+\drbFigure{1}{gwn04_real_vs_reported}
+\caption{gwn04, T1's giants outside the held-out sky: the real per-epoch noise at zero lag against Gaia's reported
+error, in five cells of reported error per bin; one panel per colour, one line per $G$ bin; dotted, equality. The real
+noise exceeds the reported in every cell, by a factor that grows with colour.}
+\end{figure}
+
 \paragraph{Where it is fitted.} DR4's held-out sky (the lune and the bulge wedge) is kept even from the noise model:
 the table is fitted on the \gwsStars{} T1 candidates outside it, the \gwsHeld{} inside it (\gwsHeldShare\,\%) never
 used (gwn03). Its stability across the sky is checked by cross-validation rather than a held-out set: the table refitted

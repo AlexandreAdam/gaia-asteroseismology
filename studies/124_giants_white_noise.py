@@ -34,6 +34,8 @@ Usage:
     gaia-seismo-jobs submit dr4-instrument-giants-v1 --context --resources     # v1: no held-out sky, 8 sky folds
     STUDY124_RUN=errors gaia-seismo-jobs plan studies/124_giants_white_noise.py --machine rusty   # the error table
     gaia-seismo-jobs submit dr4-instrument-errors-v0 --context --resources
+    STUDY124_RUN=luminosity gaia-seismo-jobs plan studies/124_giants_white_noise.py --machine rusty   # experiment 1
+    gaia-seismo-jobs submit dr4-short-lag-luminosity-v0 --context --resources
 
 **The cluster's table** (2026-12-04, ``dr4-short-lag-v0``, 903 546 giants in 25 G × colour bins): the white noise at
 zero lag rises with colour far past the jitter applied (~0.7 ppt): 0.3–0.8 ppt at BP − RP 1–1.6, 1–3 ppt at 2.5–3.2,
@@ -81,6 +83,8 @@ def run(local: bool = False):
         return instrument_run(local)
     if os.environ.get("STUDY124_RUN") == "errors":
         return errors_run(local)
+    if os.environ.get("STUDY124_RUN") == "luminosity":
+        return luminosity_run(local)
     from gaia_asteroseismology.tasks import Run, Stage
     res = (lambda name: {}) if local else (lambda name: RES[name])
     n = 1 if local else TASKS
@@ -131,6 +135,56 @@ def errors_run(local: bool = False):
               depends_on=("errors",)),
     ), description="Study 124: the calibrated error table (scale and floor by G and colour, cells of reported sigma, "
                    "no held-out sky, 8 sky folds) and its instrument")
+
+
+LUMINOSITY_RUN = "dr4-short-lag-luminosity-v0"   # experiment 1 (2026-12-04)
+THERMOMETER_V5 = "dr4-thermometer-v5/thermo-summary/thermometer.npz"
+
+
+def luminosity_run(local: bool = False):
+    """Experiment 1 (``LUMINOSITY_RUN``; ``STUDY124_RUN=luminosity``; Alexandre, 2026-12-04: "how do we know this
+    model separates the physics from the instrument?"): at fixed G and colour the instrument sees the same thing, and
+    stars of different luminosity differ only in their physics. From ``dr4-short-lag-v0``'s shards without DR4's
+    held-out sky, each (G, colour) bin's stars in three quantiles of ℓ (thermometer v5), j at both lags and at zero
+    lag in each, with its interval (``tasks.short_lag.fit_by_luminosity``): no trend with ℓ, the instrument's; a trend,
+    the stars' share."""
+    from gaia_asteroseismology.tasks import Run, Stage
+    return Run(LUMINOSITY_RUN, (
+        Stage("luminosity", "short-lag-luminosity", {"from_dir": f"{NAME}/short-lag", "from_count": 1 if local else TASKS,
+                                                     "thermometer": THERMOMETER_V5, "hold_out_sky": "test"},
+              resources={} if local else {**RES["summary"], "time": "04:00:00"}),
+    ), description="Study 124, experiment 1: the giants' white noise by luminosity at fixed G and colour (the "
+                   "instrument the same, the physics not)")
+
+
+def luminosity_figure(summary_dir, write: bool = True) -> dict:
+    """gwn05: experiment 1, j(0) against ℓ within each (G, colour) bin (one panel per colour, one line per G bin, the
+    error bars the quantiles' intervals). Flat lines: the instrument's. Returns the trends (numbers ``gwl``)."""
+    import matplotlib.pyplot as plt
+    with np.load(Path(summary_dir) / "short_lag_luminosity.npz") as z:
+        t = {k: z[k] for k in z.files}
+    ge, ce = t["g_edges"], t["colour_edges"]
+    with ps.style():
+        fig, axs = plt.subplots(1, len(ce) - 1, figsize=(1.6 * ps.WIDTH, 0.42 * ps.WIDTH), sharey=True)
+        for ci, ax in enumerate(axs):
+            for gi in range(len(ge) - 1):
+                x, y = t["ell"][gi, ci], 1e3 * t["j0"][gi, ci]
+                err = y * t["j0_err"][gi, ci]
+                ax.errorbar(x, y, yerr=err, fmt="o-", ms=4, lw=1.5, capsize=2,
+                            color=ps.COLOURS[gi % len(ps.COLOURS)], label=f"$G$ {ge[gi]:.1f}--{ge[gi + 1]:.1f}")
+            ax.set_yscale("log")
+            ax.set_title(f"$BP-RP$ {ce[ci]:.1f}--{ce[ci + 1]:.1f}")
+            ax.set_xlabel(r"Luminosity $\log_{10}(L/L_\odot)$")
+        axs[0].set_ylabel("White noise at zero lag [ppt]")
+        axs[0].legend(frameon=False, fontsize="x-small")
+        ps.save(fig, "gwn05_white_noise_by_luminosity.pdf", write)
+    ok = np.isfinite(t["trend"])
+    sig = np.abs(t["trend"][ok] / t["trend_err"][ok])
+    nums = {"gwlBins": str(int(ok.sum())), "gwlSigMedian": f"{np.median(sig):.1f}",
+            "gwlSigOver": str(int(np.sum(sig > 3))), "gwlTrendMedian": f"{np.median(t['trend'][ok]):+.2f}"}
+    if write:
+        support.replace_numbers("gwl", nums)
+    return nums
 
 
 def pilot_stars() -> dict:
@@ -221,6 +275,91 @@ def sky_figure(write: bool = True) -> dict:
     return {"gwsStars": f"{int((~held).sum()):,}".replace(",", r"\,"),
             "gwsHeld": f"{int(held.sum()):,}".replace(",", r"\,"),
             "gwsHeldShare": f"{100 * held.mean():.1f}"}
+
+
+ERROR_TABLE = support.DATA / "runs" / ERROR_INSTRUMENT / "errors"
+
+
+def error_figure(write: bool = True) -> dict:
+    """gwn04: the giants' real per-epoch noise against Gaia's reported error, from the calibrated error table (each
+    bin's five cells of reported σ, at zero lag): one panel per colour, one line per G bin, the 1:1 line dotted.
+    Returns the numbers ``gwe``: per colour the real/reported ratio (the lower four cells' median and the top cell's,
+    at G 9.5–10.8) and the line model's cross-validated pull widths."""
+    import matplotlib.pyplot as plt
+    from matplotlib.ticker import FixedLocator, NullLocator
+    with np.load(ERROR_TABLE / "error_table.npz") as z:
+        t = {k: z[k] for k in z.files}
+    with np.load(ERROR_TABLE / "error_folds.npz") as z:
+        width = z["width"]
+    ge, ce = t["g_edges"], t["colour_edges"]
+    with ps.style():
+        fig, axs = plt.subplots(1, len(ce) - 1, figsize=(1.6 * ps.WIDTH, 0.42 * ps.WIDTH), sharey=True)
+        for ci, ax in enumerate(axs):
+            for gi in range(len(ge) - 1):
+                x = 1e3 * np.sqrt(t["sig2"][gi, ci])
+                y = 1e3 * np.sqrt(t["v0"][gi, ci])
+                ax.plot(x, y, "o-", ms=4, lw=1.5, color=ps.COLOURS[gi % len(ps.COLOURS)],
+                        label=f"$G$ {ge[gi]:.1f}--{ge[gi + 1]:.1f}")
+            g = np.array([0.2, 12.0])
+            ax.plot(g, g, "k:", lw=1)
+            ax.set_xscale("log")
+            ax.set_yscale("log")
+            ax.set_xlim(0.25, 7)
+            ax.set_ylim(0.3, 15)
+            ax.xaxis.set_major_locator(FixedLocator([0.3, 1, 3]))
+            ax.xaxis.set_minor_locator(NullLocator())
+            ax.xaxis.set_major_formatter(lambda v, _: f"{v:g}")
+            ax.yaxis.set_major_locator(FixedLocator([0.5, 1, 2, 5, 10]))
+            ax.yaxis.set_minor_locator(NullLocator())
+            ax.yaxis.set_major_formatter(lambda v, _: f"{v:g}")
+            ax.set_title(f"$BP-RP$ {ce[ci]:.1f}--{ce[ci + 1]:.1f}")
+            ax.set_xlabel("Reported error [ppt]")
+        axs[0].set_ylabel("Real noise at zero lag [ppt]")
+        axs[0].legend(frameon=False, fontsize="x-small")
+        ps.save(fig, "gwn04_real_vs_reported.pdf", write)
+    nums = {}
+    words = ("One", "Two", "Three", "Four", "Five")
+    gi = 1                                                       # G 9.5–10.8
+    for ci, w in enumerate(words[:len(ce) - 1]):
+        r = np.sqrt(t["v0"][gi, ci] / t["sig2"][gi, ci])
+        nums.update({f"gweLow{w}": f"{np.nanmedian(r[:-1]):.1f}", f"gweTop{w}": f"{r[-1]:.1f}"})
+    ok = np.isfinite(width)
+    nums.update({"gwePullMedian": f"{np.median(width[ok]):.2f}",
+                 "gwePullLow": f"{np.percentile(width[ok], 5):.2f}", "gwePullHigh": f"{np.percentile(width[ok], 95):.2f}",
+                 "gwePullOff": f"{100 * np.mean(np.abs(width[ok] - 1) > 0.1):.0f}"})
+    if write:
+        support.replace_numbers("gwe", nums)
+    return nums
+
+
+def floor_check(write: bool = True) -> dict:
+    """The floor model's own pulls, cell by cell (numbers ``gwf``): in each cell of the calibrated error table
+    (``ERROR_TABLE``), the measured zero-lag noise over the floor's prediction, √(V₀ / (σ̄² + j²)), j the larger of the
+    giants' floor and the applied jitter (``dr4-short-lag-v0``'s table: v1's differs by 0.4 % at the median) — the pull
+    width the floor model gives. Per colour, its median in the lowest, middle and top cells of reported σ."""
+    with np.load(ERROR_TABLE / "error_table.npz") as z:
+        t = {k: z[k] for k in z.files}
+    with np.load(support.DATA / "runs" / NAME / "summary" / "short_lag.npz") as z:
+        fl = {k: z[k] for k in z.files}
+    ge, ce = t["g_edges"], t["colour_edges"]
+    w = np.full(t["v0"].shape, np.nan)
+    for gi in range(len(ge) - 1):
+        for ci in range(len(ce) - 1):
+            k = np.flatnonzero((fl["G_lo"] == ge[gi]) & (fl["c_lo"] == ce[ci]))[0]
+            j = max(fl["j0_linear"][k], fl["j_applied"][k])
+            w[gi, ci] = np.sqrt(t["v0"][gi, ci] / (t["sig2"][gi, ci] + j**2))
+    words = ("One", "Two", "Three", "Four", "Five")
+    nums = {}
+    mid = w.shape[2] // 2
+    for ci, wd in enumerate(words[:len(ce) - 1]):
+        nums.update({f"gwfLow{wd}": f"{np.nanmedian(w[:, ci, 0]):.2f}", f"gwfMid{wd}": f"{np.nanmedian(w[:, ci, mid]):.2f}",
+                     f"gwfTop{wd}": f"{np.nanmedian(w[:, ci, -1]):.2f}"})
+    ok = np.isfinite(w)
+    nums.update({"gwfMedian": f"{np.median(w[ok]):.2f}", "gwfFive": f"{np.percentile(w[ok], 5):.2f}",
+                 "gwfNinetyFive": f"{np.percentile(w[ok], 95):.2f}", "gwfOff": f"{100 * np.mean(np.abs(w[ok] - 1) > 0.1):.0f}"})
+    if write:
+        support.replace_numbers("gwf", nums)
+    return nums
 
 
 def numbers(table: dict, prefix: str = "gwn") -> dict:

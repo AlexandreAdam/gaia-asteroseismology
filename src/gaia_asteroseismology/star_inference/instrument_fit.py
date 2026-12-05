@@ -87,6 +87,15 @@ the scale passed to ``InstrumentModel.error_scale`` by ``instrument_for``, the f
 the table could not fit keeps the floor's rule. Stored as ``err_g_edges``, ``err_colour_edges``, ``err_scale``,
 ``err_floor``.
 
+**The giants' noise curves** (study 124, ``with_noise_curves``; 2026-12-04). The line s σ² + j² fails the
+cross-validation (pull widths 0.68–1.00): the real noise is near proportional to σ, by 1.4 to 3.7 with colour, and
+steeper in the top tail. So each (G, colour) bin carries a curve, its variance at zero lag measured in cells of reported
+σ and interpolated log-linearly onto a common grid of log σ (``curve_log_sigma``, ``curve_log_var``), the end segments
+extended beyond. A star's curve is its colour bin's, interpolated in G; ``instrument_for`` passes it as
+``InstrumentModel.error_curve``, the whole white noise (no jitter added), and its variance per epoch is v(σ). The sky's
+dependence (η) is not in the curves: they are sky averages, and the cross-validation over the sky sectors measures what
+that costs.
+
 Symbols
 -------
 ==================  ==========  ===============================================================
@@ -108,6 +117,7 @@ code                math        meaning
 ``giant_j0``        j_g         the giants' zero-lag white noise per their (G, colour) bin [relative flux]
 ``err_scale``       s           the calibrated reported errors' variance scale per (G, colour) bin
 ``err_floor``       j           the calibrated floor per (G, colour) bin [relative flux]
+``curve_log_var``   log v(σ)    the giants' noise curves at zero lag, per (G, colour) bin, on ``curve_log_sigma``
 ==================  ==========  ===============================================================
 
 Reference: the lab notebook (notes/lab_notebook), Chapter A46, "How we will fit it on DR4 (T1.16)", "No error scale" and "The drift";
@@ -363,6 +373,10 @@ class InstrumentFit:
     err_colour_edges: np.ndarray | None = None    # its colour bins
     err_scale: np.ndarray | None = None           # (nG'', nC''): s, the reported errors' variance scale
     err_floor: np.ndarray | None = None           # (nG'', nC''): j at zero lag [relative flux]; NaN: not fitted there
+    curve_g_edges: np.ndarray | None = None       # the giants' noise curves (module docstring): their G bins
+    curve_colour_edges: np.ndarray | None = None  # their colour bins
+    curve_log_sigma: np.ndarray | None = None     # (K,): the common grid of log sigma
+    curve_log_var: np.ndarray | None = None       # (nG3, nC3, K): log v at zero lag on it; NaN: no curve there
 
     def drift_curve(self) -> TimeDrift | None:
         """The fitted drift, or None if it was not fitted."""
@@ -412,6 +426,31 @@ class InstrumentFit:
                 s_out[sel] = np.interp(G[sel], centres[ok], sc[ok, ci])
                 j_out[sel] = np.interp(G[sel], centres[ok], fl[ok, ci])
         return s_out, j_out
+
+    def noise_curve(self, G, colour):
+        """The star's noise curve (log σ knots, log v knots) at (G, colour): the curves of its colour bin interpolated
+        linearly in G between their bins' centres, held beyond; None where its colour bin has none."""
+        if self.curve_log_var is None:
+            return None
+        ge, ce = np.asarray(self.curve_g_edges, float), np.asarray(self.curve_colour_edges, float)
+        lv = np.asarray(self.curve_log_var, float)
+        ci = int(np.clip(np.searchsorted(ce, colour, side="right") - 1, 0, len(ce) - 2))
+        ok = np.all(np.isfinite(lv[:, ci]), axis=1)
+        if not ok.any():
+            return None
+        centres = 0.5 * (ge[1:] + ge[:-1])[ok]
+        y = np.array([np.interp(G, centres, lv[ok, ci, k]) for k in range(lv.shape[2])])
+        return np.asarray(self.curve_log_sigma, float), y
+
+    def with_noise_curves(self, g_edges, colour_edges, log_sigma, log_var) -> InstrumentFit:
+        """This fit with the giants' noise curves (module docstring): ``log_var`` (nG, nC, K) on ``log_sigma``."""
+        log_var = np.asarray(log_var, float)
+        if log_var.shape != (len(g_edges) - 1, len(colour_edges) - 1, len(log_sigma)):
+            raise ValueError(f"the curves are {log_var.shape}, the edges and grid give "
+                             f"{(len(g_edges) - 1, len(colour_edges) - 1, len(log_sigma))}")
+        return replace(self, curve_g_edges=np.asarray(g_edges, float),
+                       curve_colour_edges=np.asarray(colour_edges, float),
+                       curve_log_sigma=np.asarray(log_sigma, float), curve_log_var=log_var)
 
     def with_error_model(self, g_edges, colour_edges, scale, floor) -> InstrumentFit:
         """This fit with the calibrated error model (module docstring): ``scale`` and ``floor`` (nG'', nC'')."""
@@ -469,13 +508,16 @@ class InstrumentFit:
         if not (np.isfinite(G) and np.isfinite(colour)):
             raise ValueError(f"star {source_id}: G = {G}, BP − RP = {colour}: its instrument's bin is unknown")
         base = InstrumentModel() if base is None else base
-        j = float(self.jitter(source_id, G, colour)[0])
-        s_err = float(self.error_model(G, colour)[0][0])
         eps = self.outlier_rate(G, colour)
         drift = self.drift_curve()
+        drift = base.drift if drift is None else drift
+        curve = self.noise_curve(G, colour)
+        if curve is not None:                          # the giants' noise curve: the whole white noise, no jitter added
+            return replace(base, jitter=0.0, jitter_map=None, outlier_rate=eps, error_curve=curve, drift=drift)
+        j = float(self.jitter(source_id, G, colour)[0])
+        s_err = float(self.error_model(G, colour)[0][0])
         return replace(base, jitter=j, jitter_map=None, outlier_rate=eps,
-                       error_scale=s_err if np.isfinite(s_err) else base.error_scale,
-                       drift=base.drift if drift is None else drift)
+                       error_scale=s_err if np.isfinite(s_err) else base.error_scale, drift=drift)
 
     def to_npz(self, path) -> None:
         arrays = {k: np.asarray(v) for k, v in self.__dict__.items() if v is not None}
