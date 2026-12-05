@@ -52,6 +52,7 @@ from pathlib import Path
 
 import numpy as np
 
+from ..validation.held_out_sky import HELD_OUT
 from .registry import task
 
 STRATA = "0,0.1,0.3,1,3,1e9"            # study 55's S/N strata
@@ -116,12 +117,12 @@ def pilot_cells(snr, n_g, edges, epoch_edges) -> np.ndarray:
 @task("pilot-select")
 def pilot_select(ctx, clean: str = "", batches: int = 0, instrument: str = "", strata: str = STRATA,
                  epoch_strata: str = EPOCH_STRATA, cell_counts: str = CELL_COUNTS, max_scale: float = 0.1,
-                 min_rows: int = 30, seed: int = 0, thermometer: str = "", hold_out_sky: str = "",
+                 min_rows: int = 30, seed: int = 0, thermometer: str = "", hold_out_sky: str = HELD_OUT,
                  source_ids: str = ""):
     """The stage's pilot (module docstring). ``source_ids`` (a comma list; study 127's named stars): only those stars
     are eligible, the others skipped unread (counted ``not_listed``), and every eligible one is taken, whatever
-    ``cell_counts`` says. ``hold_out_sky`` ("test": the held-out lune, ``held_out_sky.held_out_by_sky``;
-    Alexandre, 2026-12-03): its stars are skipped before anything is measured on them (counted ``held_out``), so the
+    ``cell_counts`` says. ``hold_out_sky`` (DR4's held-out sky by default, ``held_out_sky.HELD_OUT``;
+    Alexandre, 2026-12-03; ``none`` takes every star, the unveil's own pilot): its stars are skipped before anything is measured on them (counted ``held_out``), so the
     pilot fits none of them and nothing of theirs is written. With ``thermometer`` (``thermometer-summary``'s ``thermometer.npz``;
     decided 2026-12-02), only stars the thermometer fitted (status 0) inside T1's band in (ℓ, T_eff) are eligible
     (``amortized.domain.T1``: the luminosity range and the temperatures up to the hot edge); the others counted (``no_thermometer``,
@@ -154,10 +155,9 @@ def pilot_select(ctx, clean: str = "", batches: int = 0, instrument: str = "", s
     listed = {int(x) for x in source_ids.split(",") if x.strip()} if source_ids else None
     counts = {"files": 0, "stars": 0, "outside_g": 0, "few_rows": 0, "no_instrument": 0, "over_scale": 0,
               **({"no_thermometer": 0, "outside_box": 0} if box is not None else {}),
-              **({"held_out": 0} if hold_out_sky else {}),
+              "held_out": 0,
               **({"not_listed": 0, "listed": len(listed)} if listed is not None else {})}
-    if hold_out_sky:
-        from ..validation.held_out_sky import held_out_by_sky
+    from ..validation.held_out_sky import leave_out
     paths = {}
     for k in range(batches):
         path = clean_file_of(directory, k)
@@ -166,8 +166,7 @@ def pilot_select(ctx, clean: str = "", batches: int = 0, instrument: str = "", s
         paths[k] = path
         counts["files"] += 1
         lcf = read_lightcurves(path)
-        held = (held_out_by_sky(np.array([s.source_id for s in lcf.sources], np.int64), hold_out_sky)
-                if hold_out_sky and lcf.sources else np.zeros(len(lcf.sources), bool))
+        held = leave_out(np.array([s.source_id for s in lcf.sources], np.int64), hold_out_sky)
         for j, (lc, src) in enumerate(zip(lcf.lightcurves, lcf.sources, strict=True)):
             counts["stars"] += 1
             if listed is not None and int(src.source_id) not in listed:

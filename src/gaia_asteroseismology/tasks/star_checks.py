@@ -46,9 +46,9 @@ from pathlib import Path
 
 import numpy as np
 
+from ..validation.held_out_sky import HELD_OUT
 from .registry import task
 
-HOLD_OUT_SKY = "test"                               # DR4's held-out sky (``held_out_sky.held_out_by_sky``)
 _STATS = ("chi2", "ls_low", "ls_high", "outliers")
 _READING = ("ppc_chi2", "ppc_p") + tuple(f"p_{k}" for k in _STATS) + tuple(f"value_{k}" for k in _STATS) + ("rows_in",)
 COLUMNS = _READING + tuple(f"{c}_clean" for c in _READING) + ("rows_in_dips", "G", "seconds")
@@ -61,7 +61,7 @@ def _path(ctx, p: str) -> Path:
 @task("star-checks")
 def star_checks(ctx, stars: str = "", lightcurves: str = "", instrument: str = "", n_q: int = 9, n_s: int = 7,
                 n_draws: int = 4, n_rep: int = 200, seed: int = 0, blend_prior: str = "", thermometer: str = "",
-                hold_out_sky: str = HOLD_OUT_SKY, skip_dip_reading: bool = False):
+                hold_out_sky: str = HELD_OUT, skip_dip_reading: bool = False):
     """The checks of the module docstring for this index's slice of the stage's stars."""
     from ..observations.common_dips import in_common_windows
     from ..observations.hdf5_files import read_lightcurves
@@ -71,7 +71,7 @@ def star_checks(ctx, stars: str = "", lightcurves: str = "", instrument: str = "
     from ..star_inference.evidence_pipeline import star_data
     from ..star_inference.grid_evaluator import CellEvaluator, GridPriors
     from ..star_inference.instrument_fit import InstrumentFit
-    from ..validation.held_out_sky import held_out_by_sky
+    from ..validation.held_out_sky import leave_out
     from .pipeline import star_slice
     from .star_stage import lightcurve_file, star_blend
     if not stars:
@@ -136,7 +136,7 @@ def star_checks(ctx, stars: str = "", lightcurves: str = "", instrument: str = "
         out["G"][j] = float(st["G"][i]) if "G" in st else np.nan
         out["seconds"][j] = time.time() - t0
     ctx.output_dir.mkdir(parents=True, exist_ok=True)
-    held = held_out_by_sky(sid_all[mine], hold_out_sky) if hold_out_sky else np.zeros(mine.size, bool)
+    held = leave_out(sid_all[mine], hold_out_sky)
     np.savez(ctx.output_dir / f"checks_{ctx.index:04d}.npz", source_id=sid_all[mine], held_out=held,
              error=errors.astype(str), **out)
     return {"stars": int(mine.size), "failed": int(np.sum(errors != "")),

@@ -187,7 +187,7 @@ def test_the_campaign_reaches_the_pilot(project, monkeypatch):
     named = [int(cand[0]), int(cand[1])]
     n_cells = (len(stage.config["strata"].split(",")) - 1) * (len(stage.config["epoch_strata"].split(",")) - 1)
     ctx = TaskContext(s83.NAME, "pilot-named", 0, 1, out)
-    get_task("pilot-select").function(ctx, **{**stage.config, "thermometer": "", "hold_out_sky": "",
+    get_task("pilot-select").function(ctx, **{**stage.config, "thermometer": "", "hold_out_sky": "none",
                                               "cell_counts": ",".join(["0"] * n_cells),
                                               "source_ids": ",".join(map(str, named))})
     picked = json.loads((out / "pilot-named" / "summary.json").read_text())

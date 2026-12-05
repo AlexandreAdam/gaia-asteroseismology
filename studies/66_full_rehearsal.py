@@ -61,7 +61,8 @@ N_STARS, N_SHARDS = 400, 100
 SURVEY = {"n_stars": N_STARS, "seed": 66, "jitter": 1e-3, "lsp_fraction": 0.4}
 STAGE = {"lightcurves": f"{NAME}/survey/lightcurves.h5", "instrument": f"{NAME}/survey/instrument.npz",
          "lsp_bands": 8, "max_minutes": 15.0, "task_minutes": 230.0}
-FIT = {"stars": f"{NAME}/merge/stars.h5", "truth": f"{NAME}/survey/truth.npz", "survey": f"{NAME}/survey/survey.json"}
+FIT = {"stars": f"{NAME}/merge/stars.h5", "truth": f"{NAME}/survey/truth.npz", "survey": f"{NAME}/survey/survey.json",
+       "hold_out_sky": "none"}                                  # the whole simulated sky (T1.28 R1)
 CPU = {"cpus_per_task": 1, "mem": "8G", "time": "00:30:00"}
 GPU = {"partition": "gpu", "constraint": "a100-80gb", "gres": "gpu:1", "cpus_per_task": 1, "mem": "32G",
        "time": "04:00:00", "environment": {"XLA_PYTHON_CLIENT_PREALLOCATE": "false"}}
@@ -78,7 +79,7 @@ def run(local: bool = False, root: str = "") -> Run:
                  "max_cells": 150, "max_minutes": 0.2, "lsp_points": 8, "lsp_bands": 2, "n_q": 2, "n_s": 2,
                  "chunk": 512, "task_minutes": 0.0}
         fit = {"stars": f"{base}/merge/stars.h5", "truth": f"{base}/survey/truth.npz",
-               "survey": f"{base}/survey/survey.json", "maxiter": 200}
+               "survey": f"{base}/survey/survey.json", "maxiter": 200, "hold_out_sky": "none"}
         shards, res = 1, (lambda r: {})
     else:
         survey, stage, fit, shards, res = SURVEY, STAGE, FIT, N_SHARDS, (lambda r: r)

@@ -153,7 +153,7 @@ def run(local: bool = False, root: str = "", size: str = SIZE):
     instrument = f"{base}/instrument/instrument.npz"
     thermo = f"{sv}/thermometer.npz"               # the measurements, in the thermometer's format (its stand-in)
     fit = {"truth": f"{sv}/truth.npz", "survey": f"{sv}/survey.json", "measurements": thermo, "domain": "t1-box",
-           "hold_out": True,
+           "hold_out": True, "hold_out_sky": "none",      # the truth's held_out, the whole simulated sky (T1.28 R1)
            **fit_extra}
     stars, over = f"{base}/merge/stars.h5", f"{base}/merge1/stars.h5"
     predictive = {"stars": over, "truth": f"{sv}/truth.npz", "measurements": thermo, "max_draws": fit_extra["max_draws"],
@@ -179,7 +179,7 @@ def run(local: bool = False, root: str = "", size: str = SIZE):
                                                   if local else {})},
               resources=res(genx("16G", "02:00:00")), depends_on=("quiet",)),
         Stage("select", "pilot-select", {"clean": f"{base}/clean-list", "batches": list_batches,
-                                         "instrument": instrument, **ONE_CELL},
+                                         "instrument": instrument, "hold_out_sky": "none", **ONE_CELL},
               resources=res(genx("8G", "01:00:00")), depends_on=("clean-list", "instrument")),
         Stage("stars", "star-stage", {**npe, "lightcurves": f"{base}/select/pilot.h5", "instrument": instrument,
                                        "thermometer": thermo},

@@ -1,5 +1,7 @@
 """The held-out check's calibration on real data (``predictive.calibration_pit``) and the cross-validation folds
 and the held-out sky (``held_out_sky.held_out_by_sky``, ``fold_by_sky``): the DR4 runbook's D2 rule, added 2026-12-02."""
+import json
+
 import numpy as np
 import pytest
 
@@ -191,3 +193,40 @@ def test_cross_validation_scores_each_fold_with_the_fit_that_left_it_out():
             assert pred.config["fit"] == f"{run.name}/fit-f{k}{suffix}/fit.npz" and pred.depends_on == (fit.name,)
             assert fit.config.get("model", "") == model and fit.config["stars"] == law.SOURCE["stars"]
         assert len(stages[f"cv{suffix}"].depends_on) == s.FOLDS
+
+
+def test_the_held_out_sky_is_left_out_unless_taken_in_by_name():
+    """The policy (T1.28 R1): ``leave_out`` drops ``HELD_OUT``'s stars by default, none with ``TAKE_ALL``, and refuses a
+    blank, so taking the held-out sky in is always said."""
+    from gaia_asteroseismology.validation.held_out_sky import (
+        HELD_OUT,
+        TAKE_ALL,
+        held_out_by_sky,
+        leave_out,
+    )
+    rng = np.random.default_rng(1)
+    sid = (rng.integers(0, 12 * 4**12, 5000) * 2**35).astype(np.int64)
+    np.testing.assert_array_equal(leave_out(sid, HELD_OUT), held_out_by_sky(sid, "test"))
+    assert 0 < leave_out(sid, HELD_OUT).mean() < 0.3 and not leave_out(sid, TAKE_ALL).any()
+    with pytest.raises(ValueError, match="not blank"):
+        leave_out(sid, "")
+
+
+def test_on_real_data_the_predictive_check_never_scores_the_held_out_sky_unasked(monkeypatch, tmp_path):
+    """``population-predictive`` without ``--hold-out-sky``: the stars the fit left out that lie in DR4's held-out sky
+    are not scored (only the unveil, which names it, scores them)."""
+    from gaia_asteroseismology.star_inference import star_stage as ss
+    from gaia_asteroseismology.tasks import rehearsal
+    from gaia_asteroseismology.tasks.runner import execute
+    sid = np.arange(1, 6, dtype=np.int64)
+    monkeypatch.setattr(ss, "read", lambda path: {"stars": {"source_id": sid, "status": np.array([b"ok"] * 5, "S8")},
+                                                  "attrs": {}})
+    monkeypatch.setattr(rehearsal, "held_out_by_sky", lambda s, region: np.isin(s, [4, 5]))   # the unfitted two
+    np.savez(tmp_path / "fit.npz", source_id=sid[:3])
+    np.savez(tmp_path / "th.npz", source_id=sid, status=np.zeros(5, int))
+    (tmp_path / "stars.h5").write_text("")
+    execute("population-predictive", run="r", stage="pred", index=0, count=1, output_root=tmp_path / "run",
+            options={"stars": str(tmp_path / "stars.h5"), "fit": str(tmp_path / "fit.npz"),
+                     "measurements": str(tmp_path / "th.npz")})
+    (out,) = (tmp_path / "run").rglob("predictive.json")
+    assert json.loads(out.read_text())["stars"] == 0

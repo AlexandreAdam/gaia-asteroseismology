@@ -123,7 +123,7 @@ def test_quiet_sample_cuts():
     assert list(ok) == [True, False, False, False, False, True]
 
 
-def test_the_task_writes_the_map_and_the_check(tmp_path):
+def test_the_task_writes_the_map_and_the_check(tmp_path, monkeypatch):
     import json
 
     from gaia_asteroseismology.tasks import get_task
@@ -138,3 +138,12 @@ def test_the_task_writes_the_map_and_the_check(tmp_path):
     assert s["stars"] == stars.source_id.size and s["pixels_with_stars"] == PIXELS.size and "scale_check" in s
     assert s["drift_bins"] == m.drift.size and m.drift_curve() is not None
     assert np.isfinite(m.jitter(stars.source_id[:3], 10.0, 1.0)).all()
+    assert s["held_out"] == 0 and s["hold_out_sky"] == "none"            # the base fit takes the whole sky (decision 4)
+    from gaia_asteroseismology.validation import held_out_sky
+    first = stars.source_id[:5]
+    monkeypatch.setattr(held_out_sky, "held_out_by_sky", lambda sid, region: np.isin(np.asarray(sid), first))
+    get_task("instrument-fit").function(TaskContext("r", "fit-held", 0, 1, tmp_path / "out"),
+                                        epochs=str(tmp_path / "epochs.npz"), iterations=1, no_scale_check=True,
+                                        hold_out_sky="test")
+    s = json.loads((tmp_path / "out" / "fit-held" / "summary.json").read_text())
+    assert s["held_out"] == 5 and s["stars"] == stars.source_id.size - 5

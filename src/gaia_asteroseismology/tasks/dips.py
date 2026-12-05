@@ -31,6 +31,7 @@ from pathlib import Path
 
 import numpy as np
 
+from ..validation.held_out_sky import HELD_OUT
 from .registry import task
 
 COLUMNS = ("n_low", "n_high", "scale", "deepest", "ratio", "p", "flag", "mirror", "epochs")
@@ -84,11 +85,12 @@ def dip_flags(ctx, clean: str = "", batches: int = 0, thermometer: str = ""):
 
 @task("dip-flags-summary")
 def dip_flags_summary(ctx, from_stage: str = "dip-flags", from_count: int = 0, from_dir: str = "",
-                      hold_out_sky: str = ""):
+                      hold_out_sky: str = HELD_OUT):
     """The shards into ``dips.npz`` and ``summary.json`` (module docstring); with ``from_dir``, another run's shards;
-    with ``hold_out_sky``, those stars dropped (DR4's held-out sky, kept from every measurement until the unveil)."""
+    the stars of ``hold_out_sky`` dropped (DR4's held-out sky by default, kept from every measurement until the
+    unveil; ``none`` keeps every star: ``held_out_sky.leave_out``)."""
     from ..observations.dips import FLAGS
-    from ..validation.held_out_sky import held_out_by_sky
+    from ..validation.held_out_sky import leave_out
     from .runner import missing_indices
     if from_count < 1:
         raise ValueError("dip-flags-summary needs --from-count")
@@ -103,9 +105,8 @@ def dip_flags_summary(ctx, from_stage: str = "dip-flags", from_count: int = 0, f
     parts = [dict(np.load(stage_dir / f"dips_{i:04d}.npz")) for i in range(from_count)]
     out = {k: np.concatenate([p[k] for p in parts]) for k in parts[0]}
     n_read = int(out["source_id"].size)
-    if hold_out_sky:
-        keep = ~held_out_by_sky(np.asarray(out["source_id"], np.int64), hold_out_sky)
-        out = {k: v[keep] for k, v in out.items()}
+    keep = ~leave_out(np.asarray(out["source_id"], np.int64), hold_out_sky)
+    out = {k: v[keep] for k, v in out.items()}
     order = np.argsort(out["source_id"])
     out = {k: v[order] for k, v in out.items()}
     ctx.output_dir.mkdir(parents=True, exist_ok=True)

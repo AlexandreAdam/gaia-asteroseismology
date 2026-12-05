@@ -111,6 +111,6 @@ def test_population_fit_reads_a_stage_file_of_draws_and_cells(tmp_path):
             options={"stars": str(shard), "truth": str(tmp_path / "run" / "survey" / "truth.npz"), "maxiter": 200,
                      "max_draws": 256})
     out = json.loads((tmp_path / "run" / "fit" / "fit.json").read_text())
-    assert out["forms"] == {"cells": 15, "draws": 14} and out["left_out"] == {"stage_flagged": 1}
+    assert out["forms"] == {"cells": 15, "draws": 14} and out["left_out"] == {"stage_flagged": 1, "held_out": 0}
     assert out["rungs"] == {"0": 29}
     assert np.isfinite(out["fit_cells"]["theta"]["a_g"]) and out["max_draws"] == 256

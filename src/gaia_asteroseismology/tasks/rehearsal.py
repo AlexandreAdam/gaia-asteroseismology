@@ -75,7 +75,14 @@ from pathlib import Path
 
 import numpy as np
 
-from ..validation.held_out_sky import fold_by_sky, held_out_by_id, held_out_by_sky, parse_fold
+from ..validation.held_out_sky import (
+    HELD_OUT,
+    fold_by_sky,
+    held_out_by_id,
+    held_out_by_sky,
+    leave_out,
+    parse_fold,
+)
 from .registry import task
 
 
@@ -409,15 +416,15 @@ def measurements_of(source_ids, thermometer: dict | None, truth: dict | None) ->
 def population_fit(ctx, stars: str = "", truth: str = "", survey: str = "", measurements: str = "",
                    domain: str = "", maxiter: int = 3000, max_draws: int = 1024, hold_out: bool = False,
                    model: str = "", no_truth_fit: bool = False, g_bin: str = "", hold_out_share: float = 0.0,
-                   hold_out_sky: str = "", fold: str = "", no_selection_term: bool = False):
+                   hold_out_sky: str = HELD_OUT, fold: str = "", no_selection_term: bool = False):
     """The fits of the module docstring. ``g_bin``: "k/n", the fit on the k-th of n equal-count bins in G (1 the
     brightest) of the stars it would otherwise fit (after the hold-out and the domain cut): the S/N-split check,
     each bin's law compared with the others'. Split on G, not on S/N: G depends on the star's luminosity, distance and extinction, not on its
     (log νmax, log Δν) given (ℓ, τ), so the cut leaves the law's likelihood unbiased; S/N depends on the amplitude, which
     falls with νmax, so a cut on it would select on y and bias even a correct model. ``hold_out_share``: on real data
     (no truth), the stars held out for the predictive check, a fixed share by a hash of their source_id
-    (``held_out_by_id``); ``hold_out_sky``: instead, the stars in that lune of the sky ("test": DR4's held-out lune,
-    ``held_out_by_sky``), DR4's choice. ``fold``: "k/K", cross-validation outside the test lune: sector k of K of the
+    (``held_out_by_id``); ``hold_out_sky``: the stars in that region of the sky left out (DR4's held-out sky by
+    default, ``held_out_sky.HELD_OUT``; ``none`` fits every star: a simulation's whole sky, the unveil). ``fold``: "k/K", cross-validation outside the test lune: sector k of K of the
     sky (``fold_by_sky``) left out of the fit too, for ``population-predictive --fold k/K`` to score; the test lune is
     then always left out. ``no_selection_term``: the stars inside ``domain``'s cut as always, but the cut's probability
     left out of the fit (the arm that measures what ignoring the selection costs, on the same stars; without
@@ -458,10 +465,9 @@ def population_fit(ctx, stars: str = "", truth: str = "", survey: str = "", meas
         held = held_out_by_id(sid, hold_out_share)
         left_out["held_out"] = left_out.get("held_out", 0) + int(np.sum(usable & held))
         usable &= ~held
-    if hold_out_sky:                                # real data: a lune of the sky (``held_out_by_sky``)
-        held = held_out_by_sky(sid, hold_out_sky)
-        left_out["held_out"] = left_out.get("held_out", 0) + int(np.sum(usable & held))
-        usable &= ~held
+    held = leave_out(sid, hold_out_sky)            # DR4's held-out sky unless taken in (``held_out_sky.leave_out``)
+    left_out["held_out"] = left_out.get("held_out", 0) + int(np.sum(usable & held))
+    usable &= ~held
     if fold:                                        # cross-validation: sector k of the sky left out too
         k, n_folds = parse_fold(fold)
         sector = fold_by_sky(sid, n_folds)
@@ -513,7 +519,7 @@ def population_fit(ctx, stars: str = "", truth: str = "", survey: str = "", meas
            "rungs": {str(r): int(np.sum(rung[use] == r)) for r in np.unique(rung[use])},
            "fit_cells": {k: v for k, v in fit_cells.items() if k != "covariance"}, "pulls_cells": pulls(fit_cells),
            "truth": theta_true, "model": model or "baseline", "hold_out": hold_out, "g_bin": g_bin or None,
-           "hold_out_share": hold_out_share, "hold_out_sky": hold_out_sky or None, "fold": fold or None,
+           "hold_out_share": hold_out_share, "hold_out_sky": hold_out_sky, "fold": fold or None,
            "g_range": [float(np.min(st["G"][use])), float(np.max(st["G"][use]))] if g_bin else None}
     names = list(fit_cells["theta"])
     arrays = {"names": np.array(names), "theta": np.array([fit_cells["theta"][k] for k in names]),
@@ -630,8 +636,8 @@ def population_predictive(ctx, stars: str = "", fit: str = "", truth: str = "", 
     (log νmax, log Δν), its coverage and the same with the fit on the true y (``theta_truth``) beside it, by group (G
     third, spectrum kind, LSP or not). Writes ``predictive.json`` and ``per_star.npz``. On real data
     ``hold_out_share`` names the held-out stars as the fit did (``held_out_by_id``) and ``domain`` keeps those inside
-    T1's (ℓ̂, τ̂) box, as the fit's are; ``hold_out_sky`` (DR4's choice) the stars of that lune of the sky
-    (``held_out_by_sky``); with ``fold`` "k/K" the stars scored are sector k of the sky instead (cross-validation, the
+    T1's (ℓ̂, τ̂) box, as the fit's are; ``hold_out_sky`` the stars of that region of the sky
+    (``held_out_by_sky``), the unveil (without it, real data's stars in DR4's held-out sky are never scored); with ``fold`` "k/K" the stars scored are sector k of the sky instead (cross-validation, the
     fit run with the same ``--fold``), the test lune excluded. Always (with or without a truth): the
     calibration on the data (``predictive.calibration_pit``), its coverage by G third, ℓ̂ third and informativeness
     (r < ½, ½–2, > 2 in νmax), under ``calibration`` in ``predictive.json``."""
@@ -670,6 +676,8 @@ def population_predictive(ctx, stars: str = "", fit: str = "", truth: str = "", 
             usable &= held_out_by_sky(sid, hold_out_sky)
         elif hold_out_share > 0:
             usable &= held_out_by_id(sid, hold_out_share)
+        if not hold_out_sky:                        # DR4's held-out sky is scored only when named (the unveil)
+            usable &= ~held_out_by_sky(sid, HELD_OUT)
     if th is not None:
         m_index = {int(s): i for i, s in enumerate(th["source_id"])}
         usable &= np.array([int(s) in m_index and th["status"][m_index[int(s)]] == 0 for s in sid], bool)

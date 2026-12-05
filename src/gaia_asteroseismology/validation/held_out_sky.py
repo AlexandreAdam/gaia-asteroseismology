@@ -15,6 +15,10 @@ whose centre (α, δ) gives the ecliptic longitude λ. The held-out sky "test" i
 K sectors of (360° − W)/K, the wedge cut out of its sector; fold −1 is the held-out sky. Before the sky split, a fixed
 share of the stars by a hash of their source_id (h = (2654435761 · id) mod 2³², held out if h/2³² < share).
 
+**The policy** (design/single_source_of_truth.md, R1): every task that reads DR4 stars leaves ``HELD_OUT`` out unless
+told otherwise; taking it in is said in words (``TAKE_ALL``, for the unveil's own run or a simulation's whole sky),
+never left blank (``leave_out``). The predictive check scores the held-out sky only when it is named (the unveil).
+
 Symbols
 -------
 ==================  ==========  ===============================================================
@@ -27,6 +31,8 @@ code                math        meaning
 ``SKY_SPLIT_SEED``  —           the epoch library's seed (the network's lunes)
 ``fold_by_sky``     k           a star's fold, 0 … K − 1, or −1 in the held-out sky
 ``share``           —           the hashed held-out share (before the sky split)
+``HELD_OUT``        —           the region every task leaves out by default ("test")
+``TAKE_ALL``        —           the word that takes the whole sky in ("none")
 ==================  ==========  ===============================================================
 
 Reference: the model and the code (notes/model), Chapter B7, "The held-out sets"; design/dr4_runbook.md, D2;
@@ -35,6 +41,9 @@ design/single_source_of_truth.md, R1.
 from __future__ import annotations
 
 import numpy as np
+
+HELD_OUT = "test"            # DR4's held-out sky: left out by every task that reads DR4 stars, unless taken in
+TAKE_ALL = "none"            # the word for taking it in: the unveil's own run, a simulation's whole sky
 
 
 def held_out_by_id(source_id, share: float) -> np.ndarray:
@@ -162,3 +171,15 @@ def parse_fold(fold: str) -> tuple[int, int]:
     if not (n >= 2 and 1 <= k <= n):
         raise ValueError(f"--fold is 'k/K' with 1 <= k <= K and K >= 2, not {fold!r}")
     return k - 1, n
+
+
+def leave_out(source_id, hold_out_sky: str) -> np.ndarray:
+    """The stars a task leaves out under its ``--hold-out-sky`` (``HELD_OUT`` by default): that region's
+    (``held_out_by_sky``), or none for ``TAKE_ALL``. A blank raises: taking the held-out sky in is said, not implied."""
+    sid = np.asarray(source_id, np.int64)
+    if hold_out_sky == TAKE_ALL:
+        return np.zeros(sid.shape, bool)
+    if not hold_out_sky:
+        raise ValueError(f"--hold-out-sky is a region ({HELD_OUT!r} by default) or {TAKE_ALL!r} to take the whole sky "
+                         f"in (the unveil), not blank")
+    return held_out_by_sky(sid, hold_out_sky)
