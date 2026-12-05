@@ -173,9 +173,9 @@ def test_the_campaign_reaches_the_pilot(project, monkeypatch):
     with np.load(out / "pilot-box" / "pilot.npz") as f:
         assert not set(f["source_id"].tolist()) & {int(cand[0]), int(cand[1])}
     # the held-out lune (2026-12-03): its stars skipped before anything is measured, none in the pilot
-    from gaia_asteroseismology.tasks import rehearsal
-    lune_ids = {int(cand[2])} | set(cand[rehearsal.held_out_by_sky(cand, "test")].tolist())   # the test's sky is small:
-    monkeypatch.setattr(rehearsal, "held_out_by_sky",                                          # one star put in the lune
+    from gaia_asteroseismology.validation import held_out_sky
+    lune_ids = {int(cand[2])} | set(cand[held_out_sky.held_out_by_sky(cand, "test")].tolist())   # the test's sky is small:
+    monkeypatch.setattr(held_out_sky, "held_out_by_sky",                                       # one star put in the lune
                         lambda sid, region: np.isin(np.asarray(sid, np.int64), list(lune_ids)))
     ctx = TaskContext(s83.NAME, "pilot-lune", 0, 1, out)
     get_task("pilot-select").function(ctx, **{**stage.config, "thermometer": "", "hold_out_sky": "test"})

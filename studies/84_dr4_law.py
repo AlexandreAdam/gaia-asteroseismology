@@ -6,7 +6,7 @@ the held-out predictive check (lab notebook A49, "The rehearsal v1"; the DR4 run
 
 What changes from the rehearsal: real data have no truth. The held-out stars are a region of the sky (Alexandre,
 2026-12-02): the network's test lune, ecliptic longitude 132°–168° pole to pole (``population-fit --hold-out-sky test``,
-``rehearsal.held_out_by_sky``, from each star's source_id), the same for the fit and the check, so that nothing that varies
+``held_out_sky.held_out_by_sky``, from each star's source_id), the same for the fit and the check, so that nothing that varies
 across the sky (the scanning law, the jitter's map, crowding) is shared with their neighbours in the fit; the check keeps those inside T1's (ℓ̂, τ̂) domain, as the fit's are; there are no pulls and no truth
 fit. The fit's iteration limit is raised to 10 000 (the rehearsal's pilot r2 stopped at 3 000 unconverged).
 
@@ -61,7 +61,7 @@ SOURCE = {"stars": "dr4-bright-grid-v0/merge/stars.h5", "measurements": "dr4-the
 DRY = {"stars": "rehearsal-v1-pilot-r2/merge1/stars.h5", "measurements": "rehearsal-v1-pilot-r2/survey/thermometer.npz"}
 V1 = {"stars": "dr4-grid-pilot-v0/merge/stars.h5", "measurements": "dr4-thermometer-v4/thermo-summary/thermometer.npz"}
 G_BINS = 4
-HOLD_OUT_SKY = "test"          # the network's test lune (rehearsal.held_out_by_sky), not a random share
+HOLD_OUT_SKY = "test"          # the network's test lune (held_out_sky.held_out_by_sky), not a random share
 FIT = {"domain": "t1", "hold_out_sky": HOLD_OUT_SKY, "max_draws": 1024, "maxiter": 10_000}
 GPU = {"partition": "gpu", "constraint": "a100-80gb", "gres": "gpu:1", "cpus_per_task": 1, "mem": "64G",
        "time": "04:00:00", "environment": {"XLA_PYTHON_CLIENT_PREALLOCATE": "false"}}

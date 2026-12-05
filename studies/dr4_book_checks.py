@@ -377,14 +377,14 @@ def phases_by_luminosity(parameters=None, lo=2.0, hi=3.8, step=0.1):
     return rows
 
 
-FOLDS = 8           # study 106's cross-validation sectors (``rehearsal.fold_by_sky``)
+FOLDS = 8           # study 106's cross-validation sectors (``held_out_sky.fold_by_sky``)
 FOLD_WORDS = ("One", "Two", "Three", "Four", "Five", "Six", "Seven", "Eight")
 
 
 def held_out_sky_figure(P, nums, save):
     """dr31: the held-out rule and the cross-validation on the sky (Alexandre, 2026-12-02/03; the runbook's D2): T1's
     band stars (FLAME's ℓ, GSP-Phot's T_eff, as dr29: the pool the pilot is drawn from), a random 40 000 of them. Black:
-    the held-out sky (``rehearsal.held_out_by_sky``: the lune, ecliptic longitude 96°–168° pole to pole, the network's
+    the held-out sky (``held_out_sky.held_out_by_sky``: the lune, ecliptic longitude 96°–168° pole to pole, the network's
     test lune at its eastern end, and the bulge wedge, 262.3°–271.3°), scored once, after the model is frozen. Colours:
     the cross-validation's sectors (``fold_by_sky``, ``FOLDS`` of 36° from the lune's eastern edge), named in a legend
     under the map (no labels on it: Alexandre, 2026-12-03). Each fold k fits on the other sectors and scores sector k;
@@ -397,7 +397,7 @@ def held_out_sky_figure(P, nums, save):
     from astropy.coordinates import SkyCoord
     from matplotlib.lines import Line2D
 
-    from gaia_asteroseismology.tasks.rehearsal import (
+    from gaia_asteroseismology.validation.held_out_sky import (
         bulge_wedge,
         fold_by_sky,
         held_out_by_sky,
@@ -1217,13 +1217,13 @@ def candidates_figure(P, nums, save):
 # ---- D2: the per-star stage ----------------------------------------------------------------------------------------
 def read_stage(path):
     """A stage file for the book's figures, **without the held-out lune's stars** (the runbook's D2: every look uses the
-    stars outside it; ``rehearsal.held_out_by_sky``) unless ``DR4_BOOK_UNVEIL=1`` (after the model is frozen). Only the
+    stars outside it; ``held_out_sky.held_out_by_sky``) unless ``DR4_BOOK_UNVEIL=1`` (after the model is frozen). Only the
     per-star rows are dropped: their cells and draws are reached by each row's own start and count, so the others' stay
     valid. The number dropped is in ``stage["attrs"]["held_out_hidden"]``."""
     import os
 
     from gaia_asteroseismology.star_inference import star_stage as ss
-    from gaia_asteroseismology.tasks.rehearsal import held_out_by_sky
+    from gaia_asteroseismology.validation.held_out_sky import held_out_by_sky
     stage = ss.read(path)
     st = stage.get("stars")
     if os.environ.get("DR4_BOOK_UNVEIL") == "1" or not st or "source_id" not in st:

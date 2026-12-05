@@ -1,10 +1,10 @@
 """
 Study 106: cross-validation of the law on DR4's pilot (the DR4 runbook's D2 rule, Alexandre 2026-12-02). The held-out
-stars are two regions of the sky, pole to pole (``rehearsal.held_out_by_sky``): a lune of ecliptic longitude
+stars are two regions of the sky, pole to pole (``held_out_sky.held_out_by_sky``): a lune of ecliptic longitude
 96°–168° (the network's test lune inside it) and a wedge of 9° on the Galactic centre (262.3°–271.3°), scored once,
 after the model is frozen; meanwhile every look at the
 law's predictions uses the rest of the sky, cut into K sectors of ecliptic longitude pole to pole
-(``rehearsal.fold_by_sky``; with K = 8, 36° each, one of them the network's validation lune; the bulge wedge cut out of the sector that holds it): each sector's stars predicted by a fit on the other sectors, so
+(``held_out_sky.fold_by_sky``; with K = 8, 36° each, one of them the network's validation lune; the bulge wedge cut out of the sector that holds it): each sector's stars predicted by a fit on the other sectors, so
 every star outside the test lune is predicted once by a law that saw none of its part of the sky. Sectors, not a random
 split: what varies across the sky (the scanning law, the jitter's map, crowding, blends) would otherwise be shared
 between a star and its neighbours in the fit. The sectors hold unequal numbers of stars (the Galaxy is not uniform on

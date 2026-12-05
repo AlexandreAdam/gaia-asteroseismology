@@ -88,7 +88,7 @@ def dip_flags_summary(ctx, from_stage: str = "dip-flags", from_count: int = 0, f
     """The shards into ``dips.npz`` and ``summary.json`` (module docstring); with ``from_dir``, another run's shards;
     with ``hold_out_sky``, those stars dropped (DR4's held-out sky, kept from every measurement until the unveil)."""
     from ..observations.dips import FLAGS
-    from .rehearsal import held_out_by_sky
+    from ..validation.held_out_sky import held_out_by_sky
     from .runner import missing_indices
     if from_count < 1:
         raise ValueError("dip-flags-summary needs --from-count")

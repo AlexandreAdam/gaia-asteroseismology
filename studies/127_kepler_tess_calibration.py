@@ -15,7 +15,7 @@ cleaned) by position, the nearest within ``RADIUS``,
     θ = angle between the catalogue's J2000 position and DR4's,   θ < RADIUS = 2″
 
 (a giant's proper motion moves it well under 0.2″ between 2000 and DR4's epoch). Where the TIC gives a Gaia DR2
-source_id, it is checked against the pre-cut star's DR3 id. Stars in DR4's held-out sky (``rehearsal.held_out_by_sky``,
+source_id, it is checked against the pre-cut star's DR3 id. Stars in DR4's held-out sky (``held_out_sky.held_out_by_sky``,
 "test": the lune and the bulge wedge) are never chosen (runbook D2: not measured or fitted before the unveil).
 
 **The choice** (``choose``): the matched stars with catalogue ν_max in ``BINS`` [µHz], up to ``PER_BIN`` from Kepler
@@ -267,7 +267,7 @@ def match(rows: dict, precut: dict, radius: float = RADIUS) -> dict:
     """Each catalogue row's DR4 star (module docstring): ``source_id`` (0 if none within ``radius``), ``sep``, G, the
     G observations, whether the TIC's DR2 id agrees with the star's DR3 id (−1 where there is no DR2 id), and
     ``held_out`` (DR4's held-out sky)."""
-    from gaia_asteroseismology.tasks.rehearsal import held_out_by_sky
+    from gaia_asteroseismology.validation.held_out_sky import held_out_by_sky
     j, sep = nearest(rows["ra"], rows["dec"], precut["ra"], precut["dec"])
     hit = (j >= 0) & (sep < radius)
     sid = np.where(hit, precut["source_id"][np.maximum(j, 0)], 0).astype(np.int64)

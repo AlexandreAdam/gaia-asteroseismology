@@ -1,5 +1,5 @@
 """The held-out check's calibration on real data (``predictive.calibration_pit``) and the cross-validation folds
-and the held-out sky (``rehearsal.held_out_by_sky``, ``fold_by_sky``): the DR4 runbook's D2 rule, added 2026-12-02."""
+and the held-out sky (``held_out_sky.held_out_by_sky``, ``fold_by_sky``): the DR4 runbook's D2 rule, added 2026-12-02."""
 import numpy as np
 import pytest
 
@@ -109,7 +109,7 @@ def test_the_pixel_centres_match_healpix():
     import astropy.units as u
     from astropy_healpix import HEALPix
 
-    from gaia_asteroseismology.tasks.rehearsal import healpix_nested_radec
+    from gaia_asteroseismology.validation.held_out_sky import healpix_nested_radec
     pix = np.random.default_rng(0).integers(0, 12 * 4**12, 50_000)
     ra, dec = healpix_nested_radec(pix)
     lon, lat = HEALPix(nside=4096, order="nested").healpix_to_lonlat(pix)
@@ -118,7 +118,7 @@ def test_the_pixel_centres_match_healpix():
 
 
 def test_the_held_out_sky_is_the_lune_and_the_bulge_wedge_and_the_folds_are_sectors_of_the_rest():
-    from gaia_asteroseismology.tasks.rehearsal import (
+    from gaia_asteroseismology.validation.held_out_sky import (
         bulge_wedge,
         ecliptic_longitude_of,
         fold_by_sky,

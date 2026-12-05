@@ -32,8 +32,8 @@ def _precut(n=6):
 
 
 def test_the_match_takes_the_nearest_within_the_radius(kc, monkeypatch):
-    from gaia_asteroseismology.tasks import rehearsal
-    monkeypatch.setattr(rehearsal, "held_out_by_sky", lambda sid, region: np.asarray(sid) == 30)
+    from gaia_asteroseismology.validation import held_out_sky
+    monkeypatch.setattr(held_out_sky, "held_out_by_sky", lambda sid, region: np.asarray(sid) == 30)
     off = 1.0 / 3600                                               # 1″ and 5″ away
     rows = _rows("yu18", [0 + off, 1 + 5 * off, 2, np.nan], [4.0, 4.0, 4.0, 4.0], dr2=10)
     m = kc.match(rows, _precut())

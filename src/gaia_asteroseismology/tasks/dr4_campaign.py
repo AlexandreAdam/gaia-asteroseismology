@@ -120,7 +120,7 @@ def pilot_select(ctx, clean: str = "", batches: int = 0, instrument: str = "", s
                  source_ids: str = ""):
     """The stage's pilot (module docstring). ``source_ids`` (a comma list; study 127's named stars): only those stars
     are eligible, the others skipped unread (counted ``not_listed``), and every eligible one is taken, whatever
-    ``cell_counts`` says. ``hold_out_sky`` ("test": the held-out lune, ``rehearsal.held_out_by_sky``;
+    ``cell_counts`` says. ``hold_out_sky`` ("test": the held-out lune, ``held_out_sky.held_out_by_sky``;
     Alexandre, 2026-12-03): its stars are skipped before anything is measured on them (counted ``held_out``), so the
     pilot fits none of them and nothing of theirs is written. With ``thermometer`` (``thermometer-summary``'s ``thermometer.npz``;
     decided 2026-12-02), only stars the thermometer fitted (status 0) inside T1's band in (ℓ, T_eff) are eligible
@@ -157,7 +157,7 @@ def pilot_select(ctx, clean: str = "", batches: int = 0, instrument: str = "", s
               **({"held_out": 0} if hold_out_sky else {}),
               **({"not_listed": 0, "listed": len(listed)} if listed is not None else {})}
     if hold_out_sky:
-        from .rehearsal import held_out_by_sky
+        from ..validation.held_out_sky import held_out_by_sky
     paths = {}
     for k in range(batches):
         path = clean_file_of(directory, k)

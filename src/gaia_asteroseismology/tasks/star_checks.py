@@ -15,7 +15,7 @@
   was absorbed by the model's slow terms (log Z 2.4 nat lower, ν_max unchanged) and neither reading flagged it.
 * ``star-checks-merge --from-stage C --from-count N``: the N files into ``checks.npz`` and ``summary.json``: the share
   of stars under p = 0.01 and 0.05 per statistic and for ``ppc_p``, over the stars **not held out** only (those
-  outside DR4's held-out sky, the lune and the bulge wedge, ``rehearsal.held_out_by_sky``: the DR4 runbook's D2
+  outside DR4's held-out sky, the lune and the bulge wedge, ``held_out_sky.held_out_by_sky``: the DR4 runbook's D2
   rule), and by G
   third; the held-out stars' rows stay in the file,
   unread by the summary.
@@ -31,7 +31,7 @@ code                math        meaning
 ``ppc_chi2``        χ²/(n − p)  the whitened residuals' χ² per degree of freedom, mean over the draws
 ``ppc_p``           —           the smallest of the four p-values times four, capped at 1
 ``p_<statistic>``   —           each statistic's posterior predictive p-value (``predictive_checks.STATS``)
-``held_out``        —           in DR4's held-out sky (``rehearsal.held_out_by_sky``): unread by the summary
+``held_out``        —           in DR4's held-out sky (``held_out_sky.held_out_by_sky``): unread by the summary
 ``*_clean``         —           the same column outside DR4's common windows; ``rows_in_dips`` the rows left out
 ==================  ==========  ===============================================================
 
@@ -48,7 +48,7 @@ import numpy as np
 
 from .registry import task
 
-HOLD_OUT_SKY = "test"                               # DR4's held-out sky (``rehearsal.held_out_by_sky``)
+HOLD_OUT_SKY = "test"                               # DR4's held-out sky (``held_out_sky.held_out_by_sky``)
 _STATS = ("chi2", "ls_low", "ls_high", "outliers")
 _READING = ("ppc_chi2", "ppc_p") + tuple(f"p_{k}" for k in _STATS) + tuple(f"value_{k}" for k in _STATS) + ("rows_in",)
 COLUMNS = _READING + tuple(f"{c}_clean" for c in _READING) + ("rows_in_dips", "G", "seconds")
@@ -71,8 +71,8 @@ def star_checks(ctx, stars: str = "", lightcurves: str = "", instrument: str = "
     from ..star_inference.evidence_pipeline import star_data
     from ..star_inference.grid_evaluator import CellEvaluator, GridPriors
     from ..star_inference.instrument_fit import InstrumentFit
+    from ..validation.held_out_sky import held_out_by_sky
     from .pipeline import star_slice
-    from .rehearsal import held_out_by_sky
     from .star_stage import lightcurve_file, star_blend
     if not stars:
         raise ValueError("star-checks needs --stars: the stage's merged stars.h5")
