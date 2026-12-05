@@ -60,7 +60,8 @@ The project's rules (CLAUDE.md) apply:
 **Split** (agreed with the other session, 2026-12-05):
 - The other session does R2 for its studies (83, 84, 106, 115, 124, 125), after R1 lands.
 - This session does R1, R3, R4, R5 and study 127.
-- `tasks/short_lag.py`, study 124 and study 126 wait for the other session's commit before they are edited.
+- R1 is done (`e8317c3` the move, `11654c0` the policy; `tasks/short_lag.py` and study 124 after the other
+  session's `5be484c`).
 
 ## Decisions
 

@@ -100,8 +100,8 @@ def test_the_summary_drops_the_held_out_sky_and_refits_by_sky_fold(tmp_path):
     """``short-lag-summary --from-dir D --hold-out-sky test --folds 4``: another run's shards read, the held-out sky's
     stars dropped before anything is fitted (counted), and the table refitted with each sky sector left out."""
     from gaia_asteroseismology.tasks import provenance
-    from gaia_asteroseismology.tasks.rehearsal import fold_by_sky, held_out_by_sky
     from gaia_asteroseismology.tasks.runner import execute
+    from gaia_asteroseismology.validation.held_out_sky import fold_by_sky, held_out_by_sky
     rng = np.random.default_rng(5)
     sid = rng.integers(1, 2**59, 3000, dtype=np.int64) * 8          # spread over the sky (HEALPix from the id)
     held = held_out_by_sky(sid, "test")

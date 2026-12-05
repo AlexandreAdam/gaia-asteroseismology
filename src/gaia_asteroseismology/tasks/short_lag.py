@@ -25,8 +25,9 @@ to set beside the jitter the stage applies (``InstrumentFit.jitter``) and Gaia's
   with each star's start and count.
 * ``short-lag-summary … --from-dir D --hold-out-sky test --folds K`` (2026-12-04, Alexandre: the held-out sky is kept
   even from the noise model): the shards read from another run's stage D (``dr4-short-lag-v0/short-lag``), the stars of
-  DR4's held-out sky (``rehearsal.held_out_by_sky``: the lune and the bulge wedge) dropped before anything is fitted,
-  and with K the table fitted again K times, each sky sector of ``rehearsal.fold_by_sky`` left out in turn
+  DR4's held-out sky (``held_out_sky.held_out_by_sky``: the lune and the bulge wedge) dropped before anything is fitted
+  (the default of all three summaries, ``held_out_sky.HELD_OUT``; ``none`` takes every star, T1.28 R1),
+  and with K the table fitted again K times, each sky sector of ``held_out_sky.fold_by_sky`` left out in turn
   (``short_lag_folds.npz``: j(0) per bin per fold; the summary's largest relative departure from the full table): the
   table's stability across the sky, by cross-validation instead of a held-out set.
 * ``short-lag-errors --from-dir D --from-count N --hold-out-sky test --folds K`` (the giants' noise curves; T1.25 (e)):
@@ -81,6 +82,7 @@ from pathlib import Path
 
 import numpy as np
 
+from ..validation.held_out_sky import HELD_OUT
 from .registry import task
 
 LAGS = {"short": 106.5 / 1440.0, "next": (360.0 - 106.5) / 1440.0}
@@ -223,10 +225,11 @@ def read_shards(paths) -> dict:
 
 @task("short-lag-summary")
 def short_lag_summary(ctx, from_stage: str = "short-lag", from_count: int = 0, max_stars: int = 20000,
-                      from_dir: str = "", hold_out_sky: str = "", folds: int = 0):
+                      from_dir: str = "", hold_out_sky: str = HELD_OUT, folds: int = 0):
     """The shards into the table (module docstring); with ``from_dir``, another run's shards; with ``hold_out_sky``,
-    those stars dropped first; with ``folds``, the table refitted with each sky sector left out."""
-    from .rehearsal import fold_by_sky, held_out_by_sky
+    those stars dropped first (``held_out_sky.leave_out``); with ``folds``, the table refitted with each sky sector left
+    out."""
+    from ..validation.held_out_sky import fold_by_sky, leave_out
     from .runner import missing_indices
     if from_count < 1:
         raise ValueError("short-lag-summary needs --from-count")
@@ -240,9 +243,7 @@ def short_lag_summary(ctx, from_stage: str = "short-lag", from_count: int = 0, m
         raise RuntimeError(f"stage {stage_dir}: indices {missing} are not done")
     stars = read_shards([stage_dir / f"short_lag_{i:04d}.npz" for i in range(from_count)])
     n_read = int(stars["G"].size)
-    if hold_out_sky:
-        keep = ~held_out_by_sky(np.asarray(stars["source_id"], np.int64), hold_out_sky)
-        stars = subset(stars, keep)
+    stars = subset(stars, ~leave_out(stars["source_id"], hold_out_sky))
     table = fit_bins(stars, max_stars=max_stars)
     ctx.output_dir.mkdir(parents=True, exist_ok=True)
     np.savez(ctx.output_dir / "short_lag.npz", **table)
@@ -431,10 +432,10 @@ def fold_pulls(stars: dict, table: dict, n_cells: int = N_CELLS) -> np.ndarray:
 
 
 @task("short-lag-errors")
-def short_lag_errors(ctx, from_dir: str = "", from_count: int = 0, hold_out_sky: str = "", folds: int = 0,
+def short_lag_errors(ctx, from_dir: str = "", from_count: int = 0, hold_out_sky: str = HELD_OUT, folds: int = 0,
                      n_cells: int = N_CELLS, max_stars: int = 3000):
     """The calibrated error table and its cross-validation (module docstring)."""
-    from .rehearsal import fold_by_sky, held_out_by_sky
+    from ..validation.held_out_sky import fold_by_sky, leave_out
     from .runner import missing_indices
     if not from_dir or from_count < 1:
         raise ValueError("short-lag-errors needs --from-dir and --from-count")
@@ -444,8 +445,7 @@ def short_lag_errors(ctx, from_dir: str = "", from_count: int = 0, hold_out_sky:
         raise RuntimeError(f"stage {stage_dir}: indices {missing} are not done")
     stars = read_shards([stage_dir / f"short_lag_{i:04d}.npz" for i in range(from_count)])
     n_read = int(stars["G"].size)
-    if hold_out_sky:
-        stars = subset(stars, ~held_out_by_sky(np.asarray(stars["source_id"], np.int64), hold_out_sky))
+    stars = subset(stars, ~leave_out(stars["source_id"], hold_out_sky))
     table = error_table(stars, n_cells=n_cells, max_stars=max_stars)
     ctx.output_dir.mkdir(parents=True, exist_ok=True)
     np.savez(ctx.output_dir / "error_table.npz", **table)
@@ -596,11 +596,12 @@ def luminosity_trends(t: dict) -> dict:
 
 
 @task("short-lag-luminosity")
-def short_lag_luminosity(ctx, from_dir: str = "", from_count: int = 0, thermometer: str = "", hold_out_sky: str = "",
-                         n_l: int = N_LUMINOSITY, max_stars: int = 20000, b_edges: str = ""):
+def short_lag_luminosity(ctx, from_dir: str = "", from_count: int = 0, thermometer: str = "",
+                         hold_out_sky: str = HELD_OUT, n_l: int = N_LUMINOSITY, max_stars: int = 20000,
+                         b_edges: str = ""):
     """Experiment 1 (module docstring); with ``b_edges`` (|b| edges in degrees, comma-separated), experiment 1b: the same
     within each latitude bin (``fit_by_luminosity_and_latitude``), written to ``short_lag_luminosity_b.npz``."""
-    from .rehearsal import held_out_by_sky
+    from ..validation.held_out_sky import leave_out
     from .runner import missing_indices
     if not from_dir or from_count < 1 or not thermometer:
         raise ValueError("short-lag-luminosity needs --from-dir, --from-count and --thermometer")
@@ -610,10 +611,8 @@ def short_lag_luminosity(ctx, from_dir: str = "", from_count: int = 0, thermomet
         raise RuntimeError(f"stage {stage_dir}: indices {missing} are not done")
     stars = read_shards([stage_dir / f"short_lag_{i:04d}.npz" for i in range(from_count)])
     n_read = int(stars["G"].size)
+    stars = subset(stars, ~leave_out(stars["source_id"], hold_out_sky))
     sid = np.asarray(stars["source_id"], np.int64)
-    if hold_out_sky:
-        stars = subset(stars, ~held_out_by_sky(sid, hold_out_sky))
-        sid = np.asarray(stars["source_id"], np.int64)
     with np.load(_path(ctx, thermometer), allow_pickle=False) as f:
         th_sid, th_ell, th_ok = np.asarray(f["source_id"], np.int64), np.asarray(f["ell"], float), np.asarray(f["status"]) == 0
     o = np.argsort(th_sid)

@@ -93,7 +93,7 @@ def run(local: bool = False):
     return Run(NAME, (
         Stage("short-lag", "short-lag", {"clean": CLEAN, "batches": BATCHES, "thermometer": THERMOMETER,
                                          "instrument": INSTRUMENT}, count=n, resources=res("short-lag")),
-        Stage("summary", "short-lag-summary", {"from_stage": "short-lag", "from_count": n},
+        Stage("summary", "short-lag-summary", {"from_stage": "short-lag", "from_count": n, "hold_out_sky": "none"},
               resources=res("summary"), depends_on=("short-lag",)),
     ), description="Study 124: T1's giants' own white noise from their short-lag pairs, by G and colour, beside the "
                    "applied jitter and the reported errors")
@@ -329,7 +329,7 @@ def sky_figure(write: bool = True) -> dict:
     sky sector (``fold_by_sky``, the table refitted with each left out). Returns the counts (numbers ``gws``)."""
     import matplotlib.pyplot as plt
 
-    from gaia_asteroseismology.tasks.rehearsal import fold_by_sky, held_out_by_sky
+    from gaia_asteroseismology.validation.held_out_sky import fold_by_sky, held_out_by_sky
     with np.load(support.DATA / "runs" / "dr4-thermometer-v5" / "slim" / "thermometer.npz") as z:
         th = {k: z[k] for k in ("source_id", "ell", "teff", "status")}
     with np.load(support.DATA / "runs" / "dr4-mirror-slim-v0" / "slim" / "precut.npz") as z:
