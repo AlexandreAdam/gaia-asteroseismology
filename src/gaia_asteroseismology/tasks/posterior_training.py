@@ -144,7 +144,7 @@ def train_posterior(ctx, source_run: str = "", library_stage: str = "library",
                     init_from: str = "", init_checkpoint: int = 0, parameters: str = "", population: bool = False,
                     periodogram: int = 0, time_sampling: str = "", context: str = "star",
                     no_band_flags: bool = False, prior: str = "", periodogram_max: float = 0.0,
-                    periodogram_n: int = 0):
+                    periodogram_n: int = 0, population_null: float = 0.0):
     """Train posterior model i on the stream (module docstring). ``snapshot_every``: steps between the post-hoc
     averages' snapshots (0: a fortieth of the training). A long training as consecutive stages of one run:
     ``model_stage`` trains (and resumes) the model in that stage's directory rather than this one's, and exports there;
@@ -165,7 +165,10 @@ def train_posterior(ctx, source_run: str = "", library_stage: str = "library",
     prior's version (``stars.seismic_prior``, T1's one definition, shared with the per-star stage's interim prior;
     T1.22's networks ``t1-dr4``: ν_c's core to 2 d⁻¹ and the LSP's edge tied to ν_c); the validation set must be drawn
     with the same (``training-set --prior``), and NPE-IS run with it (``star-stage --prior``). ``periodogram_max``,
-    ``periodogram_n`` > 0: the periodogram's grid (the encoder's ``periodogram_max``, ``periodogram_n``)."""
+    ``periodogram_n`` > 0: the periodogram's grid (the encoder's ``periodogram_max``, ``periodogram_n``).
+    ``population_null`` (with ``population``): the share of training stars given the null population, so that the one
+    network is also the unguided one (``posterior``'s module docstring; study 119 v1); the validation then records each
+    mode's loss apart (``validation_loss_null``, ``validation_loss_real``)."""
     import jax
 
     from ..amortized import checkpoints as ck
@@ -192,9 +195,13 @@ def train_posterior(ctx, source_run: str = "", library_stage: str = "library",
         if parameters != "xd" or not template:
             raise ValueError("--parameters takes 'xd' (ν_c and the spacing's factor), with --template")
         names = ("frequency", "dnu_factor")
+    if population_null and not population:
+        raise ValueError("--population-null needs --population")
+    if not 0 <= population_null < 1:
+        raise ValueError("--population-null is a share in [0, 1)")
     encoder = EncoderConfig(width=encoder_width, depth=encoder_depth, heads=encoder_heads, summary=summary,
                             inputs=encoder_inputs, skip=skip, population=population, periodogram=periodogram,
-                            context=context, band_flags=not no_band_flags,
+                            context=context, band_flags=not no_band_flags, population_null=population_null,
                             **({"periodogram_max": periodogram_max} if periodogram_max > 0 else {}),
                             **({"periodogram_n": periodogram_n} if periodogram_n > 0 else {}))
     head = HeadConfig(parameters=names, sde=matched(sde, sigma_zero), width=head_width, blocks=head_blocks,
@@ -220,10 +227,10 @@ def train_posterior(ctx, source_run: str = "", library_stage: str = "library",
     lam_hi = float(sde_.log_snr(jax.numpy.asarray(sde_.epsilon, jax.numpy.float32)))
     levels = [lam_lo + (lam_hi - lam_lo) * (j + 0.5) / N_NOISE_LEVELS for j in range(N_NOISE_LEVELS)]
 
-    def validation_loss(m, log_snr=None):
+    def validation_loss(m, log_snr=None, mode=None):
         if not validation:
             return None
-        return float(sum(float(m.loss(b, k_val, log_snr)) for b in validation) / len(validation))
+        return float(sum(float(m.loss(b, k_val, log_snr, mode)) for b in validation) / len(validation))
 
     probe = None
     if probe_run:
@@ -232,8 +239,12 @@ def train_posterior(ctx, source_run: str = "", library_stage: str = "library",
 
     def on_checkpoint(step, m, seconds, loss):
         by_noise = {"log_snr": levels, "loss": [validation_loss(m, lam) for lam in levels]} if validation else None
-        history.append({"step": step, "loss": loss, "validation_loss": validation_loss(m), "seconds": seconds,
-                        "validation_by_noise": by_noise, "probe": probe(m) if probe else None})
+        entry = {"step": step, "loss": loss, "validation_loss": validation_loss(m), "seconds": seconds,
+                 "validation_by_noise": by_noise, "probe": probe(m) if probe else None}
+        if population_null and validation:              # each mode apart: the unguided (null) and the conditioned
+            entry["validation_loss_null"] = validation_loss(m, mode="null")
+            entry["validation_loss_real"] = validation_loss(m, mode="real")
+        history.append(entry)
         tmp = record.with_suffix(".tmp")
         tmp.write_text(json.dumps(history, indent=1))
         tmp.replace(record)

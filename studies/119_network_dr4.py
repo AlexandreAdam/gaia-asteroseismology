@@ -56,10 +56,23 @@ all, ~120 files.
 
 Next (T1.22 (e)): the networks checked on a rehearsal of bright stars before DR4, then the network's pilot again.
 
+**v1, one network for both** (``NETWORK_DR4_RUN=v1``, ``network-dr4-v1``; 2026-12-04, Alexandre: "we should have
+trained the conditional network with dropout, then we wouldn't need both networks"). v0's validation was still falling
+at 5 × 10⁵ steps (by ~0.005 a 5 × 10⁴), its two lowest noise levels flat. v1 trains the conditioned network alone, 15 %
+of its training stars given the null population (``--population-null 0.15``: widths of 30 dex, flat over the prior, so
+the target is the unconditioned posterior; ``posterior``'s module docstring): run with ``star-stage --null-population`` it
+is the unguided network, with ``--population`` the conditioned one. 10⁶ steps (v0's rate, 7.6 steps a second: ~37 h)
+as two chained stages under the 24 h limit (``one-a``, then ``one-b`` continuing it, ``--model-stage``), each 1 A100,
+33 CPUs, 64 GB; v0's library and validation set reused (``--source-run network-dr4-v0``: the same stars, the same
+prior), so v1's two modes are scored against v0's two networks on identical validation stars (the validation records
+each mode's loss apart). 2 jobs, worst 48 A100-hours and 1 584 CPU-hours, expected ~37 A100-hours; ~2.6 GB on ceph.
+
 Usage (Alexandre submits; plan on the machine that submits; the code committed and pushed first):
 
     gaia-seismo-jobs plan studies/119_network_dr4.py --machine rusty
     gaia-seismo-jobs submit network-dr4-v0 --context --resources
+    NETWORK_DR4_RUN=v1 gaia-seismo-jobs plan studies/119_network_dr4.py --machine rusty    # one network, dropout
+    gaia-seismo-jobs submit network-dr4-v1 --context --resources
 """
 from __future__ import annotations
 
@@ -85,7 +98,30 @@ TINY = {"steps": 8, "checkpoint_every": 4, "snapshot_every": 4, "batch": 4, "n_w
         "validation_batches": 1, "max_minutes": 0.0}
 
 
+NAME_V1 = "network-dr4-v1"
+STEPS_V1 = 1_000_000
+POPULATION_NULL = 0.15          # the share of training stars given the null population (v1: one network for both)
+
+
+def run_v1(local: bool = False):
+    """v1 (module docstring): the conditioned network with the null population, 10⁶ steps in two chained stages, v0's
+    library and validation set."""
+    from gaia_asteroseismology.tasks import Run, Stage
+    res = (lambda r: {}) if local else (lambda r: r)
+    train = {**TRAIN, **(TINY if local else {}), "population": True, "population_null": POPULATION_NULL,
+             "source_run": NAME, "steps": 8 if local else STEPS_V1}
+    return Run(NAME_V1, (
+        Stage("one-a", "train-posterior", train, resources=res(TRAIN_GPU)),
+        Stage("one-b", "train-posterior", {**train, "model_stage": "one-a"}, resources=res(TRAIN_GPU),
+              depends_on=("one-a",)),
+    ), description="Study 119 v1: one network for DR4, conditioned on a population with 15 % null populations (the "
+                   "unguided network too), 10^6 steps in two stages, v0's library and validation")
+
+
 def run(local: bool = False):
+    import os
+    if os.environ.get("NETWORK_DR4_RUN") == "v1":
+        return run_v1(local)
     from gaia_asteroseismology.tasks import Run, Stage
     res = (lambda r: {}) if local else (lambda r: r)
     n_positions, count, n_stars = (200, 1, 8) if local else (N_POSITIONS, N_SHARDS, N_PER_SHARD)

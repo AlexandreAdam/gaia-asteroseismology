@@ -171,3 +171,47 @@ def test_a_two_d_head_runs_production_s_flow_arms_with_a_kernel_head(tiny_run, t
     with np.load(ctx.output_dir / "star_000.npz") as z:
         for arm in ("flow64", "tmpd64", "mix64"):
             assert np.all(np.isfinite(z[f"{arm}/terms"])) and z[f"{arm}/k_hat_population"].shape == (2,), arm
+
+
+def test_the_null_population_is_drawn_at_its_share_and_flat_over_the_prior():
+    """``draw_training_population``: about ``null_share`` of the stars get the null population, the rest a real one
+    around their truth; ``mode`` forces one kind; the null density varies by under 1 % across the prior's range."""
+    from gaia_asteroseismology.amortized.posterior import (
+        NULL_WIDTH,
+        POPULATION_WIDTHS,
+        draw_training_population,
+    )
+    from gaia_asteroseismology.amortized.stream import PARAMS
+    theta = jax.numpy.zeros((4000, len(PARAMS))).at[:, PARAMS.index("frequency")].set(0.02).at[
+        :, PARAMS.index("dnu_factor")].set(1.0)
+    pop = np.asarray(draw_training_population(theta, jax.random.PRNGKey(0), 0.15))
+    null = pop[:, 2] == NULL_WIDTH
+    assert abs(null.mean() - 0.15) < 0.03 and np.all(pop[~null, 2] <= POPULATION_WIDTHS[0][1] * 1.0001)
+    assert np.all(np.asarray(draw_training_population(theta, jax.random.PRNGKey(1), 0.15, "null"))[:, 2] == NULL_WIDTH)
+    assert not np.any(np.asarray(draw_training_population(theta, jax.random.PRNGKey(1), 0.15, "real"))[:, 2] == NULL_WIDTH)
+    span = 4.0                                                     # dex: the prior's range in x is about this
+    assert 1 - np.exp(-0.5 * (span / NULL_WIDTH) ** 2) < 0.01
+
+
+def test_a_network_trained_with_the_null_population_scores_both_modes_and_samples_unguided(tiny_run):
+    """``train-posterior --population --population-null 0.2``: the config records the share, the validation both modes'
+    losses apart, and the exported head samples under the null population."""
+    import json
+
+    from gaia_asteroseismology.amortized.checkpoints import load_portable
+    from gaia_asteroseismology.amortized.loader import heldout_stars
+    from gaia_asteroseismology.amortized.posterior import null_population, with_population
+    from gaia_asteroseismology.amortized.stream import pack
+    from gaia_asteroseismology.tasks.posterior_training import train_posterior
+    from gaia_asteroseismology.tasks.registry import TaskContext
+    s62, root = tiny_run
+    ctx = TaskContext("head", "train-null", 0, 1, root)
+    train_posterior(ctx, **dict(s62.TINY_TRAIN), population=True, population_null=0.2)
+    model, _ = load_portable(ctx.output_dir / "model_00.eqx")
+    assert model.encoder.config.population and abs(model.encoder.config.population_null - 0.2) < 1e-9
+    history = json.loads((ctx.output_dir / "model_00" / "validation.json").read_text())
+    assert all(np.isfinite(h["validation_loss_null"]) and np.isfinite(h["validation_loss_real"]) for h in history)
+    stars = heldout_stars(sorted((root / "validation-lsp").glob("shard_*"))[0])[:2]
+    batch = with_population(pack(stars), null_population(len(stars)))
+    draws = model.sample(batch, jax.random.PRNGKey(0), 8, steps=4)
+    assert all(np.all(np.isfinite(np.asarray(draws[n]))) for n in model.space.names)

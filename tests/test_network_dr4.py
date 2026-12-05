@@ -178,3 +178,20 @@ def test_study_119_runs_locally_and_its_networks_sample(tmp_path):
             b = with_population(b, np.tile([-1.6, -2.1, 0.1, 0.05], (2, 1)))
         draws = model.sample(b, jax.random.PRNGKey(0), 4)
         assert all(np.all(np.isfinite(np.asarray(v))) and np.shape(v) == (2, 4) for v in draws.values())
+
+
+def test_study_119_v1_is_one_network_with_the_null_population_in_two_chained_stages():
+    """v1's run: one conditioned network with 15 % null populations, v0's library and validation, 10⁶ steps as two
+    stages, the second continuing the first."""
+    import importlib.util
+    from pathlib import Path
+    spec = importlib.util.spec_from_file_location("s119", Path(__file__).parent.parent / "studies" / "119_network_dr4.py")
+    s119 = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(s119)
+    run = s119.run_v1()
+    a, b = run.stages
+    assert run.name == "network-dr4-v1" and [s.name for s in run.stages] == ["one-a", "one-b"]
+    assert a.config["population"] and a.config["population_null"] == pytest.approx(0.15)
+    assert a.config["source_run"] == "network-dr4-v0" and a.config["steps"] == 1_000_000
+    assert b.config["model_stage"] == "one-a" and b.depends_on == ("one-a",)
+    assert a.config["prior"] == "t1-dr4" and a.config["context"] == "rows"

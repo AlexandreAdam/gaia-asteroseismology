@@ -16,6 +16,12 @@ Gaussian in (x, log₁₀ Δν) with centre m and widths s; in training it is dr
 m = (x, log Δν)_true + s ε (``draw_population``), so that the network learns the star's posterior under the population,
 p(θ | D, m, s) ∝ L(D | θ) π(θ) N((x, log Δν)(θ); m, diag s²), the target the guided sampler approximates.
 
+**The null population** (``EncoderConfig.population_null``; study 119 v1, 2026-12-04, Alexandre: one network for both).
+With probability ``population_null`` a training star is given the null population instead: widths ``NULL_WIDTH`` = 30
+dex at a fixed centre (``null_population``). That density is flat to better than 1 % over the prior (a few dex in x and
+log Δν), so the target becomes p(θ | D) ∝ L π, the unconditioned posterior: one network learns both, the conditioned
+under a real population, the unguided under the null one (as classifier-free guidance's dropped condition).
+
 Symbols
 -------
 ==================  ==========  ===============================================================
@@ -61,10 +67,11 @@ class PosteriorModel(eqx.Module):
     head: EnergyHead
     space: ParameterSpace = eqx.field(static=True)
 
-    def loss(self, batch: dict, key, log_snr=None):
+    def loss(self, batch: dict, key, log_snr=None, population_mode: str | None = None):
         if self.encoder.config.population:           # each star a population drawn around its truth (module docstring)
             key, k_pop = jax.random.split(key)
-            batch = with_population(batch, draw_population(batch["theta"], k_pop))
+            batch = with_population(batch, draw_training_population(
+                batch["theta"], k_pop, getattr(self.encoder.config, "population_null", 0.0), population_mode))
         z = self.encoder.encode(batch)
         phi = self.space.forward(batch["theta"], teff_of(batch))
         return score_matching_loss(self.head, phi.astype(jnp.float32), z, key, log_snr)
@@ -91,6 +98,7 @@ class PosteriorModel(eqx.Module):
 
 
 POPULATION_WIDTHS = ((0.02, 0.2), (0.01, 0.1))     # training's population widths in x and log Δν [dex], log-uniform
+NULL_WIDTH = 30.0                                  # dex: the null population's widths, flat over the prior
 
 
 def true_xd(theta):
@@ -113,6 +121,27 @@ def draw_population(theta, key):
     s = jnp.exp(lo + (hi - lo) * jax.random.uniform(k_s, (b, 2), jnp.float64))
     m = true_xd(theta) + s * jax.random.normal(k_e, (b, 2), jnp.float64)
     return jnp.concatenate([m, s], -1)
+
+
+def null_population(b: int):
+    """The null population for b stars (b, 4): the training range's middle as centre, widths ``NULL_WIDTH`` (module
+    docstring): a conditioned network given it targets the unconditioned posterior."""
+    from .encoder import POPULATION_CENTRES
+    row = jnp.asarray([POPULATION_CENTRES[0], POPULATION_CENTRES[1], NULL_WIDTH, NULL_WIDTH], jnp.float64)
+    return jnp.tile(row, (b, 1))
+
+
+def draw_training_population(theta, key, null_share: float = 0.0, mode: str | None = None):
+    """``draw_population``, each star given the null population with probability ``null_share``; ``mode`` "null" or
+    "real" forces one kind for every star (validation scores each)."""
+    k_pop, k_null = jax.random.split(key)
+    pop = draw_population(theta, k_pop)
+    if mode == "real" or (mode is None and null_share <= 0):
+        return pop
+    b = theta.shape[0]
+    null = mode == "null" if mode else jax.random.uniform(k_null, (b,)) < null_share
+    null = jnp.broadcast_to(jnp.asarray(null), (b,))
+    return jnp.where(null[:, None], null_population(b), pop)
 
 
 def with_population(batch: dict, population) -> dict:

@@ -182,6 +182,22 @@ def read_population(path) -> tuple[dict, dict]:
     return {int(s): tuple(float(c[i]) for c in cols) for i, s in enumerate(sid) if ok[i]}, counts
 
 
+class NullPopulations(dict):
+    """Every star's population the null one (``posterior.null_population``): a conditioned head trained with the null
+    population, run unguided (``--null-population``)."""
+
+    def __contains__(self, sid) -> bool:
+        return True
+
+    def __getitem__(self, sid):
+        from ..amortized.encoder import POPULATION_CENTRES
+        from ..amortized.posterior import NULL_WIDTH
+        return (POPULATION_CENTRES[0], POPULATION_CENTRES[1], NULL_WIDTH, NULL_WIDTH)
+
+    def __len__(self) -> int:
+        return 0
+
+
 def conditioned(model) -> bool:
     """Whether a head is population-conditioned (study 95's ``--population``)."""
     encoder = getattr(model, "encoder", None)
@@ -316,7 +332,7 @@ def star_stage(ctx, lightcurves: str = "", instrument: str = "", method: str = "
                splits: int = 0, head: str = "", thermometer: str = "", batch: int = 64, head_draws: int = 512,
                head_steps: int = 32, is_draws: int = 4096, k_hat_max: float = K_HAT_MAX, seed: int = 0,
                fallback_from: str = "", blend_prior: str = "fixed", population: str = "", prior: str = "t1-v1",
-               star_minutes: float = 0.0):
+               star_minutes: float = 0.0, null_population: bool = False):
     """The stage of the module docstring for this index's slice of stars. ``prior``: the interim prior's version
     (``stars.seismic_prior``: its x, u and Q supports and its LSP prior, the edge tied to ν_c included), which a
     network's NPE-IS must share with its training (``train-posterior --prior``). ``star_minutes`` > 0: the grid's
@@ -395,11 +411,19 @@ def star_stage(ctx, lightcurves: str = "", instrument: str = "", method: str = "
 
         from ..amortized import importance_terms as it
         model = load_head(_path(ctx, head))
-        if conditioned(model) and not population:
-            raise ValueError(f"{head} is population-conditioned: give --population (``population-centres``' file)")
-        if population and not conditioned(model):
-            raise ValueError(f"--population given, but {head} is not population-conditioned")
+        if population and null_population:
+            raise ValueError("--population and --null-population: one or the other")
+        if conditioned(model) and not (population or null_population):
+            raise ValueError(f"{head} is population-conditioned: give --population (``population-centres``' file), or "
+                             f"--null-population if it was trained with the null population (study 119 v1)")
+        if (population or null_population) and not conditioned(model):
+            raise ValueError(f"--population or --null-population given, but {head} is not population-conditioned")
+        if null_population and not getattr(model.encoder.config, "population_null", 0.0):
+            raise ValueError(f"{head} never saw the null population in training: --null-population would be off its "
+                             f"training distribution")
         pops, clipped = read_population(_path(ctx, population)) if population else (None, {})
+        if null_population:                             # every star the null population: the unguided draws
+            pops = NullPopulations()
         if population:
             print(f"population: {len(pops)} stars' centres from {population}; widths clipped {clipped}", flush=True)
         lsp_prior = LSPPrior.from_seismic(sp)

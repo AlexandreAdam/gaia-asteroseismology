@@ -145,6 +145,13 @@ decided 2026-12-03 after the network's first DR4 pilot):
 \item \textbf{the conditioned network}, the same given a population density in $(x,\log\Delta\nu)$: the guided arm, and the
   EM loop that refits the population from it (lab notebook, study 115).
 \end{itemize}
+\textbf{v1, one network for both} (run \code{network-dr4-v1}): the conditioned network trained with 15\,\% of its stars
+given the \emph{null population}, widths of 30\,dex at a fixed centre. That density is flat over the prior, so its target
+is the unconditioned posterior: run with the null population (\code{star-stage -{}-null-population}) the one network is
+the unguided one, with a real population the conditioned one, as classifier-free guidance's dropped condition
+(\code{posterior.draw\_training\_population}). Its two modes are scored apart on v0's validation stars before it replaces
+v0's two networks.
+
 Everything that defines them is in Table~\ref{tab:b8_networks}, and in the code in one place, study 119's
 \code{NETWORK}, \code{TRAIN} and the preset \code{calibrated\_v3}. A change to any row is a new network, trained under a
 new run name, with this table updated in the same commit.
@@ -177,7 +184,8 @@ instrument & the drift's residual $10^{-4}$; field-of-view offsets; the bad epoc
 rows & $\Delta t$ from the star's first epoch as 64 Fourier pairs ($1/4000$--16\,d$^{-1}$); $\mathrm{asinh}(y/\sigma)/3$,
   $\mathrm{asinh}(y/0.01)$, standardized $\log_{10}\sigma$, the field of view, $\sin\psi$, $\cos\psi$; no band flags \\
 star token & $\log n$ only (no $G$, colour, $L$, $T_{\rm eff}$ or sky position); for the conditioned network also the
-  population's centre and widths (widths 0.02--0.2\,dex in $x$, 0.01--0.1 in $\log\Delta\nu$ in training) \\
+  population's centre and widths (widths 0.02--0.2\,dex in $x$, 0.01--0.1 in $\log\Delta\nu$ in training); v1: 15\,\% of
+  the training stars given the null population instead (widths 30\,dex) \\
 periodogram & the 8 highest peaks on 8192 points from $2.5\times10^{-4}$ to 2.4\,d$^{-1}$ (28\,\textmu Hz), in the star token and straight to the head \\
 \midrule
 \multicolumn{2}{@{}l}{\textbf{The architecture} (kept)} \\
@@ -185,7 +193,7 @@ encoder & transformer, width 128, 4 blocks, 4 heads, MLP ratio 4; summary 128; a
 head & score head (Chapter~\ref{ch:b11_head}), width 512, 4 blocks; the straight SDE to $\sigma_0=10^{-5}$ \\
 \midrule
 \multicolumn{2}{@{}l}{\textbf{The training} (kept)} \\
-schedule & $5\times10^5$ steps (more by resuming), batches of 256 stars, 4 noise levels a star; the ``focused'' noise
+schedule & $5\times10^5$ steps (more by resuming; v1: $10^6$ in two chained 24\,h stages), batches of 256 stars, 4 noise levels a star; the ``focused'' noise
   draw, $\lambda\sim\mathcal N(1.5,3^2)$ on the range with a fifth uniform; learning rate $10^{-3}$ after a $10^4$-step
   warm-up, clipping at 1; power-EMA $\sigma_{\rm rel}=0.05$, post-hoc 0.05 and 0.10 \\
 held out & study 62's epoch library and lunes; the validation set drawn on \code{calibrated\_v3} and this prior \\

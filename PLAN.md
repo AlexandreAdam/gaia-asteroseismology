@@ -1407,6 +1407,14 @@ design document. Every remedy counts only if its rows of study 07 return to the 
     - [x] (c) **Against each star's own model** (study 126, `star_inference/eclipse_test.py`, notebook A77): visits
       predicted from the others by the star's GP, a periodic box with a veto counting visits, shuffles of whole visits.
       The grid pilot's 293 stars: no eclipse.
+  - [ ] **T1.27 One network for both: the null-population dropout** (**added 2026-12-04**, your call). The conditioned
+    network trained with 15 % null populations (widths 30 dex, flat over the prior: its target the unconditioned
+    posterior), so one network is both the unguided and the conditioned (`EncoderConfig.population_null`,
+    `posterior.draw_training_population`, `star-stage --null-population`; the validation records each mode apart).
+    - [x] (a) Built and tested; study 119 v1 planned (`network-dr4-v1`: 10⁶ steps in two chained stages, v0's library
+      and validation; v0's validation was still falling at 5 × 10⁵).
+    - [ ] (b) Train; score its two modes against v0's two networks on the same validation stars; then the NPE pilot and
+      the EM loop on it.
   - [ ] **T1.7g The thermometer's inputs tested** (**added 2026-11-25**, your call, after a collaborator's concern). 2MASS
     observed once (1998–2001) while Gaia's magnitudes are 2014–2020 means: every G − K_s colour mixes a mean with a
     snapshot at an unknown phase, and L comes from K_s; the thermometer carries it as a provisional variance (v_x r)², never
@@ -1936,6 +1944,7 @@ The *Forward constraints* section of [design/M1_core_objects.md](design/M1_core_
 | 2026-12-04 | T1.25 (d), T1.26: **the held-out sky kept from the noise model** (your call): the short-lag and dip summaries drop DR4's held-out sky (`--hold-out-sky test`), read another run's shards (`--from-dir`) and refit by sky fold (`--folds`); runs `dr4-instrument-giants-v1` (the floor; v0 retired) and `dr4-dip-flags-v1` planned | (this commit) |
 | 2026-12-04 | T1.25 (e): **the calibrated error table** (`tasks.short_lag.error_table`, tasks `short-lag-errors`, `instrument-errors`; `InstrumentFit.with_error_model`; `InstrumentModel.error_scale`, the likelihood's noise s σ² + j²); run `dr4-instrument-errors-v0` planned; NPE pilot v1 on the grid pilot's stars planned (study 83, `npe-pilot-v1`); the DR4 book's contents list, section 6.3 (dips), gwn03 (where the noise is fitted) | (this commit) |
 | 2026-12-04 | T1.25 (e)–(f): the error table read (the line fails its cross-validation; the floor model's pulls 0.78–1.70 along the reported error; gwn04, numbers `gwe`, `gwf`); the noise curve coded (`InstrumentModel.error_curve`, `InstrumentFit.with_noise_curves`; its per-epoch fit waits for each epoch's error); **experiment 1** (`short-lag-luminosity`, run planned); floor v1 done; NPE pilot v1 and the Kepler/TESS calibration v1 submitted | (this commit) |
+| 2026-12-04 | T1.27 (a): **the null-population dropout** (`EncoderConfig.population_null`, `posterior.null_population`, `draw_training_population`; validation by mode; `star-stage --null-population`); study 119 v1 planned (`network-dr4-v1`); the model book's B8 table; experiment 1 submitted | (this commit) |
 
 ## Parking lot
 Ideas not yet scheduled:

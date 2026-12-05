@@ -163,6 +163,7 @@ class EncoderConfig:
     periodogram_max: float = PERIODOGRAM_RANGE[1]   # the periodogram grid's top [d⁻¹] (T1.22: 2.4, ν_max to ~25 µHz)
     periodogram_n: int = PERIODOGRAM_N              # its points (T1.22: 8192, the same step)
     band_flags: bool = True         # the rows' three band flags (constant in a G-only network; T1.22 drops them)
+    population_null: float = 0.0    # the share of training stars given the null population (study 119 v1)
 
     def __post_init__(self):
         if self.width % self.heads:
