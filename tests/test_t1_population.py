@@ -97,3 +97,51 @@ def test_the_population_fit_takes_each_stars_covariance_from_the_truth(t1_survey
     for data in seen:
         np.testing.assert_allclose(data.R_obs, t["R_obs"])
         np.testing.assert_allclose(data.box[0, :2], [2.5, 3.7])
+
+
+def test_without_the_selection_term_the_fit_keeps_the_same_stars(t1_survey, monkeypatch, tmp_path):
+    """``--no-selection-term`` (the law's fit-nosel arm): the stars inside the domain's cut as with the term, the box
+    left out; without it the arm would also change the sample (audit, 2026-12-04)."""
+    from gaia_asteroseismology.population_inference import exponent_fit as ef
+    from gaia_asteroseismology.star_inference import star_stage as ss
+    from gaia_asteroseismology.tasks.runner import execute
+    with np.load(t1_survey / "truth.npz") as f:
+        t = {k: f[k] for k in f.files}
+    n = len(t["source_id"])
+    stage = {"stars": {"source_id": t["source_id"], "status": np.array([b"ok"] * n, dtype="S8")},
+             "attrs": {"u_edges": np.array([0.0, 1.0])}}
+    monkeypatch.setattr(ss, "read", lambda path: stage)
+    monkeypatch.setattr(ef, "pieces_from_cells", lambda cells, u: np.array([[0.0, 1.0, 0.0, 1.0, 0.0]]))
+    monkeypatch.setattr(ss, "star_cells", lambda st, i: None)
+    seen = []
+    monkeypatch.setattr(ef, "fit", lambda data, **kw: seen.append(data) or
+                        {"theta": dict.fromkeys(ef.NAMES, 0.0), "error": dict.fromkeys(ef.NAMES, 1.0),
+                         "covariance": np.eye(len(ef.NAMES))})
+    (tmp_path / "stars.h5").write_text("")
+    for k, extra in enumerate(({}, {"no_selection_term": True})):
+        execute("population-fit", run="r", stage=f"fit{k}", index=0, count=1, output_root=tmp_path / "run",
+                options={"stars": str(tmp_path / "stars.h5"), "truth": str(t1_survey / "truth.npz"), "domain": "t1-box",
+                         "no_truth_fit": True, **extra})
+    with_term, without = seen
+    assert with_term.box is not None and without.box is None
+    np.testing.assert_allclose(without.R_obs, with_term.R_obs)                   # the same stars, in the same order
+
+
+def test_the_held_out_check_refuses_an_empty_sky_on_real_data(monkeypatch, tmp_path):
+    """On real data, ``population-predictive --hold-out-sky`` with no star of the stage file in that sky raises (the
+    pilots skip it before measuring anything): an empty score is no check (audit, 2026-12-04)."""
+    from gaia_asteroseismology.star_inference import star_stage as ss
+    from gaia_asteroseismology.tasks import rehearsal
+    from gaia_asteroseismology.tasks.runner import execute
+    sid = np.arange(1, 6, dtype=np.int64)
+    monkeypatch.setattr(ss, "read", lambda path: {"stars": {"source_id": sid, "status": np.array([b"ok"] * 5, "S8")},
+                                                  "attrs": {}})
+    monkeypatch.setattr(rehearsal, "held_out_by_sky", lambda s, region: np.zeros(len(s), bool))
+    np.savez(tmp_path / "fit.npz", source_id=sid[:3])
+    np.savez(tmp_path / "th.npz", source_id=sid, status=np.zeros(5, int))
+    (tmp_path / "stars.h5").write_text("")
+    options = {"stars": str(tmp_path / "stars.h5"), "fit": str(tmp_path / "fit.npz"),
+               "measurements": str(tmp_path / "th.npz"), "hold_out_sky": "test"}
+    with pytest.raises(ValueError, match="held-out sky"):
+        execute("population-predictive", run="r", stage="pred", index=0, count=1, output_root=tmp_path / "run",
+                options=options)

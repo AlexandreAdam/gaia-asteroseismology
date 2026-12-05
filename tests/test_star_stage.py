@@ -120,6 +120,12 @@ def test_append_and_merge_keep_the_ragged_tables_straight(tmp_path):
         assert np.all(ss.star_cells(m, i)["log_mass"] == sid)
     short = ss.analyse(type("S", (), {"y": np.zeros(5)})(), 9)            # too few rows: stored as "short"
     assert short.status == "short"
+    c, d = tmp_path / "c.h5", tmp_path / "d.h5"                          # shards run under two priors: refused
+    ss.append(c, result(4, 2), attrs={"prior": "t1-dr4"})
+    ss.append(d, result(5, 2), attrs={"prior": "t1-v1"})
+    with pytest.raises(ValueError, match="different priors"):
+        ss.merge([c, d], tmp_path / "m2.h5")
+    assert ss.merge([c, a], tmp_path / "m3.h5") == 3                     # a file without the attribute is not checked
 
 
 def _grid_result(sid, f):

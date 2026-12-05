@@ -535,7 +535,7 @@ def parse_fold(fold: str) -> tuple[int, int]:
 def population_fit(ctx, stars: str = "", truth: str = "", survey: str = "", measurements: str = "",
                    domain: str = "", maxiter: int = 3000, max_draws: int = 1024, hold_out: bool = False,
                    model: str = "", no_truth_fit: bool = False, g_bin: str = "", hold_out_share: float = 0.0,
-                   hold_out_sky: str = "", fold: str = ""):
+                   hold_out_sky: str = "", fold: str = "", no_selection_term: bool = False):
     """The fits of the module docstring. ``g_bin``: "k/n", the fit on the k-th of n equal-count bins in G (1 the
     brightest) of the stars it would otherwise fit (after the hold-out and the domain cut): the S/N-split check,
     each bin's law compared with the others'. Split on G, not on S/N: G depends on the star's luminosity, distance and extinction, not on its
@@ -545,7 +545,9 @@ def population_fit(ctx, stars: str = "", truth: str = "", survey: str = "", meas
     (``held_out_by_id``); ``hold_out_sky``: instead, the stars in that lune of the sky ("test": DR4's held-out lune,
     ``held_out_by_sky``), DR4's choice. ``fold``: "k/K", cross-validation outside the test lune: sector k of K of the
     sky (``fold_by_sky``) left out of the fit too, for ``population-predictive --fold k/K`` to score; the test lune is
-    then always left out."""
+    then always left out. ``no_selection_term``: the stars inside ``domain``'s cut as always, but the cut's probability
+    left out of the fit (the arm that measures what ignoring the selection costs, on the same stars; without
+    ``domain`` the cut itself would go too and the arm would change the sample)."""
     from ..population_inference import exponent_fit as ef
     from ..star_inference import star_stage as ss
     if not stars or not (truth or measurements):
@@ -600,7 +602,7 @@ def population_fit(ctx, stars: str = "", truth: str = "", survey: str = "", meas
         from ..amortized.domain import DOMAINS
         from ..population_inference.scaling_relations import LOG_TEFF_SUN
         d = DOMAINS[domain]
-        box = d.selection_box(LOG_TEFF_SUN)
+        box = None if no_selection_term else d.selection_box(LOG_TEFF_SUN)
         inside = d.inside(meas["L_obs"], 10 ** (meas["T_obs"] + LOG_TEFF_SUN))
         left_out["outside_domain"] = int(np.sum(~inside))
         use, likelihoods = use[inside], [q for q, k in zip(likelihoods, inside, strict=True) if k]
@@ -807,6 +809,11 @@ def population_predictive(ctx, stars: str = "", fit: str = "", truth: str = "", 
         usable[idx[~inside]] = False
     use = np.flatnonzero(usable)
     ctx.output_dir.mkdir(parents=True, exist_ok=True)
+    if not use.size and tr is None and (hold_out_sky or fold):   # real data: an empty sky check is no check
+        where = f"sky sector {fold}" if fold else f"the held-out sky {hold_out_sky!r}"
+        raise ValueError(f"no star of the stage file is in {where}: the pilots skip the held-out sky before anything is "
+                         f"measured on it, so it is scored only on its own run at the unveil; before that, use the "
+                         f"sky folds (--fold k/K)")
     if not use.size:                               # a small survey may hold none out: nothing to check, not a failure
         out = {"stars": 0, "model": model or "baseline", "note": "no held-out star in the stage file",
                "fit_converged": fit_converged}

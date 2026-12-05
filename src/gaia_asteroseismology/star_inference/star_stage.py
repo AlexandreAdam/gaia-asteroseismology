@@ -642,15 +642,22 @@ def term(stage: dict, i: int, log_density) -> float:
 def merge(paths, out, accept=None) -> int:
     """Shard files into one, the ragged tables' starts rebased; duplicated stars (a shard rerun elsewhere) kept once,
     the first file's row winning. ``accept(i, stars)``, if given, is a mask of file i's rows that may enter (the others
-    leave the star to a later file). Returns the number of stars."""
+    leave the star to a later file). Raises if two files were run under different prior versions (``attrs["prior"]``;
+    files from before the attribute are not checked). Returns the number of stars."""
     import h5py
     seen = set()
+    priors: dict[str, str] = {}
     with h5py.File(out, "w") as h5:
         cells, lsp, draws, stars = (h5.create_group(g) for g in ("cells", "lsp", "draws", "stars"))
         for i, p in enumerate(paths):
             part = read(p)
             if not part.get("stars"):
                 continue
+            if "prior" in part["attrs"]:
+                v = part["attrs"]["prior"]
+                priors.setdefault(v.decode() if isinstance(v, bytes) else str(v), str(p))
+                if len(priors) > 1:
+                    raise ValueError(f"the files were run under different priors: {priors} (one stage file, one prior)")
             for k, v in part["attrs"].items():
                 h5.attrs[k] = v
             c0 = cells["log_mass"].shape[0] if "log_mass" in cells else 0

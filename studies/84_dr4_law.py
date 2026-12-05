@@ -11,7 +11,7 @@ across the sky (the scanning law, the jitter's map, crowding) is shared with the
 fit. The fit's iteration limit is raised to 10 000 (the rehearsal's pilot r2 stopped at 3 000 unconverged).
 
   fit          ``population-fit --domain t1 --hold-out-sky test``: the law from the stage's draws.
-  fit-nosel    the same without the selection term (an arm: what ignoring the cut costs).
+  fit-nosel    the same stars without the selection term (``--no-selection-term``; an arm: what ignoring the cut costs).
   fit-contam   the same with the contamination component (``baseline+contamination``).
   fit-g<k>     the fit on the k-th of 4 equal-count bins in G, brightest first (the S/N split, A49; the runbook's
                "law by G bins": start from the bright bins, add a fainter one where it agrees).
@@ -78,7 +78,7 @@ def run(dry: bool = False, root: str = ""):
     fit = {**FIT, **src}
     pred = {**src, "domain": "t1", "hold_out_sky": HOLD_OUT_SKY, "max_draws": FIT["max_draws"], "n_theta": 64}
     stages = [Stage("fit", "population-fit", fit, resources=res),
-              Stage("fit-nosel", "population-fit", {**fit, "domain": ""}, resources=res),
+              Stage("fit-nosel", "population-fit", {**fit, "no_selection_term": True}, resources=res),
               Stage("fit-contam", "population-fit", {**fit, "model": "baseline+contamination"}, resources=res)]
     stages += [Stage(f"fit-g{k}", "population-fit", {**fit, "g_bin": f"{k}/{G_BINS}"}, resources=res)
                for k in range(1, G_BINS + 1)]

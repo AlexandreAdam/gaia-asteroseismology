@@ -314,14 +314,27 @@ def _failed(sid: int, inst):
                                          "eps": float(inst.outlier_rate) if inst is not None else np.nan})
 
 
-def load_head(path: Path):
-    """The one model's G-band head (a portable ``model.eqx``), refused if it does not infer the template plus LSP."""
+def head_prior(header: dict) -> str:
+    """The ``stars.seismic_prior`` version a portable head was trained under, from its header's training settings (a
+    training without ``--prior`` drew from ``TemplatePrior()``'s defaults, ``t1-v1``'s); raises if none are recorded."""
+    params = header.get("script_params")
+    if not params:
+        raise ValueError("the head's file records no training settings: its prior is unknown")
+    return str(params.get("prior") or "t1-v1")
+
+
+def load_head(path: Path, prior: str | None = None):
+    """The one model's G-band head (a portable ``model.eqx``), refused if it does not infer the template plus LSP, or,
+    given ``prior``, if it was trained under another prior version (its proposals and the stage's box would differ)."""
     from ..amortized.checkpoints import load_portable
     from .production_arms import HEAD_NAMES
-    model, _ = load_portable(path)
+    model, header = load_portable(path)
     missing = [n for n in HEAD_NAMES if n not in model.space.names]
     if missing:
         raise ValueError(f"{path} infers {model.space.names}, not the one model's (missing {missing})")
+    if prior is not None and head_prior(header) != prior:
+        raise ValueError(f"{path} was trained under prior {head_prior(header)!r}, the stage runs {prior!r}: pass "
+                         f"--prior {head_prior(header)} (or the head trained under {prior!r})")
     return model
 
 
@@ -410,7 +423,7 @@ def star_stage(ctx, lightcurves: str = "", instrument: str = "", method: str = "
         import jax
 
         from ..amortized import importance_terms as it
-        model = load_head(_path(ctx, head))
+        model = load_head(_path(ctx, head), prior=sp.name)
         if population and null_population:
             raise ValueError("--population and --null-population: one or the other")
         if conditioned(model) and not (population or null_population):

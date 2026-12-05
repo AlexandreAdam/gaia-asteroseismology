@@ -48,7 +48,7 @@ def _run(survey, tmp_path, monkeypatch, force=False, stage="stars", index=0, cou
     from gaia_asteroseismology.tasks.runner import execute
     path, truth = survey
     head = Head(truth)
-    monkeypatch.setattr(task, "load_head", lambda p: head)
+    monkeypatch.setattr(task, "load_head", lambda p, prior=None: head)
     marker = execute("star-stage", run="r", stage=stage, index=index, count=count, output_root=tmp_path / "run",
                      options={"lightcurves": str(lightcurves or path), **IS, **options}, force=force)
     return marker["result"], head, tmp_path / "run" / stage / f"shard_{index:04d}.h5"
@@ -257,7 +257,7 @@ def test_a_conditioned_head_gets_each_star_s_population(survey, tmp_path, monkey
     from gaia_asteroseismology.tasks.runner import execute
     path, truth = survey
     head = ConditionedHead(truth)
-    monkeypatch.setattr(task, "load_head", lambda p: head)
+    monkeypatch.setattr(task, "load_head", lambda p, prior=None: head)
     pops = _centres(tmp_path / "centres.npz", truth, widths=(0.3, 0.03))
     marker = execute("star-stage", run="r", stage="stars", index=0, count=1, output_root=tmp_path / "run",
                      options={"lightcurves": str(path), **IS, "population": str(pops)})
@@ -278,17 +278,17 @@ def test_the_conditioned_route_refuses_a_mismatch(survey, tmp_path, monkeypatch)
     from gaia_asteroseismology.tasks import star_stage as task
     from gaia_asteroseismology.tasks.runner import execute
     path, truth = survey
-    monkeypatch.setattr(task, "load_head", lambda p: ConditionedHead(truth))
+    monkeypatch.setattr(task, "load_head", lambda p, prior=None: ConditionedHead(truth))
     with pytest.raises(ValueError, match="--population"):
         execute("star-stage", run="r", stage="stars", index=0, count=1, output_root=tmp_path / "a",
                 options={"lightcurves": str(path), **IS})
     pops = _centres(tmp_path / "centres.npz", truth)
-    monkeypatch.setattr(task, "load_head", lambda p: Head(truth))
+    monkeypatch.setattr(task, "load_head", lambda p, prior=None: Head(truth))
     with pytest.raises(ValueError, match="not population-conditioned"):
         execute("star-stage", run="r", stage="stars", index=0, count=1, output_root=tmp_path / "b",
                 options={"lightcurves": str(path), **IS, "population": str(pops)})
     one_short = dict(list(truth.items())[1:])
-    monkeypatch.setattr(task, "load_head", lambda p: ConditionedHead(truth))
+    monkeypatch.setattr(task, "load_head", lambda p, prior=None: ConditionedHead(truth))
     execute("star-stage", run="r", stage="stars", index=0, count=1, output_root=tmp_path / "c",
             options={"lightcurves": str(path), **IS, "population": str(_centres(tmp_path / "c3.npz", one_short))})
     st = ss.read(tmp_path / "c" / "stars" / "shard_0000.h5")["stars"]
@@ -322,3 +322,20 @@ def test_the_law_s_centres_sit_near_the_true_seismic_values(survey, tmp_path):
         y = truth[int(s)]
         assert 0 < c["s_x"][i] < 0.3 and 0 < c["s_d"][i] < 0.3
         assert abs(c["m_x"][i] - y[0]) < 4 * c["s_x"][i] and abs(c["m_d"][i] - y[1]) < 4 * c["s_d"][i]
+
+
+def test_a_head_trained_under_another_prior_is_refused(monkeypatch):
+    """``load_head(path, prior)``: the head's training prior from its header's settings (none recorded: ``t1-v1``, the
+    training's default) must be the stage's ``--prior`` (audit, 2026-12-04)."""
+    from gaia_asteroseismology.amortized import checkpoints as ck
+    from gaia_asteroseismology.tasks import star_stage as task
+    model = SimpleNamespace(space=SimpleNamespace(names=tuple(HEAD_NAMES)))
+    for params, trained in (({"prior": "t1-dr4"}, "t1-dr4"), ({"seed": 0}, "t1-v1")):
+        monkeypatch.setattr(ck, "load_portable", lambda p, params=params: (model, {"script_params": params}))
+        assert task.load_head("h.eqx", prior=trained) is model and task.load_head("h.eqx") is model
+        other = "t1-v1" if trained == "t1-dr4" else "t1-dr4"
+        with pytest.raises(ValueError, match="trained under prior"):
+            task.load_head("h.eqx", prior=other)
+    monkeypatch.setattr(ck, "load_portable", lambda p: (model, {"script_params": None}))
+    with pytest.raises(ValueError, match="no training settings"):
+        task.load_head("h.eqx", prior="t1-dr4")

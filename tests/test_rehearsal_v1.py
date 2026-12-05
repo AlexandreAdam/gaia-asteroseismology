@@ -140,7 +140,7 @@ def test_the_chain_runs_from_dr4_batches_to_held_out_predictions(tmp_path, monke
     run = s.run(local=True, root=str(tmp_path), size="pilot")     # two G bins for the few local stars
     out = tmp_path / run.name
     head = {}
-    monkeypatch.setattr(task, "load_head", lambda p: head["h"])
+    monkeypatch.setattr(task, "load_head", lambda p, prior=None: head["h"])
     for stage in run.stages:
         if stage.name == "stars":
             with np.load(out / "survey" / "truth.npz") as f:

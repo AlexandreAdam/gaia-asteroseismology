@@ -382,10 +382,17 @@ def ours(path=support.DATA / "runs" / NAME / "merge" / "stars.h5") -> dict:
 
 
 def compare(o: dict, m: dict) -> dict:
-    """Each (star, catalogue) pair: δ, h and covered (module docstring); then per bin and catalogue family the count,
-    median δ, robust scatter and covered share."""
+    """Each star once per catalogue family (Kepler: Yu 2020's row where both Yu catalogues give one; TESS: Hon's): δ, h
+    and covered (module docstring); then per bin and family the count, median δ, robust scatter and covered share."""
     at = {int(s): i for i, s in enumerate(o["source_id"])}
-    rows = [(i, at[int(s)]) for i, s in enumerate(m["source_id"]) if int(s) in at and np.isfinite(m["numax"][i])]
+    rank = {"yu20": 0, "yu18": 1, "hon21": 2}                  # within a family, a star's first catalogue only
+    order = sorted(range(len(m["source_id"])), key=lambda i: rank[str(m["catalogue"][i])])
+    rows, seen = [], set()
+    for i in order:
+        s, key = int(m["source_id"][i]), (int(m["source_id"][i]), FAMILY[str(m["catalogue"][i])])
+        if s in at and np.isfinite(m["numax"][i]) and key not in seen:
+            seen.add(key)
+            rows.append((i, at[s]))
     ci, oi = (np.array(x, int) for x in zip(*rows, strict=True)) if rows else (np.zeros(0, int), np.zeros(0, int))
     q = o["q"][oi]
     nu, e = m["numax"][ci], m["e_numax"][ci]

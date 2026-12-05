@@ -80,3 +80,8 @@ def test_the_comparison_reads_bias_and_coverage(kc):
     assert np.allclose(c["delta"], [0.0, np.log10(10 / 8)])
     assert c["covered"].tolist() == [True, False]                  # 10 against 8: outside ±0.04 dex
     assert c["table"]["kepler_1_3"]["n"] == 1 and c["table"]["kepler_5_10"]["bias"] == pytest.approx(np.log10(1.25))
+    both = {k: np.concatenate([v, v[:1]]) for k, v in m.items()}                # star 10 in Yu 2018 as well
+    both["catalogue"][-1], both["numax"][-1] = "yu18", 7.0                        # in another bin there
+    c2 = kc.compare(o, both)
+    assert c2["source_id"].tolist().count(10) == 1 and c2["numax"][c2["source_id"] == 10][0] == 2.0   # Yu 2020's
+    assert c2["table"]["kepler_5_10"]["n"] == 1                                   # once per star, not per row
