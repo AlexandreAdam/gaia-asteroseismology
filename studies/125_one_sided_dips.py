@@ -132,5 +132,46 @@ def main(write: bool = True) -> dict:
     return nums
 
 
+V1_SUMMARY = support.DATA / "runs" / DIPS_V1 / "summary" / "dips.npz"
+GP_TABLE = support.DATA / "eclipse_test" / "table.csv"
+
+
+def v1_numbers(write: bool = True) -> dict:
+    """The flags on T1 outside the held-out sky (``dr4-dip-flags-v1``) against the mirror's, by G; and the grid pilot's
+    flags against study 126's dips and rises beyond 3σ from each star's own model (numbers ``dpv``)."""
+    from gaia_asteroseismology.observations.dips import FLAGS
+    with np.load(V1_SUMMARY) as z:
+        d = {k: z[k] for k in z.files}
+    clear, mirror = d["flag"] == FLAGS["clear"], d["mirror"] == FLAGS["clear"]
+    fmt = lambda n: f"{int(n):,}".replace(",", r"\,")       # noqa: E731
+    bright = d["G"] < 11
+    nums = {"dpvStars": fmt(clear.size), "dpvClear": fmt(clear.sum()), "dpvMirrorClear": fmt(mirror.sum()),
+            "dpvCandidate": fmt((d["flag"] == FLAGS["candidate"]).sum()),
+            "dpvMirrorCandidate": fmt((d["mirror"] == FLAGS["candidate"]).sum()),
+            "dpvClearRate": f"{1e4 * clear.mean():.1f}", "dpvMirrorRate": f"{1e4 * mirror.mean():.1f}",
+            "dpvMirrorBright": f"{1e4 * mirror[bright].mean():.0f}", "dpvMirrorFaint": f"{1e4 * mirror[~bright].mean():.0f}",
+            "dpvClearBright": f"{1e4 * clear[bright].mean():.0f}", "dpvClearFaint": f"{1e4 * clear[~bright].mean():.0f}",
+            "dpvDepthClear": f"{-1e3 * np.median(d['deepest'][clear]):.0f}",
+            "dpvDepthAll": f"{-1e3 * np.nanmedian(d['deepest']):.0f}",
+            "dpvColourClear": f"{np.nanmedian(d['bp_rp'][clear]):.2f}", "dpvColourAll": f"{np.nanmedian(d['bp_rp']):.2f}",
+            "dpvLowClear": str(int(np.median(d["n_low"][clear]))), "dpvHighMirror": str(int(np.median(d["n_high"][mirror])))}
+    gp = {int(r["source_id"]): r for r in csv.DictReader(open(GP_TABLE))}
+    rows = [r for r in pilot_flags() if r["pilot"] == "dr4-grid-pilot-v0" and r["source_id"] in gp]
+    gp_dips = {sid for sid, r in gp.items() if int(r["dips"]) >= 3}
+    flagged = {r["source_id"] for r in rows if r["flag"] != FLAGS["none"]}
+    nums.update({"dpvGridStars": str(len(rows)), "dpvGridFlagged": str(len(flagged)),
+                 "dpvGridFlaggedGP": str(len(flagged & gp_dips)), "dpvGridGPDips": str(len(gp_dips)),
+                 "dpvGridMirror": str(sum(r["mirror"] != FLAGS["none"] for r in rows)),
+                 "dpvGridMirrorRises": str(sum(r["mirror"] != FLAGS["none"] and int(gp[r["source_id"]]["rises"]) >= 3
+                                               for r in rows))})
+    print(nums)
+    if write:
+        support.replace_numbers("dpv", nums)
+    return nums
+
+
 if __name__ == "__main__":
-    main()
+    if len(sys.argv) > 1 and sys.argv[1] == "v1":
+        v1_numbers()
+    else:
+        main()

@@ -533,13 +533,73 @@ def fit_by_luminosity(stars: dict, ell, n_l: int = N_LUMINOSITY, g_edges=G_EDGES
                 out["trend_err"][gi, ci] = 1 / np.sqrt(sxx)
                 out["ell_span"][gi, ci] = float(x[ok].max() - x[ok].min())
     out["g_edges"], out["colour_edges"] = np.asarray(g_edges, float), np.asarray(colour_edges, float)
+    out.update(luminosity_trends(out))
+    return out
+
+
+B_EDGES = (0.0, 10.0, 20.0, 90.0)          # |b| [deg]: experiment 1b's latitude bins (the plane, its edge, above)
+_ICRS_TO_GALACTIC = np.array([[-0.0548755604162154, -0.8734370902348850, -0.4838350155487132],
+                              [0.4941094278755837, -0.4448296299600112, 0.7469822444972189],
+                              [-0.8676661490190047, -0.1980763734312015, 0.4559837761750669]])
+
+
+def galactic_latitude_of(source_id) -> np.ndarray:
+    """Each Gaia source's Galactic latitude b [deg], from its source_id's level-12 HEALPix pixel centre (0.01°) and
+    the ICRS-to-Galactic rotation (no astropy needed on the cluster)."""
+    from ..star_inference.instrument_fit import pixel_of
+    from ..validation.held_out_sky import HEALPIX_LEVEL, healpix_nested_radec
+    ra, dec = (np.deg2rad(a) for a in healpix_nested_radec(pixel_of(source_id, HEALPIX_LEVEL)))
+    u = np.stack([np.cos(dec) * np.cos(ra), np.cos(dec) * np.sin(ra), np.sin(dec)])
+    return np.rad2deg(np.arcsin(np.clip((_ICRS_TO_GALACTIC @ u)[2], -1, 1)))
+
+
+def fit_by_luminosity_and_latitude(stars: dict, ell, b, b_edges=B_EDGES, **kw) -> dict:
+    """Experiment 1b: ``fit_by_luminosity`` within each bin of |b| (``b_edges``, deg). At fixed G and colour a more
+    luminous star is farther and so, on average, lower in latitude, more crowded and more reddened; within a latitude
+    bin that confound is mostly gone, and a trend that survives is the stars'. Every array gains a leading |b| axis."""
+    ab = np.abs(np.asarray(b, float))
+    parts = []
+    for lo, hi in zip(b_edges[:-1], b_edges[1:], strict=True):
+        m = (ab >= lo) & (ab < hi)
+        sub = subset(stars, m)
+        parts.append(fit_by_luminosity(sub, np.asarray(ell, float)[m], **kw))
+    out = {k: np.stack([p[k] for p in parts]) for k in parts[0] if k not in ("g_edges", "colour_edges")}
+    out.update({"g_edges": parts[0]["g_edges"], "colour_edges": parts[0]["colour_edges"],
+                "b_edges": np.asarray(b_edges, float)})
+    return out
+
+
+def luminosity_trends(t: dict) -> dict:
+    """Per (G, colour) bin, the trend d ln j(0)/dℓ: the ordinary least-squares line through the quantiles' (ℓ, ln j(0))
+    where j(0) > 0, its error propagated from each quantile's σ(ln j(0)) (``j0_err``), and ℓ's span. Unweighted: the
+    quantiles hold equal numbers of stars, and their profile intervals collapse to a point with ten thousand stars
+    (2026-12-04, ``dr4-short-lag-luminosity-v0``: weights 1/σ² of zero left 22 of 25 bins without a trend)."""
+    x = np.asarray(t["ell"], float)
+    j0 = np.asarray(t["j0"], float)
+    e = np.asarray(t["j0_err"], float)
+    shape = x.shape[:2]
+    out = {k: np.full(shape, np.nan) for k in ("trend", "trend_err", "ell_span")}
+    for gi in range(shape[0]):
+        for ci in range(shape[1]):
+            ok = np.isfinite(x[gi, ci]) & np.isfinite(j0[gi, ci]) & (j0[gi, ci] > 0)
+            if ok.sum() < 2:
+                continue
+            xx, yy = x[gi, ci][ok], np.log(j0[gi, ci][ok])
+            dx = xx - xx.mean()
+            sxx = np.sum(dx**2)
+            if sxx <= 0:
+                continue
+            out["trend"][gi, ci] = np.sum(dx * (yy - yy.mean())) / sxx
+            out["trend_err"][gi, ci] = np.sqrt(np.sum((dx / sxx) ** 2 * np.nan_to_num(e[gi, ci][ok]) ** 2))
+            out["ell_span"][gi, ci] = float(xx.max() - xx.min())
     return out
 
 
 @task("short-lag-luminosity")
 def short_lag_luminosity(ctx, from_dir: str = "", from_count: int = 0, thermometer: str = "", hold_out_sky: str = "",
-                         n_l: int = N_LUMINOSITY, max_stars: int = 20000):
-    """Experiment 1 (module docstring)."""
+                         n_l: int = N_LUMINOSITY, max_stars: int = 20000, b_edges: str = ""):
+    """Experiment 1 (module docstring); with ``b_edges`` (|b| edges in degrees, comma-separated), experiment 1b: the same
+    within each latitude bin (``fit_by_luminosity_and_latitude``), written to ``short_lag_luminosity_b.npz``."""
     from .rehearsal import held_out_by_sky
     from .runner import missing_indices
     if not from_dir or from_count < 1 or not thermometer:
@@ -560,9 +620,15 @@ def short_lag_luminosity(ctx, from_dir: str = "", from_count: int = 0, thermomet
     pos = np.clip(np.searchsorted(th_sid[o], sid), 0, th_sid.size - 1)
     hit = (th_sid[o][pos] == sid) & th_ok[o][pos]
     ell = np.where(hit, th_ell[o][pos], np.nan)
-    table = fit_by_luminosity(stars, ell, n_l=n_l, max_stars=max_stars)
     ctx.output_dir.mkdir(parents=True, exist_ok=True)
-    np.savez(ctx.output_dir / "short_lag_luminosity.npz", **table)
+    if b_edges:
+        edges = tuple(float(x) for x in b_edges.split(","))
+        table = fit_by_luminosity_and_latitude(stars, ell, galactic_latitude_of(sid), edges, n_l=n_l,
+                                               max_stars=max_stars)
+        np.savez(ctx.output_dir / "short_lag_luminosity_b.npz", **table)
+    else:
+        table = fit_by_luminosity(stars, ell, n_l=n_l, max_stars=max_stars)
+        np.savez(ctx.output_dir / "short_lag_luminosity.npz", **table)
     ok = np.isfinite(table["trend"])
     summary = {"stars_read": n_read, "stars": int(sid.size), "with_ell": int(np.isfinite(ell).sum()),
                "bins": int(ok.sum()),

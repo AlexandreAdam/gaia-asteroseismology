@@ -85,6 +85,8 @@ def run(local: bool = False):
         return errors_run(local)
     if os.environ.get("STUDY124_RUN") == "luminosity":
         return luminosity_run(local)
+    if os.environ.get("STUDY124_RUN") == "latitude":
+        return latitude_run(local)
     from gaia_asteroseismology.tasks import Run, Stage
     res = (lambda name: {}) if local else (lambda name: RES[name])
     n = 1 if local else TASKS
@@ -157,6 +159,72 @@ def luminosity_run(local: bool = False):
                    "instrument the same, the physics not)")
 
 
+LATITUDE_RUN = "dr4-short-lag-latitude-v0"      # experiment 1b (2026-12-05)
+B_EDGES = "0,10,20,90"
+
+
+def latitude_run(local: bool = False):
+    """Experiment 1b (``LATITUDE_RUN``; ``STUDY124_RUN=latitude``; Alexandre, 2026-12-05): experiment 1 within three
+    bins of Galactic latitude |b| (0–10°, 10–20°, above 20°; each star's b from its source_id's HEALPix pixel). At
+    fixed G and colour a more luminous star is farther, so lower in latitude, more crowded and reddened: experiment 1's
+    trend d ln j(0)/dℓ (median 0.39) could be the sky's. Within a latitude bin, a trend that survives is the stars';
+    one that vanishes was the instrument's. One genx task (experiment 1 took 35 min and 1.6 GB)."""
+    from gaia_asteroseismology.tasks import Run, Stage
+    return Run(LATITUDE_RUN, (
+        Stage("latitude", "short-lag-luminosity", {"from_dir": f"{NAME}/short-lag", "from_count": 1 if local else TASKS,
+                                                   "thermometer": THERMOMETER_V5, "hold_out_sky": "test",
+                                                   "b_edges": B_EDGES},
+              resources={} if local else {**RES["summary"], "mem": "8G", "time": "04:00:00"}),
+    ), description="Study 124, experiment 1b: the giants' white noise by luminosity at fixed G, colour and Galactic "
+                   "latitude (the sky's crowding and reddening held fixed too)")
+
+
+def latitude_figure(summary_dir, luminosity_dir=None, write: bool = True) -> dict:
+    """gwn06: experiment 1b, the trend d ln j(0)/dℓ against colour, one panel per latitude bin, one line per G bin;
+    grey, experiment 1's (the whole sky). Numbers ``gwb``."""
+    import matplotlib.pyplot as plt
+
+    from gaia_asteroseismology.tasks.short_lag import luminosity_trends
+    with np.load(Path(summary_dir) / "short_lag_luminosity_b.npz") as z:
+        t = {k: z[k] for k in z.files}
+    whole = None
+    if luminosity_dir is not None:
+        with np.load(Path(luminosity_dir) / "short_lag_luminosity.npz") as z:
+            whole = luminosity_trends({k: z[k] for k in z.files})["trend"]
+    ge, ce, be = t["g_edges"], t["colour_edges"], t["b_edges"]
+    trends = np.stack([luminosity_trends({k: t[k][bi] for k in ("ell", "j0", "j0_err")})["trend"]
+                       for bi in range(len(be) - 1)])
+    xc = 0.5 * (ce[:-1] + ce[1:])
+    with ps.style():
+        fig, axs = plt.subplots(1, len(be) - 1, figsize=(1.6 * ps.WIDTH, 0.5 * ps.WIDTH), sharey=True)
+        for bi, ax in enumerate(axs):
+            for gi in range(len(ge) - 1):
+                if whole is not None:
+                    ax.plot(xc, whole[gi], "-", color="0.8", lw=1.5, zorder=0)
+                ax.plot(xc, trends[bi, gi], "o-", ms=4, lw=1.5, color=ps.COLOURS[gi % len(ps.COLOURS)],
+                        label=f"$G$ {ge[gi]:.1f}--{ge[gi + 1]:.1f}")
+            ax.axhline(0, color="k", lw=1)
+            ax.axhline(0.5 * np.log(10), color="k", ls=":", lw=1)
+            ax.set_title(f"$|b|$ {be[bi]:.0f}--{be[bi + 1]:.0f}$^\\circ$")
+            ax.set_xlabel(r"Colour $BP-RP$")
+        axs[0].set_ylabel(r"Trend $d\ln j(0)/d\log_{10}L$")
+        axs[0].legend(frameon=False, fontsize="x-small")
+        ps.save(fig, "gwn06_white_noise_trend_by_latitude.pdf", write)
+    nums = {}
+    for bi, name in enumerate(("Plane", "Edge", "High")[:len(be) - 1]):
+        ok = np.isfinite(trends[bi])
+        nums.update({f"gwb{name}Median": f"{np.median(trends[bi][ok]):.2f}" if ok.any() else "--",
+                     f"gwb{name}Bins": str(int(ok.sum())),
+                     f"gwb{name}Stars": f"{int(np.nansum(t['stars'][bi])):,}".replace(",", r"\,")})
+    if whole is not None:
+        ok = np.isfinite(whole)
+        nums["gwbWholeMedian"] = f"{np.median(whole[ok]):.2f}"
+    print(nums)
+    if write:
+        support.replace_numbers("gwb", nums)
+    return nums
+
+
 def luminosity_figure(summary_dir, write: bool = True) -> dict:
     """gwn05: experiment 1, j(0) against ℓ within each (G, colour) bin (one panel per colour, one line per G bin, the
     error bars the quantiles' intervals). Flat lines: the instrument's. Returns the trends (numbers ``gwl``)."""
@@ -178,10 +246,19 @@ def luminosity_figure(summary_dir, write: bool = True) -> dict:
         axs[0].set_ylabel("White noise at zero lag [ppt]")
         axs[0].legend(frameon=False, fontsize="x-small")
         ps.save(fig, "gwn05_white_noise_by_luminosity.pdf", write)
-    ok = np.isfinite(t["trend"])
-    sig = np.abs(t["trend"][ok] / t["trend_err"][ok])
-    nums = {"gwlBins": str(int(ok.sum())), "gwlSigMedian": f"{np.median(sig):.1f}",
-            "gwlSigOver": str(int(np.sum(sig > 3))), "gwlTrendMedian": f"{np.median(t['trend'][ok]):+.2f}"}
+    from gaia_asteroseismology.tasks.short_lag import luminosity_trends
+    tr = luminosity_trends(t)            # recomputed: v0's file has the weighted trends of zero-width intervals
+    ok = np.isfinite(tr["trend"])
+    ratio = t["j_next"] / t["j_short"]
+    lo_l, hi_l = ratio[..., 0][np.isfinite(ratio[..., 0])], ratio[..., -1][np.isfinite(ratio[..., -1])]
+    nums = {"gwlBins": str(int(ok.sum())), "gwlPositive": str(int(np.sum(tr["trend"][ok] > 0))),
+            "gwlTrendMedian": f"{np.median(tr['trend'][ok]):.2f}",
+            "gwlTrendLo": f"{np.min(tr['trend'][ok]):.2f}", "gwlTrendHi": f"{np.max(tr['trend'][ok]):.2f}",
+            "gwlTrendFaint": f"{np.nanmedian(tr['trend'][-1]):.2f}",
+            "gwlSpanMedian": f"{np.nanmedian(tr['ell_span']):.2f}",
+            "gwlRatioLow": f"{np.median(lo_l):.2f}", "gwlRatioHigh": f"{np.median(hi_l):.2f}",
+            "gwlStars": f"{int(np.nansum(t['stars'])):,}".replace(",", r"\,")}
+    print(nums)
     if write:
         support.replace_numbers("gwl", nums)
     return nums

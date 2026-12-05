@@ -464,3 +464,71 @@ if __name__ == "__main__":
         grid_pilot_numbers()
     else:
         main(int(sys.argv[1]) if len(sys.argv) > 1 else None)
+
+
+NPE_PILOT_V1_STARS = support.DATA / "runs" / "dr4-npe-pilot-v1" / "merge1" / "stars.h5"
+COLOUR_BINS = ((0.0, 2.0), (2.0, 2.5), (2.5, 3.2), (3.2, 6.0))
+
+
+def npe_vs_grid(write: bool = True) -> dict:
+    """NPE pilot v1 (study 119's unguided network, the giants' noise floor v1, thermometer v5) against the grid pilot
+    (the old instrument) on the same stars: each star's ν_max from both, the difference in units of the two 68 %
+    half-widths combined, and both against the scaling relation by colour (figure gpn01, numbers ``gpn``). The two
+    differ in the method **and** the noise model (audit A1): the floor raises the red stars' white noise most."""
+    import matplotlib.pyplot as plt
+
+    from gaia_asteroseismology.conventions import per_day_to_microhertz as uhz
+    from gaia_asteroseismology.star_inference import star_stage as ss
+    t = grid_pilot_table()
+    n = ss.read(NPE_PILOT_V1_STARS)["stars"]
+    ni = {int(x): i for i, x in enumerate(n["source_id"])}
+    idx = np.array([ni.get(int(x), -1) for x in t["source_id"]])
+    have = idx >= 0
+    q = np.full((idx.size, 3), np.nan)
+    q[have] = uhz(10 ** np.stack([np.asarray(n[f"numax_{k}"], float)[idx[have]] for k in ("16", "50", "84")], 1))
+    colour = np.full(idx.size, np.nan)
+    colour[have] = np.asarray(n["bp_rp"], float)[idx[have]]
+    status = np.array([""] * idx.size, dtype=object)
+    status[have] = [x.decode() if isinstance(x, bytes) else str(x) for x in np.asarray(n["status"])[idx[have]]]
+    lg, ln = np.log10(t["numax"]), np.log10(q)
+    ok = have & np.all(np.isfinite(lg), 1) & np.all(np.isfinite(ln), 1)
+    d = ln[:, 1] - lg[:, 1]
+    z = d / np.hypot((ln[:, 2] - ln[:, 0]) / 2, (lg[:, 2] - lg[:, 0]) / 2)
+    inside = (lg[:, 1] >= ln[:, 0]) & (lg[:, 1] <= ln[:, 2])
+    band = ok & np.isfinite(t["expected"]) & t["band"]
+    og, on = lg[:, 1] - np.log10(t["expected"]), ln[:, 1] - np.log10(t["expected"])
+    red = ok & (colour >= 2.5)
+    nums = {"gpnStars": str(int(ok.sum())), "gpnOk": str(int(np.sum(ok & (status == "ok")))),
+            "gpnFlagged": str(int(np.sum(ok & (status == "flagged")))),
+            "gpnZOne": f"{100 * np.mean(np.abs(z[ok]) < 1):.0f}", "gpnZTwo": f"{100 * np.mean(np.abs(z[ok]) < 2):.0f}",
+            "gpnInside": f"{100 * np.mean(inside[ok]):.0f}",
+            "gpnBlueDiff": f"{np.median(d[ok & (colour < 2.5)]):+.2f}", "gpnRedDiff": f"{np.median(d[red]):+.2f}",
+            "gpnWidthNpe": f"{np.median((ln[ok, 2] - ln[ok, 0]) / 2):.2f}",
+            "gpnWidthGrid": f"{np.median((lg[ok, 2] - lg[ok, 0]) / 2):.2f}", "gpnBand": str(int(band.sum()))}
+    offs = []
+    for k, (lo, hi) in enumerate(COLOUR_BINS):
+        m = band & (colour >= lo) & (colour < hi)
+        offs.append((np.median(og[m]), np.median(on[m]), int(m.sum())))
+        nums.update({f"gpnGridOff{'ABCD'[k]}": f"{offs[-1][0]:+.2f}", f"gpnNpeOff{'ABCD'[k]}": f"{offs[-1][1]:+.2f}",
+                     f"gpnBandN{'ABCD'[k]}": str(offs[-1][2])})
+    with ps.style():
+        fig, axs = plt.subplots(1, 2, figsize=(ps.WIDTH, 0.5 * ps.WIDTH))
+        sc = axs[0].scatter(t["numax"][ok, 1], q[ok, 1], c=colour[ok], s=10, cmap="coolwarm", vmin=1.5, vmax=3.5)
+        lim = [0.1, 40]
+        axs[0].plot(lim, lim, "k:", lw=1)
+        axs[0].set(xscale="log", yscale="log", xlim=lim, ylim=lim, xlabel=r"Grid $\nu_{\max}$ [$\mu$Hz]",
+                   ylabel=r"Network $\nu_{\max}$ [$\mu$Hz]")
+        fig.colorbar(sc, ax=axs[0], label=r"Colour $BP-RP$")
+        x = np.arange(len(COLOUR_BINS))
+        axs[1].plot(x, [o[0] for o in offs], "s-", color="0.5", lw=2, label="grid, old noise")
+        axs[1].plot(x, [o[1] for o in offs], "o-", color=ps.COLOURS[3], lw=2, label="network, floor v1")
+        axs[1].axhline(0, color="k", lw=1)
+        axs[1].set_xticks(x, [f"{lo:.1f}--{hi:.1f}" if hi < 6 else f"$>${lo:.1f}" for lo, hi in COLOUR_BINS])
+        axs[1].set(xlabel=r"Colour $BP-RP$", ylabel=r"$\log_{10}\nu_{\max}$ less expected")
+        axs[1].legend(frameon=False)
+        fig.tight_layout()
+        ps.save(fig, "gpn01_network_vs_grid.pdf", write)
+    print(nums)
+    if write:
+        support.replace_numbers("gpn", nums)
+    return nums

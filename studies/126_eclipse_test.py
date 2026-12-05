@@ -22,7 +22,16 @@ Outputs: ``data/eclipse_test/table.csv`` (every star: its dips and rises beyond 
 ``data/eclipse_test/png/`` (each star with ≥ 3 dips: its residuals in time and folded on the box's period), figure
 ``gpe01`` (the stars' dips against rises, the eclipses marked), numbers ``gpe``.
 
-Usage: ``python studies/126_eclipse_test.py [N]`` (N: the first N stars, to try).
+**The dusty star** (``dusty_star``, Alexandre, 2026-12-04: did the dust affect its fit?): its light curve with the dips
+marked, and its G-band likelihood profile in ν_max (x on a grid, u at the best cell, Q, s and the amplitude by maximum
+likelihood) with every epoch and without the dips; figure ``gpe02``, numbers ``gpd``. With the dips the profile rises
+smoothly to the grid's top (29 µHz); without them it is bumpy from 22 µHz to the top (the sampling's aliases), its
+highest point at ~26 µHz and the top within one unit of log-likelihood of it, and both fall by more than five units
+below 20 µHz: the epochs outside the dips set ν_max, the dust only smooths the profile towards the prior's edge. A ~3 M☉ star at the thermometer's L and
+T_eff (log L 2.41, 5 141 K, warmer than T1's band) has ν_max ≈ 24 µHz by the scaling relation.
+
+Usage: ``python studies/126_eclipse_test.py [N]`` (N: the first N stars, to try); ``python studies/126_eclipse_test.py
+dusty`` (the dusty star).
 """
 from __future__ import annotations
 
@@ -181,5 +190,90 @@ def main(limit=None, write: bool = True):
     return rows
 
 
+DUSTY = 2032512600523519104
+
+
+def numax_profile(lc, d, jitter, keep, nu_grid):
+    """The G-band log-likelihood against ν_max (µHz) on the epochs ``keep``: u and the LSP at the grid's best cell, Q, s
+    and the amplitude by maximum likelihood (Q and s at the best cell, the amplitude at each ν_max)."""
+    from scipy.optimize import minimize_scalar
+
+    from gaia_asteroseismology.conventions import microhertz_to_per_day
+    s = _s112()
+    g = lc["band"] == 0
+    part = {k: v[g][keep] for k, v in lc.items()}
+    fit = s.fit_nuisances(part, *d["best"], d["lsp_best"], jitter)
+    t, y, e = part["t"], part["y"] - part["y"].mean(), part["e"]
+    noise = np.diag(e**2 + (jitter if np.isfinite(jitter) else 0.0) ** 2)
+    out = []
+    for nu in nu_grid:
+        z = fit["z"].copy()
+        z[0] = np.log10(microhertz_to_per_day(nu))
+        k_t, k_l = s.kernels(z, t)
+        kt, kl = s.lag_matrix(k_t, t, t), s.lag_matrix(k_l, t, t)
+
+        def cost(log_a, kt=kt, kl=kl):
+            c = np.exp(2 * log_a) * kt + kl + noise
+            sign, logdet = np.linalg.slogdet(c)
+            return 0.5 * (y @ np.linalg.solve(c, y) + logdet) if sign > 0 else np.inf
+
+        out.append(-minimize_scalar(cost, bounds=(np.log(1e-4), np.log(0.3)), method="bounded").fun)
+    return np.array(out)
+
+
+def dusty_star(write: bool = True) -> dict:
+    """The dusty star's light curve and ν_max profile with and without its dips (module docstring)."""
+    import matplotlib.pyplot as plt
+    import star_plots as sp
+
+    from gaia_asteroseismology.conventions import per_day_to_microhertz
+    from gaia_asteroseismology.star_inference import star_stage as ss
+    s = _s112()
+    stage = ss.read(s.STARS)
+    st = stage["stars"]
+    i = int(np.flatnonzero(np.asarray(st["source_id"]) == DUSTY)[0])
+    lc = sp.read_light_curve(s.PILOT / "pilot.h5", DUSTY)
+    r = star_residuals(stage, i, lc)
+    dip = np.nan_to_num(r["z"]) < -K
+    d = s.grid_draws(stage, i, np.random.default_rng(0))
+    jitter = float(st["jitter"][i])
+    top = float(per_day_to_microhertz(10 ** d["cells"]["x_hi"].max()))
+    nu = np.linspace(10.0, top, 30)
+    every = numax_profile(lc, d, jitter, np.ones(dip.size, bool), nu)
+    clean = numax_profile(lc, d, jitter, ~dip, nu)
+    q = [float(per_day_to_microhertz(10 ** float(st[f"numax_{k}"][i]))) for k in ("16", "50", "84")]   # stored: log₁₀ d⁻¹
+    scaling = 3090.0 * 3.0 * (5141 / 5777) ** 3.5 / 10**2.41
+    with ps.style():
+        fig, axs = plt.subplots(1, 2, figsize=(ps.WIDTH, 0.5 * ps.WIDTH), gridspec_kw={"width_ratios": [1.3, 1]})
+        axs[0].plot(ps.bjd(r["t"]), 1e3 * r["y"], "o", ms=3, color="0.5")
+        axs[0].plot(ps.bjd(r["t"][dip]), 1e3 * r["y"][dip], "o", ms=5, color=ps.COLOURS[3], label="dips")
+        axs[0].set_xlabel(r"BJD$_{\rm TCB}-2\,450\,000$")
+        axs[0].set_ylabel(r"$\Delta F/F$ [ppt]")
+        axs[0].legend(frameon=False)
+        axs[1].axvspan(q[0], q[2], color="0.85", lw=0, label="grid 68\\,\\%")
+        axs[1].plot(nu, every - every.max(), color=ps.COLOURS[3], label="all epochs")
+        axs[1].plot(nu, clean - clean.max(), color=ps.COLOURS[0], label="dips removed")
+        axs[1].axvline(scaling, color="k", ls=":", lw=1, label=r"scaling, 3\,M$_\odot$")
+        axs[1].set_ylim(-12, 1)
+        axs[1].set_xlabel(r"$\nu_{\max}$ [$\mu$Hz]")
+        axs[1].set_ylabel(r"$\Delta\log L$")
+        axs[1].legend(frameon=False, fontsize="small", loc="upper left")
+        axs[0].set_title(f"Gaia DR4 {DUSTY}")
+        fig.tight_layout()
+        ps.save(fig, "gpe02_dusty_star.pdf", write)
+    nums = {"gpdDips": str(int(dip.sum())), "gpdDeepest": f"{-1e3 * r['y'][dip].min():.0f}",
+            "gpdNumax": f"{q[1]:.1f}", "gpdNumaxLo": f"{q[0]:.1f}", "gpdNumaxHi": f"{q[2]:.1f}",
+            "gpdPeakAll": f"{nu[np.argmax(every)]:.1f}", "gpdPeakClean": f"{nu[np.argmax(clean)]:.1f}",
+            "gpdTop": f"{top:.0f}", "gpdScaling": f"{scaling:.0f}",
+            "gpdDropAtPeak": f"{clean.max() - clean[np.argmax(every)]:.1f}"}
+    print(nums)
+    if write:
+        support.replace_numbers("gpd", nums)
+    return nums
+
+
 if __name__ == "__main__":
-    main(int(sys.argv[1]) if len(sys.argv) > 1 else None)
+    if len(sys.argv) > 1 and sys.argv[1] == "dusty":
+        dusty_star()
+    else:
+        main(int(sys.argv[1]) if len(sys.argv) > 1 else None)

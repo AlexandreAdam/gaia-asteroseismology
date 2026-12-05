@@ -599,6 +599,44 @@ stage applies (dashed) and Gaia's reported error (dotted).}
 (dashed) and Gaia's reported error (dotted).}
 \end{figure}
 
+\paragraph{Instrument or star? Experiment 1 (\code{dr4-short-lag-luminosity-v0}, 2026-12-04).} The extra white
+noise is meant to be the instrument's, a function of where the star is and how bright it looks. The test: at fixed $G$
+and colour the instrument sees the same thing, and stars of different luminosity differ only in their physics. In each
+of the 25 bins ($G$ by $BP-RP$), the stars are split into three equal parts by thermometer v5's $\ell=\log_{10}L/L_\odot$
+(\gwlStars{} stars outside the held-out sky), and $j(0)$ is measured in each part from its pairs; the trend is the
+straight line $d\ln j(0)/d\ell$ through the three. If the noise is the instrument's, the trend is 0. If it is a giant's
+own fast variability, whose amplitude grows about as $L^{1/2}$ (granulation's $\propto\nu_{\max}^{-1/2}$), the trend is
+about $0.5\ln10\approx1.15$.
+
+The result (gwn05): the trend is positive in all \gwlPositive{} of the \gwlBins{} bins with a measurement (two bins'
+linear extrapolation went to zero), median \gwlTrendMedian{} (\gwlTrendLo{} to \gwlTrendHi), and \gwlTrendFaint{} in the
+faintest $G$ bin. Across a bin's median span of \gwlSpanMedian{} dex in $\ell$, $j(0)$ rises by about a fifth; across the
+colour bins at fixed $G$ it changes tenfold. The statistical errors are negligible (each third holds thousands of stars,
+and the profile intervals of the pairs' fit collapse to a point). So it is neither 0 nor 1.15, and two things could
+make it:
+\begin{itemize}
+\item \emph{A stellar share.} The two lags' ratio $j_{4.2\,\rm h}/j_{1.8\,\rm h}$ falls slightly from the least to the
+most luminous third (median \gwlRatioLow{} to \gwlRatioHigh): the signal that changes over hours shrinks with $L$, as
+slower stars' should, so the lag correction does not make the trend. A component white at hours but growing with $L$
+would.
+\item \emph{The instrument after all.} At fixed $G$ a more luminous star is farther away, so on average lower in Galactic
+latitude, more crowded and more reddened (and, at fixed observed colour, intrinsically hotter). The instrument's jitter
+depends on the sky, $j(\Omega,G)$, so ``the instrument the same at fixed $G$ and colour'' is only true at fixed sky too.
+\end{itemize}
+Experiment 1 alone cannot tell these apart. The next step is the same split within bins of Galactic latitude (or of
+the local source density), each star's position read from its HEALPix-encoded \code{source\_id}. If the trend survives
+at fixed sky, a share of the giants' white noise is the stars'. (The weighted fit in the run's file gave trends in only
+3 bins, because zero-width intervals carried zero weight; \code{short\_lag.luminosity\_trends} now fits an unweighted line,
+and the figure's numbers are recomputed from the run's measurements.)
+
+\begin{figure}[htbp]
+\centering
+\drbFigure{1}{gwn05_white_noise_by_luminosity}
+\caption{gwn05, experiment 1: the extra white noise at zero lag, $j(0)$, in three equal parts by luminosity within each
+($G$, colour) bin, outside the held-out sky; one panel per colour, one line per $G$ bin. Flat lines would be the
+instrument's; every line rises gently.}
+\end{figure}
+
 \section{What DR4 itself says of the stars that are not quiet (study 111)}\label{sec:drb_dr4_flags}
 Study 108 found \drbCatStars{} of the quiet stars not quiet; study 111 looked each of them up in DR4's own tables on the
 mirror: the variability tables (its summary, classifier, eclipsing-binary models and the others), the non-single-star
@@ -1216,26 +1254,229 @@ since: the red giants' white noise is underestimated by 1.5--9 times, and the ex
 (\code{dr4-law-v1}) waits on the answer; it is biased by the S/N selection in any case. Eclipses do not explain it
 (Sec.~\ref{sec:drb_dips}).
 
-\section{Dips and eclipses in the giants (studies 125, 126, 2026-12-04)}\label{sec:drb_dips}
-\paragraph{The question.} An eclipse only dims, and a few epochs in eclipse are sharp one-sided features that could pull
-$\nu_{\max}$ up. Study 125 flags the stars whose faint excursions outnumber and outreach their bright ones (each epoch
-against the neighbouring visits' median; clear at five or more such epochs, twice the bright ones, and the third-deepest
-four times the third-highest), and the same rules on the light curves turned upside down give the chance level. On the
-pilots' \dipStars{} giants: \dipClear{} clear and \dipCandidate{} candidates, against \dipMirrorClear{} and
-\dipMirrorCandidate{} for the mirror. Eclipses are not common, and not what puts the bright stars high; the high and
-on-relation bright stars have equal faint and bright excursions. The clear star, Gaia DR4 2032512600523519104, dips by
-up to 20\,\% in 13 epochs: an eclipsing binary or a giant behind dust. The flag runs on every T1 candidate
-(\code{dr4-dip-flags-v0}); flagged stars are to be looked at, not cut. On T1's 714\,038 candidates outside the held-out sky
-(\code{dr4-dip-flags-v1}; v0 had counted the held-out sky too) it flags 188 clear stars against the mirror's 894: no
-excess either, though the clear ones dip deeper (median $-54$\,ppt against $-9$) and lean blue (median $BP-RP$ 1.65
-against T1's 1.97), as eclipsing giants would; 18 drop to near zero flux (bad epochs).
+\section{The network against the grid: NPE pilot v1 (2026-12-05)}\label{sec:drb_npe_pilot_v1}
+\code{dr4-npe-pilot-v1} ran study 119's unguided network (500k steps, prior \code{t1-dr4}) on the grid pilot's stars,
+with the giants' noise floor v1 and thermometer v5: 4\,096 importance draws, then rung 1 at 16\,384 on the stars flagged
+the first time. Of \gpnStars{} stars with both posteriors, \gpnOk{} end ok and \gpnFlagged{} flagged. Two things differ
+between the two fits, not one: the method (the network against the grid) and the noise model (floor v1 against the old
+instrument). The floor raises the red stars' white noise most (section 2.3), so a difference
+confined to red stars points at the noise model, one spread over all colours at the method.
 
-\paragraph{Against each star's own model (study 126).} Each visit predicted from the others by the star's Gaussian
-process (refitted without the epochs beyond $2.5\sigma$, which it would otherwise take as signal), a dip being $z<-3$;
-then a box repeating at one period, vetoed by any normal epoch inside it, counting visits with dips, against 99
-shuffles of whole visits. Of \gpeStars{} stars: \gpeDips{} epochs below their model and \gpeRises{} above,
-\gpeThreeDips{} stars with three or more dips, \gpeEclipses{} periodic eclipses. The deepest dipper above has no period
-from 10 to 1\,000\,d: a giant behind dust rather than a binary.
+\paragraph{Star by star.} Each star's $\log_{10}\nu_{\max}$ difference over the two 68\,\% half-widths combined: within
+1 for \gpnZOne\,\% of the stars and 2 for \gpnZTwo\,\%; the grid's median lies inside the network's 68\,\% interval for
+\gpnInside\,\%. The network's posteriors are wider (median half-width \gpnWidthNpe{} dex against \gpnWidthGrid). Below
+$BP-RP=2.5$ the median difference is \gpnBlueDiff{} dex: the network reproduces the grid. Beyond it, \gpnRedDiff{}.
+
+\paragraph{Against the scaling relation.} For the \gpnBand{} stars thermometer v5 puts in T1's band, $\nu_{\max}$ less
+the scaling relation's (at 1.2\,M$_\odot$), by colour:
+\begin{center}
+\begin{tabular}{lrrr}
+$BP-RP$ & stars & grid, old noise & network, floor v1 \\ \hline
+below 2.0 & \gpnBandNA & \gpnGridOffA & \gpnNpeOffA \\
+2.0--2.5 & \gpnBandNB & \gpnGridOffB & \gpnNpeOffB \\
+2.5--3.2 & \gpnBandNC & \gpnGridOffC & \gpnNpeOffC \\
+above 3.2 & \gpnBandND & \gpnGridOffD & \gpnNpeOffD \\
+\end{tabular}
+\end{center}
+The grid pilot's red excess, read in section 2.3 as white noise taken for oscillation power, shrinks from
+\gpnGridOffD{} to \gpnNpeOffD{} dex in the reddest bin, and the blue stars do not move. That is what a noise model
+that is too quiet for red stars would do, and it supports floor v1. It does not yet separate the floor from the network:
+the grid refit of the red stars with floor v1 (planned) does. The bluest bin's $-0.16$ is untouched by both and is a
+separate question (the 1.2\,M$_\odot$ assumption, or the thermometer's luminosity for the warmest stars).
+
+\begin{figure}[htbp]
+\centering
+\drbFigure{1}{gpn01_network_vs_grid}
+\caption{gpn01, NPE pilot v1 against the grid pilot on the same stars. Left: each star's $\nu_{\max}$ from both, coloured
+by $BP-RP$; dotted, equality. Right: $\log_{10}\nu_{\max}$ less the scaling relation's, median by colour, for the grid
+(old noise) and the network (floor v1).}
+\end{figure}
+
+\section{Calibration against Kepler and TESS (study 127, 2026-12-05)}\label{sec:drb_kepler_tess}
+Do we get the right $\nu_{\max}$? Two experiments on stars whose $\nu_{\max}$ is known from long, continuous photometry.
+\emph{Kepler}: Yu et al.\ (2018, 2020), 30 stars in each $\nu_{\max}$ bin 0.1--1, 1--3, 3--5, 5--10 and 10--20\,$\mu$Hz.
+\emph{TESS}: Hon et al.\ (2021), 30 at 5--10 and 30 at 10--20\,$\mu$Hz (Hon's lowest $\nu_{\max}$ is 5.5\,$\mu$Hz). All
+are matched to the pre-cut list within 2$''$ and lie outside the held-out sky. Each was fitted exactly as the grid
+pilot's stars (prior \code{t1-dr4}), with the giants' instrument without the held-out sky
+(\code{dr4-instrument-giants-v1}, floor v1). Of \kcbStars{} comparisons, \kcbTime{} stars stopped at their time
+budget, so their grids were not fully refined. For each star, $\delta=\log_{10}(\nu_{\max,\rm ours}/\nu_{\max,\rm cat})$;
+\emph{covered} means $|\delta|$ is within our 68\,\% half-width and the catalogue's error combined (68\,\% expected).
+
+\begin{center}
+\begin{tabular}{lrrrrrr}
+ & \multicolumn{3}{c}{Kepler} & \multicolumn{3}{c}{TESS} \\
+$\nu_{\max}$ [$\mu$Hz] & stars & median $\delta$ & covered & stars & median $\delta$ & covered \\ \hline
+0.1--1 & \kcbKepAN & \kcbKepABias & \kcbKepACov\,\% & \kcbTessAN & -- & -- \\
+1--3 & \kcbKepBN & \kcbKepBBias & \kcbKepBCov\,\% & \kcbTessBN & -- & -- \\
+3--5 & \kcbKepCN & \kcbKepCBias & \kcbKepCCov\,\% & \kcbTessCN & -- & -- \\
+5--10 & \kcbKepDN & \kcbKepDBias & \kcbKepDCov\,\% & \kcbTessDN & \kcbTessDBias & \kcbTessDCov\,\% \\
+10--20 & \kcbKepEN & \kcbKepEBias & \kcbKepECov\,\% & \kcbTessEN & \kcbTessEBias & \kcbTessECov\,\% \\
+\end{tabular}
+\end{center}
+
+\paragraph{What it shows (kc02).} Below 1\,$\mu$Hz we are calibrated: no bias, the stated coverage. From 1 to 3\,$\mu$Hz
+slightly low, and coverage still fine. Above 3\,$\mu$Hz we read low, more so the higher $\nu_{\max}$: the 10--20\,$\mu$Hz
+stars come out at a few $\mu$Hz, in both experiments. Our posteriors there are wide (0.4--0.6\,dex), but they still miss
+the true value most of the time, so this is a bias, not just weak data. It agrees with the NPE pilot, where the bluest
+stars (the highest $\nu_{\max}$) sit $-0.16$\,dex below the scaling relation in both the grid and the network.
+
+\paragraph{Candidate causes, and the check.} (1) The grid stopped before refining the high-$\nu_{\max}$ region: at
+high frequency Gaia's sampling makes the likelihood in $\nu_{\max}$ spiky (as the dusty star's, \S\ref{sec:drb_dips}),
+and coarse cells blur narrow peaks, leaving the mass where the likelihood is smooth, at low $\nu_{\max}$. (2) The
+oscillations are below Gaia's noise at these $\nu_{\max}$ and $G\approx11.6$, so the prior decides; but then the
+posteriors should be wide enough to cover the truth. (3) Floor v1's extra white noise takes sensitivity away at high
+frequency. The check: for a handful of the 3--20\,$\mu$Hz Kepler stars, the likelihood against $\nu_{\max}$. A peak at
+the catalogue's value points at the grid's refinement; a flat profile at the data, and the fix is then the prior, or
+calling such stars undetected. Until it is understood, $\nu_{\max}$ above about 3\,$\mu$Hz is not trusted.
+
+\begin{figure}[htbp]
+\centering
+\drbFigure{1}{kc02_predicted_vs_true}
+\caption{kc02, our $\nu_{\max}$ against the true one. Left, Kepler (Yu et al.); right, TESS (Hon et al.). Each star's
+posterior median with its 68\,\% interval; black squares, each $\nu_{\max}$ bin's median; dashed, equality.}
+\end{figure}
+
+\section{Dips and eclipses in the giants (studies 125, 126, 2026-12-04)}\label{sec:drb_dips}
+\paragraph{The question.} An eclipse, or a cloud of dust passing in front of the star, only dims it. With a few tens to
+a hundred sparse epochs, a few epochs in eclipse are sharp one-sided features that a Gaussian process could take as
+high-frequency power, and so pull $\nu_{\max}$ up. The likelihood's outlier mixture absorbs one deep epoch, and the LSP
+term absorbs a binary's smooth ellipsoidal swing, but repeated dips of tens of ppt might not be absorbed. A giant's own
+variability (oscillations, granulation, a long secondary period) goes up as often as down about its slow trend, and the
+flag uses that asymmetry.
+
+\subsection{The dip flag (study 125, \code{observations.dips})}
+For one star's G-band epochs $(t_i, y_i)$, each flux relative to the star's median:
+\begin{enumerate}
+\item \emph{A baseline from the neighbouring visits.} Gaia sees a star in visits of a few transits over a couple of
+days, about 35 days apart. A running median over a month would hold little but the star's own visit, and an eclipse
+covering the visit would move that median with it. So each epoch is compared with the other visits only:
+\begin{equation}
+r_i = y_i - \operatorname{median}\{\,y_j : d_{\rm own} < |t_j - t_i| < w/2\,\},\qquad d_{\rm own}=2\,{\rm d},\ w=240\,{\rm d}.
+\end{equation}
+That is four to six visits on each side, so one eclipsed visit among them does not move the median. An epoch with fewer
+than three such neighbours gets no residual, and a star with fewer than 15 residuals is not flagged.
+\item \emph{A robust scale and the excursions.} With the median absolute deviation,
+\begin{equation}
+s = 1.4826\,\operatorname{median}_i\bigl|r_i - \operatorname{median}_j r_j\bigr|,\qquad
+n_- = \#\{r_i < -k s\},\quad n_+ = \#\{r_i > k s\},\quad k = 4.
+\end{equation}
+\item \emph{Depth against height.} With $d_-$ the third-deepest residual below the baseline and $d_+$ the third-highest
+above it (both positive; the third, so that one bad epoch on either side cannot decide),
+\begin{equation}
+\rho = d_-/d_+ .
+\end{equation}
+\item \emph{The rules.} An eclipse's excursions are many, one-sided and deeper than anything on the bright side:
+\begin{align}
+\text{clear:}\quad & n_- \ge 5,\quad n_- > 2n_+,\quad \rho \ge 4;\\
+\text{candidate:}\quad & n_- \ge 3,\quad n_- > 2n_+,\quad \rho \ge 2.
+\end{align}
+\end{enumerate}
+With each star the flag also records the binomial tail
+\begin{equation}
+p = \sum_{m \ge n_-} \binom{n}{m} 2^{-n},\qquad n = n_- + n_+ ,
+\end{equation}
+the chance of $n_-$ or more of the $n$ excursions falling below if each fell on either side with equal odds. It does not
+enter the rules: it assumes the excursions are independent, and an eclipse covering a visit makes several at once.
+
+\subsection{How we estimate its false-positive rate}
+No catalogue of eclipsing giants overlaps T1 well enough to score the flag star by star. Four checks, from the cheapest
+to the most specific:
+\begin{enumerate}
+\item \emph{The mirror: the chance level over the population.} The same rules run on the light curve turned upside
+down, $y\to-y$, which swaps $n_-\leftrightarrow n_+$ and $\rho\to1/\rho$. No eclipse makes a star one-sided towards
+bright, so a star flagged by the mirror was flagged by its noise and its own variability. If the residuals were
+symmetric about the baseline, the mirror's count would estimate how many of the flag's stars are false positives, and
+the flag's purity would be
+\begin{equation}
+\text{purity} \approx 1 - N_{\rm mirror}/N_{\rm flag}.
+\end{equation}
+On T1's \dpvStars{} candidates outside the held-out sky (\code{dr4-dip-flags-v1}): \dpvClear{} clear and
+\dpvCandidate{} candidates, against the mirror's \dpvMirrorClear{} and \dpvMirrorCandidate{}. That is
+\dpvClearRate{} clear stars per $10^4$ against the mirror's \dpvMirrorRate{}. The mirror flags more stars than the flag,
+so the purity cannot be estimated this way. All of the flag's stars are consistent with chance, and the
+residuals are not symmetric: something makes bright excursions commoner than faint ones. The mirror's stars are
+concentrated at the bright end (\dpvMirrorBright{} per $10^4$ at $G<11$ against \dpvMirrorFaint{} at $11<G<13$), while
+the flag's are not (\dpvClearBright{} against \dpvClearFaint{}). The flag's clear stars still differ from the
+population as eclipsing or obscured giants would: they dip deeper (median deepest residual $-\dpvDepthClear$\,ppt
+against $-\dpvDepthAll$ for all of T1) and are bluer (median $BP-RP$ \dpvColourClear{} against \dpvColourAll{}). The
+median clear star has \dpvLowClear{} epochs below, the median mirror star \dpvHighMirror{} above.
+\item \emph{Planted signals (\code{tests/test\_dips.py}).} On Gaia-like sampling (a visit every $\sim$45 days, a few
+transits over two days). A planted eclipse of 20\,ppt (period 37.3\,d, 3\,d long, about 8\,\% of the epochs in
+eclipse) under 1\,ppt of noise is flagged clear, and its mirror is not. The false-positive test: 300 simulated stars
+with a 50\,ppt, 400\,d long secondary period and heavy-tailed noise (Student's $t$ with three degrees of freedom,
+1\,ppt scale) must give fewer than 1\,\% clear and 5\,\% candidates. A slow trend is followed by the baseline. These
+bound the rate for symmetric variability with heavy tails, not for real giants, whose residuals are not symmetric
+(item 1).
+\item \emph{Against each star's own model (study 126, below).} The baseline is a median, which a large-amplitude
+variable's own swings confuse. The Gaussian-process test predicts each visit from the others with the star's fitted
+model and so knows which excursions the star's variability explains. On the grid pilot's \dpvGridStars{} fitted stars
+the flag picks \dpvGridFlagged{} star, and the Gaussian-process test independently finds three or more dips in
+\dpvGridFlaggedGP{} of them (the dusty star below); the mirror picks \dpvGridMirror{}, which has three or more rises
+against its model in \dpvGridMirrorRises{} case. The Gaussian-process test, at $3\sigma$ from a model rather than
+$4$ robust scales from a median, finds \dpvGridGPDips{} stars with three or more dips: the flag is the stricter of the
+two, and on the pilot it raises no star the model does not also see.
+\item \emph{Periodicity against shuffles (study 126).} Dips that repeat at one period are an eclipse; dips that do not
+are obscuration, spots or noise. The best periodic box's score is compared with the same search on 99 shuffles of
+whole visits, which keep the dips and their clumping within visits and destroy only their timing, giving each star
+a false-alarm probability (equation below). This is the false-positive control for the word \emph{eclipse}; the flag
+itself only says \emph{one-sided}.
+\end{enumerate}
+So the flag is a list to look at, not a cut. Its population count is within the chance level set by the mirror, and on
+the one sample where we can check it star by star it agrees with the star's own model.
+
+\subsection{Against each star's own model (study 126)}
+The grid's most probable cell, with $Q$, $s$ and the amplitude fitted on the G epochs, the LSP's best point and the
+stage's jitter, gives the star's covariance $C=K+N$ on its epochs. Each visit $V$ (epochs within 2\,d of each other)
+is predicted from the epochs $O$ outside it:
+\begin{equation}
+\mu_V = m + C_{VO}C_{OO}^{-1}(y_O-m),\qquad \Sigma_V = C_{VV}-C_{VO}C_{OO}^{-1}C_{OV},\qquad
+z_i = (y_i-\mu_i)/\sqrt{\Sigma_{ii}}\quad(i\in V).
+\end{equation}
+Leaving one epoch out would not do: an eclipse covering a visit would be predicted from its own visit's dimmed epochs.
+A model fitted with the dips in takes them as signal and grows its amplitude until they look ordinary, so the fit is
+repeated without the epochs beyond $|z|>2.5$, which are also left out of every prediction, until the set stops
+changing (five passes at most). A dip is $z_i<-3$.
+
+Then a periodic box with a veto. Each visit with dips is one event, however many of its epochs dip. For each duration
+$q=0.05\times1.25^k$ (a fraction of the period, $k=0\ldots7$: a giant's eclipse lasts $q\approx R/\pi a\gtrsim0.05$)
+and each trial period from 10 to 1\,000\,d, a box starts at each event's phase. It is allowed only if no epoch inside
+it has $z_i>-1$ (an eclipse cannot skip an orbit), and it scores the events it holds. The statistic $S$ is the best
+allowed box's score. Its false-alarm probability comes from the same search on the residuals shuffled among visits,
+each visit's block of $z$ moved whole to another visit's times:
+\begin{equation}
+p = \frac{1+\#\{S_{\rm shuffled}\ge S\}}{1+n_{\rm shuffles}},\qquad n_{\rm shuffles}=99,
+\end{equation}
+stopped as soon as $p$ can no longer reach 0.01. An eclipse is $S\ge3$ visits at $p\le0.01$. (A first version counted
+epochs and shuffled them one by one; it passed two stars whose every dip lay in one visit.)
+
+Of \gpeStars{} stars: \gpeDips{} epochs below their model and \gpeRises{} above, \gpeThreeDips{} stars with three or
+more dips, \gpeEclipses{} periodic eclipses. The deepest dipper has no period from 10 to 1\,000\,d: a giant behind dust
+rather than a binary.
+
+\subsection{The dusty star and its $\nu_{\max}$}
+ Gaia DR4 2032512600523519104 (figure gpe02): \gpdDips{} epochs below its
+model, down to $-\gpdDeepest$\,ppt, scattered over five years with no period. The grid puts its $\nu_{\max}$ at
+\gpdNumax{} (\gpdNumaxLo--\gpdNumaxHi)\,$\mu$Hz, close to the grid's top at \gpdTop\,$\mu$Hz. Did the dust make it? The
+G-band likelihood against $\nu_{\max}$ (the other parameters at the best cell, the amplitude refitted at each point),
+with every epoch and without the dips: with them it rises smoothly to the top; without them it is bumpy from about
+22\,$\mu$Hz up (the sampling's aliases), highest at \gpdPeakClean\,$\mu$Hz with the top only \gpdDropAtPeak{} below,
+and both fall by more than five units below 20\,$\mu$Hz. The epochs outside the dips set $\nu_{\max}$; the dust smooths
+the profile towards the prior's edge but does not move the star. Thermometer v5 puts it at $\log L=2.41$ and
+5\,141\,K, warmer than T1's band (so no expected $\nu_{\max}$ in gpf01), with $A_0=0$, odd for a star behind dust;
+at that $L$ and $T_{\rm eff}$ the scaling relation gives \gpdScaling\,$\mu$Hz for 3\,M$_\odot$: a plausible
+intermediate-mass giant. Its posterior leans on the grid's top, so the top, not the dust, is what limits it.
+
+\subsection{Flares}
+ Giants do not flare, but a blended M dwarf or a bound companion can, and a flare only brightens: the
+mirror of an eclipse. One flare lasts minutes to an hour, so it lands in one transit and the outlier mixture takes it;
+repeated flares on different visits are the risk. The mirror's clear stars are exactly those (bright excursions in five
+or more epochs, twice the faint ones): \dpvMirrorClear{} against the dips' \dpvClear{} on T1 outside the held-out sky,
+a median of \dpvHighMirror{} bright epochs, and \dpvMirrorBright{} per $10^4$ at $G<11$ against \dpvMirrorFaint{} at
+$11<G<13$ (the dips are flat in $G$). A flaring neighbour would be
+commoner among the faint stars, where a blend is a larger share of the light; saturation and gating at the bright end
+favour the instrument. Against the stars' own models (study 126) the grid pilot has \gpeRises{} epochs above against
+\gpeDips{} below and \gpeThreeRises{} stars with three or more rises: no excess either way. Whether the bright-clear
+stars' excursions fall on the same dates (the instrument) or not (the star or a neighbour) is the next check.
 
 \begin{figure}[htbp]
 \centering
@@ -1243,6 +1484,15 @@ from 10 to 1\,000\,d: a giant behind dust rather than a binary.
 \caption{gpe01, the grid pilot's stars against their own Gaussian-process models: each star's epochs below
 ($z<-3$) against above ($z>3$), each visit predicted from the others; dotted, equal numbers. No star passes the periodic
 eclipse test.}
+\end{figure}
+
+\begin{figure}[htbp]
+\centering
+\drbFigure{1}{gpe02_dusty_star}
+\caption{gpe02, Gaia DR4 2032512600523519104. Left: its G-band light curve, the dips ($z<-3$ against its own model) in
+red. Right: its likelihood against $\nu_{\max}$ with every epoch (red) and without the dips (blue), each relative to its
+highest point; grey, the grid's 68\,\% interval; dotted, the scaling relation for 3\,M$_\odot$ at its luminosity and
+temperature. The grid stops at \gpdTop\,$\mu$Hz.}
 \end{figure}
 
 \chapter{The stars}

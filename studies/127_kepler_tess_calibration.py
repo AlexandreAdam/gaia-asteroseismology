@@ -469,3 +469,49 @@ def main() -> None:
 
 if __name__ == "__main__":
     main()
+
+
+def book_figure(write: bool = True) -> dict:
+    """kc02 for the DR4 book: our ν_max against the catalogue's, one panel per experiment (Kepler: Yu 2018/2020; TESS:
+    Hon 2021), each star's median with its 68 % interval and each ν_max bin's median; numbers ``kcb`` (per bin and
+    family: the stars, the median log₁₀ ours/catalogue and the share covered). 2026-12-05 (Alexandre: "prediction vs true
+    for both experiments")."""
+    import matplotlib.pyplot as plt
+    import plot_style as ps
+    with np.load(OUT / "stars.npz", allow_pickle=False) as z:
+        m = {k: z[k] for k in z.files}
+    c = compare(ours(), m)
+    nums, lim = {}, (0.1, 30.0)
+    with ps.style():
+        fig, axs = plt.subplots(1, 2, figsize=(ps.WIDTH, 0.52 * ps.WIDTH), sharey=True)
+        for ax, (family, colour, title) in zip(axs, (("kepler", ps.COLOURS[0], "Kepler"),
+                                                     ("tess", ps.COLOURS[1], "TESS")), strict=True):
+            s = (c["family"] == family) & np.isfinite(c["delta"])
+            q = c["q"][s]
+            ax.errorbar(c["numax"][s], q[:, 1], yerr=[q[:, 1] - q[:, 0], q[:, 2] - q[:, 1]], fmt="o", ms=3,
+                        color=colour, alpha=0.45, lw=0.8)
+            xs, ys = [], []
+            for k, (lo, hi) in enumerate(BINS):
+                b = s & (c["numax"] >= lo) & (c["numax"] < hi)
+                tag = f"{'Kep' if family == 'kepler' else 'Tess'}{'ABCDE'[k]}"
+                if b.sum():
+                    xs.append(np.median(c["numax"][b]))
+                    ys.append(np.median(c["q"][b, 1]))
+                    nums.update({f"kcb{tag}N": str(int(b.sum())), f"kcb{tag}Bias": f"{np.median(c['delta'][b]):+.2f}",
+                                 f"kcb{tag}Cov": f"{100 * np.mean(c['covered'][b]):.0f}"})
+                else:
+                    nums.update({f"kcb{tag}N": "0", f"kcb{tag}Bias": "--", f"kcb{tag}Cov": "--"})
+            ax.plot(xs, ys, "s", ms=9, color="k", label="median per bin")
+            ax.plot(lim, lim, "k--", lw=1.5, label="equal")
+            ax.set(xscale="log", yscale="log", xlim=lim, ylim=lim, title=title,
+                   xlabel=r"Catalogue $\nu_{\max}$ [$\mu$Hz]")
+        axs[0].set_ylabel(r"Our $\nu_{\max}$ [$\mu$Hz]")
+        axs[0].legend(frameon=False, loc="upper left")
+        fig.tight_layout()
+        ps.save(fig, "kc02_predicted_vs_true.pdf", write)
+    nums["kcbStars"] = str(int(np.isfinite(c["delta"]).sum()))
+    nums["kcbTime"] = str(int(np.sum(c["status"] == "time")))
+    print(nums)
+    if write:
+        support.replace_numbers("kcb", nums)
+    return nums

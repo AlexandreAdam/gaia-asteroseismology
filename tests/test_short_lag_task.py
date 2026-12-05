@@ -264,3 +264,39 @@ def test_experiment_one_finds_a_luminosity_trend_only_where_there_is_one():
     assert abs(tf["trend"][0, 0]) < 3 * tf["trend_err"][0, 0]
     assert ts["trend"][0, 0] > 5 * ts["trend_err"][0, 0]
     assert abs(ts["trend"][0, 0] - 0.5 * np.log(10)) < 0.6          # d ln j / dℓ = 0.5 ln 10 ≈ 1.15
+
+
+def test_galactic_latitude_from_source_id_matches_astropy():
+    from astropy import units as u
+    from astropy.coordinates import SkyCoord
+
+    from gaia_asteroseismology.star_inference.instrument_fit import pixel_of
+    from gaia_asteroseismology.validation.held_out_sky import HEALPIX_LEVEL, healpix_nested_radec
+    rng = np.random.default_rng(5)
+    sid = rng.integers(0, 12 * 4**12, 200, dtype=np.int64) * 34359738368 + 7
+    ra, dec = healpix_nested_radec(pixel_of(sid, HEALPIX_LEVEL))
+    b = SkyCoord(ra=ra * u.deg, dec=dec * u.deg, frame="icrs").galactic.b.deg
+    assert np.max(np.abs(sl.galactic_latitude_of(sid) - b)) < 1e-4      # deg; the pixel is 0.01°
+
+
+def test_experiment_one_b_removes_a_trend_made_by_the_sky():
+    """White noise set by latitude alone (crowding in the plane), and the luminous stars in the plane (farther): over
+    the whole sky ℓ and j correlate, a trend; within latitude bins there is none."""
+    rng = np.random.default_rng(17)
+    n = 2400
+    b = np.concatenate([rng.uniform(0, 10, n // 2), rng.uniform(30, 80, n // 2)]) * rng.choice([-1, 1], n)
+    plane = np.abs(b) < 10
+    ell = np.where(plane, rng.uniform(2.6, 3.4, n), rng.uniform(2.0, 2.8, n))
+    stars, _ = _lum_stars(rng, n, lambda e: 0.0)
+    for i in range(n):                                     # rebuild the pairs with j set by latitude only
+        j = 1.6e-3 if plane[i] else 7e-4
+        for name in ("short", "next"):
+            s2 = stars[name][i][1]
+            stars[name][i] = (rng.normal(0, np.sqrt(s2 + 2 * j**2 + 4e-4**2 * sl.LAGS[name] * 24)), s2)
+    kw = {"g_edges": (10.0, 12.0), "colour_edges": (1.5, 2.5), "min_stars": 100}
+    whole = sl.fit_by_luminosity(stars, ell, **kw)
+    assert whole["trend"][0, 0] > 0.5                       # the sky's trend, read as luminosity's
+    split = sl.fit_by_luminosity_and_latitude(stars, ell, b, (0.0, 10.0, 90.0), **kw)
+    assert split["trend"].shape == (2, 1, 1)
+    for k in range(2):
+        assert abs(split["trend"][k, 0, 0]) < max(3 * split["trend_err"][k, 0, 0], 0.2)
