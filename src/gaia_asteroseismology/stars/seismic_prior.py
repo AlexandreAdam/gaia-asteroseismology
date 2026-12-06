@@ -45,6 +45,7 @@ code                   math        meaning
 ``period_core``        P_lo, P_hi  the core of 1/ν_c [d]
 ``q_core``             Q_lo, Q_hi  the core of the central mode's quality (Q = ½ at φ = −∞ in training)
 ``orders_core``        n_lo, n_hi  the core of n = ν_c/Δν
+``core_x``             —           ν_c's core in x = log₁₀ ν_c [log₁₀ d⁻¹]
 ``stage_x``            x_lo, x_hi  the stage's support of x = log₁₀ ν_c [log₁₀ d⁻¹]
 ``lsp_sigma_core``     σ_lo, σ_hi  the LSP's rms [relative flux]
 ``lsp_sigma_cap``      σ_cap       its shoulder's cut
@@ -84,12 +85,17 @@ class SeismicPrior:
     lsp_period_clip: tuple = (300.0, 1000.0)
 
     def __post_init__(self):
-        core_x = (np.log10(1.0 / self.period_core[1]), np.log10(1.0 / self.period_core[0]))
+        core_x = self.core_x
         if not (self.stage_x[0] <= core_x[0] and self.stage_x[1] >= core_x[1] - 1e-12):
             raise ValueError(f"{self.name}: the stage's x {self.stage_x} must contain ν_c's core {core_x}")
         lo, hi = self.lsp_period_clip
         if self.lsp_cycles < 0 or not (self.lsp_period_core[0] <= lo < hi < self.lsp_period_core[1]):
             raise ValueError(f"{self.name}: K ≥ 0 and P_L,lo ≤ P_clip,lo < P_clip,hi < P_L,hi")
+
+    @property
+    def core_x(self) -> tuple:
+        """ν_c's core in x = log₁₀ ν_c [log₁₀ d⁻¹]: (log₁₀ 1/P_hi, log₁₀ 1/P_lo)."""
+        return float(np.log10(1.0 / self.period_core[1])), float(np.log10(1.0 / self.period_core[0]))
 
     @property
     def stage_u(self) -> tuple:

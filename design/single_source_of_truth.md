@@ -1,7 +1,7 @@
 # One source of truth per concept (PLAN T1.28)
 
-Status: **accepted** 2026-12-05 (Alexandre: "Go, R1 first"). Decisions 1 (the outlier shape) and 4 (whole sky) are
-**accepted**; decisions 2 and 3 are still **proposed**.
+Status: **accepted** 2026-12-05 (Alexandre: "Go, R1 first"). Decisions 1–4 are **accepted** (2 and 3: "Accept
+decisions 2 and 3", 2026-12-05).
 
 ## Why
 
@@ -95,6 +95,16 @@ The project's rules (CLAUDE.md) apply:
      the chromatic drift (the giants need a drift at their colours), the sky pattern's form for the giants, and
      whether ε comes from the giants' own epochs.
 4. **R4.** First the copies removed (no result changes), then the amplitude prior (results change).
+   - The move (2026-12-05): the prior's numbers are typed once, in `stars/seismic_prior.py`. The readers' defaults are
+     `T1_V1`'s fields: `TemplatePrior`'s ranges, `LSPPrior`'s, `GridPriors.q_range`, the population model's LSP ranges
+     and `lsp_injection`'s bounds. `grid_refinement.X_RANGE` is gone: its readers (`production_arms`,
+     `gold_reference`, `likelihood_profile`, `injection_coverage`, studies 44, 45, 88, 103) take `T1_V1.core_x`, ν_c's
+     core in x (new). Every value is unchanged (`test_seismic_prior` pins t1-v1's numbers). The fast suite (1905) and
+     the slow ones pass; of the two slow failures in the full run, one was R3's (5913a54) and one passes alone (study
+     66's chain read another test's root).
+   - Left for the rewrite: the fits' amplitude prior (`GridPriors.mu_u`, `s_u`: a log-normal around 1 %, a decade
+     either way) is still the grid's own, not the prior module's (decision 2). The defaults still pick t1-v1 when a
+     reader is given no version (decision 3).
 5. **R5.** Its last step is a cluster run: re-clean the quiet stars and refit the instrument. It is planned for
    Alexandre to submit.
 
@@ -109,14 +119,14 @@ The project's rules (CLAUDE.md) apply:
 
 ## Decisions
 
-Decisions 2 and 3 are proposed; 1 and 4 are accepted.
+All four are accepted.
 
 1. **The outlier shape** (**accepted** 2026-12-05, Alexandre: "align the meaning of epsilon and centralize as much as
    possible the concepts"): the fits that measure ε use the likelihood's Cauchy (floor 0.1), ε refitted under it at
    R5's run. The shape itself is not settled (R3's checks).
-2. **The amplitude prior:** the fits use `t1-dr4`'s flat-in-log A, as the model book's B6.1 and B7.3 already say. Every
+2. **The amplitude prior** (**accepted** 2026-12-05, Alexandre: "Accept decisions 2 and 3"): the fits use `t1-dr4`'s flat-in-log A, as the model book's B6.1 and B7.3 already say. Every
    star's integral changes a little, faint stars most.
-3. **The prior in tasks:** no default; every run names its prior. Old studies name `t1-v1`.
+3. **The prior in tasks** (**accepted** 2026-12-05, same words): no default; every run names its prior. Old studies name `t1-v1`.
 4. **The base instrument and the held-out sky** (**accepted** 2026-12-05, Alexandre, against the proposal to leave it
    out): `instrument-fit` takes the whole sky (`TAKE_ALL`, its default; the option stays for a check). The fit
    calibrates the instrument (ε, the drift, the jitter map), not the stars, so nothing about the law leaks; the held-out

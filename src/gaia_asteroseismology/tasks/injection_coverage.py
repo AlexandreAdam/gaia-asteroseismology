@@ -108,7 +108,7 @@ def injection_coverage(ctx, mocks_file: str = "", kinds: str = "kepler,N", sigma
     from ..star_inference.grid_evaluator import CellEvaluator, GridPriors
     from ..star_inference.star_likelihood import StarData
     from ..star_inference.star_stage import U_RANGE
-    from .grid_refinement import X_RANGE
+    from ..stars.seismic_prior import T1_V1
     if not mocks_file:
         raise ValueError("injection-coverage needs --mocks-file (study 77's mocks.npz)")
     inp = load_input(_path(ctx, mocks_file))
@@ -117,7 +117,7 @@ def injection_coverage(ctx, mocks_file: str = "", kinds: str = "kepler,N", sigma
     todo = sample(inp, set(kinds.split(",")), q_index, realization, n_mocks, sample_seed, sig_list)
     todo = todo[ctx.index::ctx.count][:limit if limit > 0 else None]
     sets = [str(s) for s in inp["sets"]]
-    edges = np.arange(X_RANGE[0], X_RANGE[1] + bin_dex, bin_dex)
+    edges = np.arange(T1_V1.core_x[0], T1_V1.core_x[1] + bin_dex, bin_dex)
     rows = []
     for k, star_i, j, q, r in todo:
         t0 = time.time()
@@ -128,8 +128,8 @@ def injection_coverage(ctx, mocks_file: str = "", kinds: str = "kepler,N", sigma
         x_true = float(np.log10(numax / MICROHERTZ_PER_DAY)) if kind == "kepler" else float(np.log10(truth_nu))
         ok = sig < MASKED / 10
         star = StarData(t[ok], np.zeros(int(ok.sum()), int), y[ok], sig[ok])
-        grid = ag.refine(CellEvaluator(star, GridPriors()), X_RANGE, U_RANGE,
-                         seeds=ag.periodogram_seeds(star.t, star.y, X_RANGE), seed_resolution=1.0 / float(np.ptp(star.t)),
+        grid = ag.refine(CellEvaluator(star, GridPriors()), T1_V1.core_x, U_RANGE,
+                         seeds=ag.periodogram_seeds(star.t, star.y, T1_V1.core_x), seed_resolution=1.0 / float(np.ptp(star.t)),
                          max_cells=max_cells)
         p = x_posterior(grid, edges)
         centres = 0.5 * (edges[1:] + edges[:-1])
@@ -200,22 +200,22 @@ def sbc_coverage(ctx, mocks_file: str = "", n_mocks: int = 300, sigma: float = 0
     from ..star_inference.signal_models import NestedTemplate
     from ..star_inference.star_likelihood import StarData
     from ..star_inference.star_stage import U_RANGE
+    from ..stars.seismic_prior import T1_V1
     from ..stars.solar_like import large_separation
-    from .grid_refinement import X_RANGE
     if not mocks_file:
         raise ValueError("sbc-coverage needs --mocks-file (study 77's mocks.npz, for its epoch sets)")
     inp = load_input(_path(ctx, mocks_file))
     sets = [str(s) for s in inp["sets"]]
     priors = GridPriors()
     model = NestedTemplate()
-    x_edges = np.arange(X_RANGE[0], X_RANGE[1] + bin_dex, bin_dex)
+    x_edges = np.arange(T1_V1.core_x[0], T1_V1.core_x[1] + bin_dex, bin_dex)
     u_edges = np.linspace(U_RANGE[0], U_RANGE[1], u_bins + 1)
     todo = list(range(n_mocks))[ctx.index::ctx.count][:limit if limit > 0 else None]
     rows = []
     for m in todo:
         t0 = time.time()
         rng = np.random.default_rng(seed * 1_000_003 + m)
-        d = prior_draw(rng, priors, X_RANGE, U_RANGE)
+        d = prior_draw(rng, priors, T1_V1.core_x, U_RANGE)
         j = int(rng.integers(len(sets)))
         t = np.asarray(inp[f"t_{sets[j]}"], float)
         nu_c = 10 ** d["x"]
@@ -226,8 +226,8 @@ def sbc_coverage(ctx, mocks_file: str = "", n_mocks: int = 300, sigma: float = 0
         y = L @ rng.standard_normal(t.size) + sigma * rng.standard_normal(t.size)
         sig = np.full(t.size, sigma)
         star = StarData(t, np.zeros(t.size, int), y, sig)
-        grid = ag.refine(CellEvaluator(star, priors), X_RANGE, U_RANGE,
-                         seeds=ag.periodogram_seeds(star.t, star.y, X_RANGE), seed_resolution=1.0 / float(np.ptp(star.t)),
+        grid = ag.refine(CellEvaluator(star, priors), T1_V1.core_x, U_RANGE,
+                         seeds=ag.periodogram_seeds(star.t, star.y, T1_V1.core_x), seed_resolution=1.0 / float(np.ptp(star.t)),
                          max_cells=max_cells)
         px, pu = x_posterior(grid, x_edges), u_posterior(grid, u_edges)
         b = int(np.clip(np.searchsorted(x_edges, d["x"]) - 1, 0, px.size - 1))

@@ -410,7 +410,8 @@ def first_run():
 
     from gaia_asteroseismology.star_inference import adaptive_grid as ag
     from gaia_asteroseismology.star_inference.grid_evaluator import CellEvaluator, GridPriors
-    X, U = (-3.0, np.log10(0.5)), (np.log10(1.2), np.log10(15.0))
+    from gaia_asteroseismology.stars.seismic_prior import T1_V1
+    X, U = T1_V1.core_x, T1_V1.stage_u
     rows = []
     for snr, th, star in stars8():
         ev = CellEvaluator(star, GridPriors(n_q=3, n_s=3))

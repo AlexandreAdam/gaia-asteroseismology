@@ -100,8 +100,9 @@ def likelihood_profile(ctx, strata: str = "0,0.1,0.3,1,3,1e9", stratum_counts: s
     from ..star_inference import grid_evaluator as ge
     from ..star_inference.lsp_marginal import LSPPrior
     from ..star_inference.star_stage import U_RANGE
+    from ..stars.seismic_prior import T1_V1
     from ..stars.solar_like import large_separation
-    from .grid_refinement import WIDTH_D, WIDTH_X, X_RANGE, population_densities, select_stratified
+    from .grid_refinement import WIDTH_D, WIDTH_X, population_densities, select_stratified
     t_start = time.monotonic()
     counts = tuple(int(v) for v in stratum_counts.split(","))
     edges = [float(v) for v in strata.split(",")]
@@ -182,7 +183,7 @@ def likelihood_profile(ctx, strata: str = "0,0.1,0.3,1,3,1e9", stratum_counts: s
             dens = population_densities(theta, [0.0], [0.0])
             x_true = float(np.log10(theta[1]))
             d_true = float(np.log10(theta[4] * large_separation(theta[1])))
-            box = it.Box.of(X_RANGE, U_RANGE, ge.GridPriors().q_range)
+            box = it.Box.of(T1_V1.core_x, U_RANGE, ge.GridPriors().q_range)
             for n_runs in (int(v) for v in ns_batches.split(",")):     # runs stepped together: one batch a step
                 if late():
                     print(f"budget spent: {model} NS with {n_runs} runs not run", flush=True)

@@ -64,6 +64,7 @@ import jax
 import jax.numpy as jnp
 import numpy as np
 
+from ..stars.seismic_prior import T1_V1
 from ..stars.solar_like import large_separation
 from .batched_evidence import _loglike, pack, round_up, shape_of
 from .class_evidence import laplace_in_u
@@ -81,7 +82,7 @@ class GridPriors:
 
     mu_u: float = float(np.log(0.01))           # A ≈ 1 % of the flux
     s_u: float = float(np.log(10.0))            # a decade either way
-    q_range: tuple = (0.5, 1e4)
+    q_range: tuple = T1_V1.q_core               # ``stars.seismic_prior``'s t1-v1
     n_q: int = 9
     n_s: int = 7
     newton_steps: int = 6

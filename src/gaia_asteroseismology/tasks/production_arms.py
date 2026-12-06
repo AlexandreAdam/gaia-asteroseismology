@@ -40,12 +40,12 @@ import time
 
 import numpy as np
 
+from ..stars.seismic_prior import T1_V1
 from .grid_refinement import (
     FLOW_ARMS,
     FLOW_BATCH,
     WIDTH_D,
     WIDTH_X,
-    X_RANGE,
     population_densities,
     population_gaussian,
     project_path,
@@ -219,7 +219,7 @@ def production_is(ctx, head: str = "", strata: str = "0,0.1,0.3,1,3,1e9", stratu
                                 [float(v) for v in offsets_d.split(",")])
     densities = [lp for *_, lp in dens]
     priors = GridPriors(n_q=n_q, n_s=n_s, refits=refits)
-    xr = tuple(float(v) for v in x_range.split(",")) if x_range else X_RANGE
+    xr = tuple(float(v) for v in x_range.split(",")) if x_range else T1_V1.core_x
     box = it.Box.of(xr, U_RANGE, priors.q_range, LSPPrior().box())
     ev = CellEvaluator(star, priors, chunk=chunk, lsp_model=True)
     ks = [int(v) for v in is_draws.split(",") if v.strip()]

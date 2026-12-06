@@ -242,9 +242,10 @@ def coarse_check(support):
 
     from gaia_asteroseismology.star_inference import adaptive_grid as ag
     from gaia_asteroseismology.star_inference.grid_evaluator import CellEvaluator
-    from gaia_asteroseismology.tasks.grid_refinement import U_RANGE, X_RANGE, select_star
-    nx = int(np.ceil((X_RANGE[1] - X_RANGE[0]) / ag.COARSE_STEP - 1e-9))
-    xe, ue = np.linspace(*X_RANGE, nx + 1), np.linspace(*U_RANGE, ag.N_U + 1)
+    from gaia_asteroseismology.stars.seismic_prior import T1_V1
+    from gaia_asteroseismology.tasks.grid_refinement import U_RANGE, select_star
+    nx = int(np.ceil((T1_V1.core_x[1] - T1_V1.core_x[0]) / ag.COARSE_STEP - 1e-9))
+    xe, ue = np.linspace(*T1_V1.core_x, nx + 1), np.linspace(*U_RANGE, ag.N_U + 1)
     XC, UC = np.meshgrid((xe[:-1] + xe[1:]) / 2, (ue[:-1] + ue[1:]) / 2, indexing="ij")
     path = support.DATA / OUT_NAME / "coarse.npz"
     path.parent.mkdir(exist_ok=True)

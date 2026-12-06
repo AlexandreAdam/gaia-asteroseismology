@@ -1385,8 +1385,8 @@ def method_draws(index: int, k: int = 2048, steps: int = 128, grid_cells: int = 
     from gaia_asteroseismology.star_inference.grid_evaluator import CellEvaluator, GridPriors
     from gaia_asteroseismology.star_inference.lsp_marginal import LSPPrior
     from gaia_asteroseismology.star_inference.star_stage import U_RANGE
+    from gaia_asteroseismology.stars.seismic_prior import T1_V1
     from gaia_asteroseismology.tasks.grid_refinement import (
-        X_RANGE,
         population_densities,
         population_gaussian,
         select_stratified,
@@ -1399,7 +1399,7 @@ def method_draws(index: int, k: int = 2048, steps: int = 128, grid_cells: int = 
     enc = model.encoder.encode(batch)[0]
     priors = GridPriors()
     ev = CellEvaluator(star, priors, lsp_model=True)
-    box = it.Box.of(X_RANGE, U_RANGE, priors.q_range, LSPPrior().box())
+    box = it.Box.of(T1_V1.core_x, U_RANGE, priors.q_range, LSPPrior().box())
     dens = population_densities(theta, [0.0], [0.0])[0][2]
     mean, cov = population_gaussian(theta)
     rng = np.random.default_rng(index)

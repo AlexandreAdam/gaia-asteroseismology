@@ -141,7 +141,8 @@ def frequency_split(r: dict, third: np.ndarray, write: bool = True) -> dict:
     off = med - x
     nu = per_day_to_microhertz(10.0 ** x)
     px = r["p_x"].astype(float)
-    lo_x, hi_x = -3.0, float(np.log10(0.5))                 # study 93's box (grid_refinement.X_RANGE)
+    from gaia_asteroseismology.stars.seismic_prior import T1_V1
+    lo_x, hi_x = T1_V1.core_x                               # study 93's box: t1-v1's core of ν_c
     centres = np.linspace(lo_x, hi_x, px.shape[1] + 1)
     centres = 0.5 * (centres[1:] + centres[:-1])
     mean = (px * centres).sum(1) / px.sum(1)
@@ -195,7 +196,8 @@ def information_by_snr(r: dict, write: bool = True) -> dict:
     import plot_style as ps
     px = r["p_x"].astype(float)
     p = px / px.sum(1, keepdims=True)
-    lo_x, hi_x = -3.0, float(np.log10(0.5))
+    from gaia_asteroseismology.stars.seismic_prior import T1_V1
+    lo_x, hi_x = T1_V1.core_x
     c = np.linspace(lo_x, hi_x, p.shape[1] + 1)
     c = 0.5 * (c[1:] + c[:-1])
     mean = (p * c).sum(1)

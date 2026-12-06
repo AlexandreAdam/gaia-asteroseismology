@@ -90,6 +90,7 @@ from ..simulation.waveforms import (
     SinusoidSignal,
     SolarLikeSignal,
 )
+from ..stars.seismic_prior import T1_V1
 from ..stars.solar_like import SolarLikeStar, large_separation
 from .hierarchical_model import SIG_A, SIG_L, SIG_OUT, SIG_T, Hyperparameters
 from .scaling_relations import B0, LOG_TEFF_SUN, A
@@ -196,8 +197,8 @@ class PopulationModel:
     feh_terms: tuple = (0.0, 0.0)   # γ: the relations' terms in [Fe/H] (0: the textbook law)
     lsp_fraction: float = 0.0       # with ``template``, the share of stars with a long secondary period (T1.13)
     lsp_ratio: tuple = (0.5, 10.0)  # its rms over the oscillation's, log-uniform (A45: often larger than the pulsation)
-    lsp_period: tuple = (300.0, 2000.0)   # d, log-uniform: the model's LSP prior (lsp_marginal.LSPPrior)
-    lsp_quality: tuple = (1.0, 30.0)
+    lsp_period: tuple = T1_V1.lsp_period_core   # d, log-uniform: the model's LSP prior (``stars.seismic_prior``)
+    lsp_quality: tuple = T1_V1.lsp_q_core
     t1_list: bool = False           # ℓ, G, ϖ/σ_ϖ and each star's errors from T1's list (module docstring; audit B3c)
     large_amplitudes: bool = False  # T1's share of large-amplitude stars (module docstring)
     large_amplitude_slope: float = -0.71

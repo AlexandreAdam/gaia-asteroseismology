@@ -82,6 +82,7 @@ from dataclasses import dataclass
 
 import numpy as np
 
+from ..stars.seismic_prior import T1_V1
 from ..stars.solar_like import large_separation
 from .waveforms import NestedTemplateSignal
 
@@ -128,20 +129,20 @@ def orders_coordinate(orders_range) -> tuple:
 class TemplatePrior:
     """The training prior of the nested template (module docstring)."""
 
-    amplitude_range: tuple = (1e-5, 0.3)
-    period_range: tuple = (2.0, 1000.0)
-    q_range: tuple = (0.5, 1e4)
-    orders_range: tuple = (1.2, 15.0)
+    amplitude_range: tuple = T1_V1.amplitude_core          # the defaults: ``stars.seismic_prior``'s t1-v1
+    period_range: tuple = T1_V1.period_core
+    q_range: tuple = T1_V1.q_core
+    orders_range: tuple = T1_V1.orders_core
     shape_range: tuple = (0.0, 1.0)
-    amplitude_cap: float = 0.5
+    amplitude_cap: float = T1_V1.amplitude_cap
     edges: str = "soft"
     lsp: bool = False
-    lsp_sigma_range: tuple = (1e-4, 0.5)
-    lsp_period_range: tuple = (300.0, 2000.0)
-    lsp_q_range: tuple = (1.0, 30.0)
-    lsp_sigma_cap: float = 1.0
-    lsp_cycles: float = 0.0                 # P_L ≥ K/ν_c (``stars.seismic_prior``; 0: no edge tied to ν_c)
-    lsp_period_clip: tuple = (300.0, 1000.0)
+    lsp_sigma_range: tuple = T1_V1.lsp_sigma_core
+    lsp_period_range: tuple = T1_V1.lsp_period_core
+    lsp_q_range: tuple = T1_V1.lsp_q_core
+    lsp_sigma_cap: float = T1_V1.lsp_sigma_cap
+    lsp_cycles: float = T1_V1.lsp_cycles    # P_L ≥ K/ν_c (0: no edge tied to ν_c)
+    lsp_period_clip: tuple = T1_V1.lsp_period_clip
 
     @classmethod
     def from_seismic(cls, prior, lsp: bool = False) -> TemplatePrior:

@@ -43,9 +43,8 @@ import time
 import numpy as np
 
 from ..star_inference.star_stage import COARSE_CELLS, U_RANGE
+from ..stars.seismic_prior import T1_V1
 from .registry import task
-
-X_RANGE = (-3.0, float(np.log10(0.5)))       # studies 45, 55, 56, 59's range of x (the per-star stage's is wider)
 
 WIDTH_X, WIDTH_D = 0.05, 0.02
 FLOW_FORMS = "none,tmpd,noised,dps,matched"     # the guided flow's arms (A53)
@@ -318,7 +317,7 @@ def _inject_lsp(star, theta, spec, seed):
     return dataclasses.replace(star, y=star.y + draw), {"sigma": sigma, "period": period, "quality": quality}
 
 
-def _lsp_branch(star, priors, chunk, g_a, kw, n_points, dens, out, rows, one, seeds, baseline, bands=1, x_range=X_RANGE,
+def _lsp_branch(star, priors, chunk, g_a, kw, n_points, dens, out, rows, one, seeds, baseline, bands=1, x_range=T1_V1.core_x,
                 tie=5.0, merge=1.0):
     """The star's model with its LSP (T1.13; ``grid_refine``'s docstring): ``star_stage.lsp_grid`` (the references among
     ``bands`` bands of x, those within ``tie`` nats kept unless their LSP is within ``merge`` nats of a kept
@@ -360,7 +359,7 @@ def _lsp_branch(star, priors, chunk, g_a, kw, n_points, dens, out, rows, one, se
 
 def _random_arms(ctx, star, token, priors, chunk, head, head_draws, head_steps, is_draws, hybrid_cells, hybrid_draws,
                  baseline, budget, seed, dens, out, rows, head_widths="", width_draws=4096, pop_draws="",
-                 pop_pilot="0,0", theta=None, x_range=X_RANGE, guided_draws="", guided_form="noised", flow_draws="",
+                 pop_pilot="0,0", theta=None, x_range=T1_V1.core_x, guided_draws="", guided_form="noised", flow_draws="",
                  flow_forms=FLOW_FORMS, temper_particles=0, temper_seed=FLOW_BATCH):
     """T1.15 (c)'s importance-sampling and hybrid arms (``grid_refine``'s docstring)."""
     from pathlib import Path
@@ -543,7 +542,7 @@ def grid_refine(ctx, stars: str = "", n_stars: int = 64, snr_lo: float = 0.05, s
     diagnostic; ``lsp_bands`` > 1: the reference chosen among the best cells of that many bands of x, the one the LSP
     explains best, and those within ``lsp_tie`` nats of it kept as a mixture, ``star_stage.lsp_grid``, T1.13 (f), except
     one whose LSP is within ``lsp_merge`` nats of a kept one's, both ways; 0: none merged).
-    ``x_range``: "lo,hi" of x, "stage" for the per-star stage's (``star_stage.X_RANGE``), "" for the studies' own. With ``head`` (a template head's
+    ``x_range``: "lo,hi" of x, "stage" for the per-star stage's (``star_stage.X_RANGE``), "" for the studies' own (t1-v1's core of ν_c, ``SeismicPrior.core_x``). With ``head`` (a template head's
     portable file, ``train-posterior --template``'s ``model_00.eqx``; stratified stars only), T1.15 (c)'s random arms
     (``amortized.importance_terms``): ``head_draws`` draws from the head (Heun, ``head_steps``), then for each K of
     ``is_draws`` an arm ``is<K>`` (importance sampling with the head's kernels as proposal), and for each C of
@@ -592,7 +591,7 @@ def grid_refine(ctx, stars: str = "", n_stars: int = 64, snr_lo: float = 0.05, s
     if spec:
         star, injected = _inject_lsp(star, theta, [float(v) for v in spec.split(",")], seed + 1000 + number)
     from ..star_inference import star_stage as ss
-    xr = ss.X_RANGE if x_range == "stage" else tuple(float(v) for v in x_range.split(",")) if x_range else X_RANGE
+    xr = ss.X_RANGE if x_range == "stage" else tuple(float(v) for v in x_range.split(",")) if x_range else T1_V1.core_x
     seeds = ag.periodogram_seeds(star.t, star.y, xr, n_seeds=5)
     baseline = float(np.ptp(star.t))
     priors = GridPriors(n_q=n_q, n_s=n_s, refits=refits)

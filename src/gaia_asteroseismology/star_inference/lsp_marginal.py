@@ -71,6 +71,8 @@ from dataclasses import dataclass
 
 import numpy as np
 
+from ..stars.seismic_prior import T1_V1
+
 
 @dataclass(frozen=True)
 class LSPPrior:
@@ -78,11 +80,11 @@ class LSPPrior:
     (``from_seismic``; ``LSPPrior()`` is its ``t1-v1``). With ``cycles`` = K > 0 the period's edge follows the cell's
     ν_c (module docstring, "The edge tied to ν_c"): the density then needs the cell's x."""
 
-    sigma: tuple = (1e-4, 0.5)            # relative flux: far below the noise to several times the oscillation
-    period: tuple = (300.0, 2000.0)       # d
-    quality: tuple = (1.0, 30.0)
-    cycles: float = 0.0                   # P_L ≥ clip(K/ν_c, period_clip) (0: none)
-    period_clip: tuple = (300.0, 1000.0)
+    sigma: tuple = T1_V1.lsp_sigma_core           # relative flux: far below the noise to several times the oscillation
+    period: tuple = T1_V1.lsp_period_core         # d
+    quality: tuple = T1_V1.lsp_q_core
+    cycles: float = T1_V1.lsp_cycles              # P_L ≥ clip(K/ν_c, period_clip) (0: none)
+    period_clip: tuple = T1_V1.lsp_period_clip
 
     @classmethod
     def from_seismic(cls, prior) -> LSPPrior:

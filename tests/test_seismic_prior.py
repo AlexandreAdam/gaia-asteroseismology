@@ -24,6 +24,11 @@ def test_t1_v1_is_every_reader_s_earlier_prior():
     assert lm.LSPPrior.from_seismic(T1_V1) == lm.LSPPrior()
     assert ss.X_RANGE == (-3.6, 0.3) and np.allclose(ss.U_RANGE, (np.log10(1.2), np.log10(15.0)))
     assert tuple(GridPriors().q_range) == T1_V1.q_core
+    # the readers' defaults are t1-v1's own fields now (R4's move): its numbers are the ones they used to retype
+    assert (T1_V1.amplitude_core, T1_V1.period_core, T1_V1.q_core, T1_V1.orders_core) == (
+        (1e-5, 0.3), (2.0, 1000.0), (0.5, 1e4), (1.2, 15.0))
+    assert (T1_V1.lsp_sigma_core, T1_V1.lsp_period_core, T1_V1.lsp_q_core) == ((1e-4, 0.5), (300.0, 2000.0), (1.0, 30.0))
+    assert T1_V1.core_x == (-3.0, float(np.log10(0.5)))       # the grid studies' x (grid_refinement's own before)
 
 
 def test_versions_and_their_checks():

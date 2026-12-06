@@ -42,10 +42,10 @@ import time
 
 import numpy as np
 
+from ..stars.seismic_prior import T1_V1
 from .grid_refinement import (
     WIDTH_D,
     WIDTH_X,
-    X_RANGE,
     lsp_role,
     population_densities,
     project_path,
@@ -111,7 +111,7 @@ def gold_reference(ctx, strata: str = GOLD_STRATA, stratum_counts: str = GOLD_CO
     x_true, d_true = float(np.log10(theta[1])), float(np.log10(theta[4] * large_separation(theta[1])))
     centres = np.array([[x_true + a, d_true + b] for a, b, _ in dens])
     priors = GridPriors(n_q=n_q, n_s=n_s, refits=refits)
-    xr = tuple(float(v) for v in x_range.split(",")) if x_range else X_RANGE
+    xr = tuple(float(v) for v in x_range.split(",")) if x_range else T1_V1.core_x
     box = it.Box.of(xr, U_RANGE, priors.q_range)
     ev = CellEvaluator(star, priors, chunk=chunk, lsp_model=lsp)      # with the LSP: θ's seven columns
     print(f"star {ctx.index} (stratum {stratum}, position {j}){' with its LSP' if lsp else ''}: S/N {snr:.2f}, "

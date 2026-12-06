@@ -49,6 +49,7 @@ import time
 
 import numpy as np
 
+from ..stars.seismic_prior import T1_V1
 from .registry import task
 from .template_injection import MASKED, MICROHERTZ_PER_DAY, _path, floats, load_input
 
@@ -60,8 +61,6 @@ BG_STARTS = (np.log10(0.73), np.log10(0.60))     # β_gran, β_env: model N's me
 BG_BOUNDS = (-3.0, np.log10(3.0))
 TEMPLATE_FREE = ("log_nu_c", "log_linewidth", "log_amplitude", "jitter")
 LSP_FREE = TEMPLATE_FREE + ("log_lsp_amplitude", "log_lsp_frequency", "log_lsp_quality")
-LSP_PERIODS = (300.0, 2000.0)                    # d: the model's prior (simulation.template_prior)
-LSP_Q = (1.0, 30.0)
 LSP_STARTS = (400.0, 900.0, 1800.0)              # d
 
 
@@ -151,8 +150,8 @@ def starts_and_bounds(model: str, y, sig, n_starts: int):
     for p in starts:
         for period in LSP_STARTS:
             out.append(list(p) + [max(p[2] - 0.3, lo_a + 0.1), np.log10(1 / period), np.log10(5.0)])
-    bounds = bounds + [(lo_a, np.log10(0.5)), (np.log10(1 / LSP_PERIODS[1]), np.log10(1 / LSP_PERIODS[0])),
-                       tuple(np.log10(LSP_Q))]
+    bounds = bounds + [(lo_a, np.log10(0.5)), T1_V1.lsp_log_frequency_range,
+                       tuple(np.log10(T1_V1.lsp_q_core))]
     return out, bounds
 
 
