@@ -25,12 +25,12 @@ dominate a check that drew them: the data's projection on twenty-five columns fa
 * ``outliers``: the rows flagged, against a Poisson count of mean Σ ε_j (approximate: the EM neither finds every
   outlier nor flags none of the inliers).
 
-**Twice, with and without DR4's common windows** (2026-12-03; ``observations.common_dips``): windows of the mission in
-which many stars dip (or scatter) at once, unflagged by DR4, which can read as coherent residuals or as outliers, an
+**Twice, with and without DR4's common windows** (2026-12-03; ``observations.common_dimming``): windows of the mission in
+which many stars dim (or scatter) at once, unflagged by DR4, which can read as coherent residuals or as outliers, an
 instrument signature. ``check_star(exclude=…)`` repeats the four statistics at the same draws on the rows outside them
 (``clean``); the difference between the two failure rates is the windows' share. The posterior itself was computed
 with them where the stage kept them. The second reading guards the rate; it is no detector: on a simulated star a
-45 ppt dip over 16 of its 58 epochs within 6 days was absorbed by the model's slow terms (log Z 2.4 nat lower, ν_max
+45 ppt dimming over 16 of its 58 epochs within 6 days was absorbed by the model's slow terms (log Z 2.4 nat lower, ν_max
 unchanged at the grid's resolution) and neither reading flagged it.
 
 The periodogram's p-values come from ``n_rep`` replicates e = (I − H) z, z ~ N(0, I), at the star's own times (the
@@ -243,8 +243,8 @@ def check_star(ev, stage: dict, i: int, *, n_draws: int = 4, n_rep: int = 200, r
     """Star i's checks (module docstring) with ``ev`` its ``CellEvaluator`` (``lsp_model`` when ``lsp``): per statistic
     its value at each draw and its p-value averaged over the draws; ``ppc_chi2`` and ``ppc_p`` for the stage's columns.
     ``pieces``: a grid star's cells (``posterior_z``). ``exclude``: a mask of the star's rows to leave out of a second
-    reading, ``clean``, the same checks at the same draws on the other rows (DR4's common dips,
-    ``observations.common_dips``: an instrument signature the first reading counts against the model); ``excluded``,
+    reading, ``clean``, the same checks at the same draws on the other rows (DR4's common dimming,
+    ``observations.common_dimming``: an instrument signature the first reading counts against the model); ``excluded``,
     how many rows it left out."""
     rng = np.random.default_rng(0) if rng is None else rng
     star = ev.star

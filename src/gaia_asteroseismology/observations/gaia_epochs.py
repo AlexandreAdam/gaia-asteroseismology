@@ -288,8 +288,8 @@ def clean_file_from_batch(batch, sources: Mapping, scan_law, out, release: str =
     three bands, ψ joined from ``scan_law`` (``attach_scan_angles``), written as an exchange file in a node-local
     temporary directory, read back (validated and cleaned: ``hdf5_files.read_lightcurves``) and written in the clean
     layout under a temporary name, then renamed. The header records the batch (name, sha256) and the scan law's
-    metadata. DR4's transits inside the instrument's common windows (``common_dips.in_common_windows``: times when many
-stars dip, or scatter bright, at once, unmarked by DR4's flags; register row C7) are dropped and counted
+    metadata. DR4's transits inside the instrument's common windows (``common_dimming.in_common_windows``: times when many
+stars dim, or scatter bright, at once, unmarked by DR4's flags; register row C7) are dropped and counted
 (``in_common_windows``) unless ``drop_common_windows`` is False. A batch with no listed star that has epochs writes no file (``clean_file`` None). No cut: T1's domain needs the encoder's ŝ_G, which needs the fitted instrument (``amortized.domain``).
     Returns the counts."""
     import tempfile
@@ -323,7 +323,7 @@ stars dip, or scatter bright, at once, unmarked by DR4's flags; register row C7)
     counts["outside_scan_law"] = int(np.sum(listed & ~in_law))
     listed &= in_law
     if release == "DR4" and drop_common_windows:              # the instrument's common windows (2026-12-03)
-        from .common_dips import in_common_windows
+        from .common_dimming import in_common_windows
         common = in_common_windows(rows["time"])
         counts["in_common_windows"] = int(np.sum(listed & common))
         listed &= ~common

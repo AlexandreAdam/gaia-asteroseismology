@@ -173,7 +173,7 @@ and T against 130 nested-sampling references and sets K and the k̂ threshold.
 | thermometer | `dr4-thermometer-v1` (study 83, `DR4_CAMPAIGN_STEP=thermometer`; a1a4dd4) | **done, not used** (02:40 UTC): 2 784 066 stars, 2 741 106 fitted, 42 960 no K_s, none failed or off the grid; 40–97 min a task (12 timed out at 2 h, rerun at 3 h as `-r1`). **But no star took GSP-Spec** (`feh_source` gspspec 0): finding 9 |
 | thermometer v2 | `dr4-thermometer-v2` (study 83, `DR4_CAMPAIGN_STEP=thermometer`) | **metallicity validated** (fetched 2026-12-03): clean GSP-Spec for 64 % of the 2 784 066 stars (v1: none); against APOGEE (61 726 stars) +0.04 dex, scatter 0.11, outliers 0.1 %, pull 4.8 (the thermometer inflates GSP-Spec's errors by it); against GALAH +0.06, 0.12, pull 1.8; the offset runs with T_eff (−0.06 at 3300–4000 K, +0.07 at 4500–5200 K, APOGEE), not corrected; only 895 clean APOGEE matches below 4000 K. GSP-Phot +0.19 dex, scatter 0.19, pull 19.5 against APOGEE (out, as decided). **31 tasks timed out** (2026-12-03): metallicity done; thermometer 69 of 100 done, tasks 2–16 and 25–40 past 3 h; summary and slim cancelled. The shards are alike (stars dealt in turn) yet took 53 min (most) to 2.9 h (17, 41, 42), the slow ones neighbours in task number: the node, not the stars. Resubmitted at 8 h a task: `gs-dr4-thermometer-v2-r1` (thermometer 7600649, 31 tasks, all running at 14:19 UTC → summary 7600680 → slim 7600681), ≤ 249 CPU-h, ~1–3 h. Was: submitted 04:41 UTC (metallicity 7598926 → thermometer 7598927 → summary 7598928 → slim 7598929); was planned, held (decided 2026-12-03 by Alexandre: submitted tonight, after the posterior-sample tests and the audit session's held-out set): its own metallicity validation, then the thermometer with the flags fixed, summary, slim |
 | instrument refit | the first stage of `dr4-bright-grid-v0` (`instrument`, 2026-12-03) | **done, kept** (7598922, 2.5 h, exit 0; **adopted 2026-12-03 by Alexandre** as DR4's instrument: `dr4-bright-grid-v0/instrument/instrument.npz`, which `INSTRUMENT` in study 83 names; v1 reads it, no refit; its limits, all conservative, in the DR4 book's instrument chapter): the campaign's quiet stars, `--star-excess`, G bins split at 10.8 and 11.6; its log: j₀ 0.71 ppt, ε 0.015, η rms 0.10, drift rms 5.8×10⁻⁵, the share flagged variable rising over the iterations to 0.45 (to look at when fetched) |
-| bright grid | `dr4-bright-grid-v0` (study 83, `DR4_CAMPAIGN_STEP=bright`) | **stopped** (2026-12-03, 14:35 UTC, Alexandre: stars and merge cancelled; 142 stars finished, kept as the before; study 112's sheets show the May 2015 common dips pulling ν_max low; to rerun as `dr4-bright-grid-v1` from the clean-up with the common windows dropped). Was failing (12:50 UTC): pilot done (900 stars; 601 168 held out, 1 392 262 outside the box, 31 961 without thermometer). Stars tasks 0–15 **out of memory** (32 GB host) after 4 stars each, ~2.4 h; 16–31 running, 58 pending, merge waiting. Each star took **1 086–3 241 s**, not ~5 min: nearly every DR4 star hits the grid's 15-minute budget, which is per LSP reference (1–3 a star), and its cells reach 3 000–22 000. Ten stars a task cannot fit 4 h; the memory grows by star or with the cells (not yet known which). Shards are appended star by star, so finished stars survive a resubmit. Next: profile one DR4 star's memory and time, then size again (fewer stars a task, more memory, a per-star budget) |
+| bright grid | `dr4-bright-grid-v0` (study 83, `DR4_CAMPAIGN_STEP=bright`) | **stopped** (2026-12-03, 14:35 UTC, Alexandre: stars and merge cancelled; 142 stars finished, kept as the before; study 112's sheets show the May 2015 common dimming pulling ν_max low; to rerun as `dr4-bright-grid-v1` from the clean-up with the common windows dropped). Was failing (12:50 UTC): pilot done (900 stars; 601 168 held out, 1 392 262 outside the box, 31 961 without thermometer). Stars tasks 0–15 **out of memory** (32 GB host) after 4 stars each, ~2.4 h; 16–31 running, 58 pending, merge waiting. Each star took **1 086–3 241 s**, not ~5 min: nearly every DR4 star hits the grid's 15-minute budget, which is per LSP reference (1–3 a star), and its cells reach 3 000–22 000. Ten stars a task cannot fit 4 h; the memory grows by star or with the cells (not yet known which). Shards are appended star by star, so finished stars survive a resubmit. Next: profile one DR4 star's memory and time, then size again (fewer stars a task, more memory, a per-star budget) |
 | calibration | `sbc-v0` (study 103) | **running**, released: 8/10 at 20:20 UTC, then its summary; fetch and read (bw01) |
 | bright v1 | `dr4-bright-grid-v1` (study 83, `DR4_CAMPAIGN_STEP=bright-v1`) | **pilot running** (`-r2`, 18:54 UTC, job 7603375, on thermometer v2's summary). Before: **clean-list done (all 43); pilot failed at once** (~17:15 UTC: thermometer v2's summary not there yet, as expected); `resubmit` reruns the pilot alone once the summary exists. Before: **resubmitted** 16:50 UTC as `-r1` (Alexandre; 29 clean-list tasks, locking off, then the pilot), **with the windows as they are**: three edges are half a day to a day tight (6880–6881 at up to 7 %, 6896.5–6898 at 3–4 %, 6911.5–6912 at 2.7 %, against ~1 %; the audit session's finding, measured here 2026-12-03), to widen for later runs. Earlier: **14 of 43 clean-list tasks failed** (2026-12-03, ~16:50 UTC): `unable to lock file, errno 11` when the check re-opened the task's own new file on ceph (a lock released late). Fixed in the bundle: `HDF5_USE_FILE_LOCKING=FALSE` in every CPU task's environment (`CPU_ENV`); v1 replanned, its submission kept in `record.json`. To do: cancel the stuck pilot (7601749, its dependency failed), wait for the other clean-list tasks to end, then `resubmit` (the failed indices and the pilot). Was: submitted 16:29 UTC (clean-list → pilot 7601749; rusty's code 0a33cdf): clean-list again with the common windows dropped (43 genx tasks, 8 GB, 1 h) → pilot (16 GB, 3 h) on the kept refit and thermometer v2's summary (must exist when the pilot starts; if not, the pilot fails at once and `resubmit` reruns it alone). No per-star stage: its run follows the memory profile |
 | network's pilot | `dr4-npe-pilot-v0` (study 83, `DR4_CAMPAIGN_STEP=npe-pilot`; Alexandre 2026-12-03: "see the pipeline in action", the campaign to be replanned from the start later) | **first posteriors read** (2026-12-03, ~21:00 UTC, 19 of 20 shards, study 118, the DR4 book's "The network's pilot"): 855 stars, **94 % flagged** (rehearsal pilot r2: 20 %), median effective draws 10 of 4 096 (rehearsal 90), k̂ 2.8 (0.35). The head's proposals miss DR4's likelihoods: posterior less proposal, median over stars, log σ_L −2.3 dex, log Q −1.0 (rehearsal −0.4, +0.2); ν_max is placed low in both (+1.1, rehearsal +2.3), but DR4's bright posteriors are three times narrower (0.33 dex against 1.07), and only 28 % of the proposal's draws fall within two widths (rehearsal 44 %): the rehearsal's pilot never tested bright stars. Light curves alike in scale (rms ~3 ppt), G rows only in both; the G errors differ (DR4's bright pilot ~0.5 ppt, rehearsal ~1.9, training ~3): the suspect, untested. **rung1 and merge1 cancelled** (Alexandre, 2026-12-03: four times the draws cannot close two decades); stars and merge run on. Next: both networks retrained for DR4 (study 119, `network-dr4-v0`, §D2c; your call 2026-12-03, the laptop test T1.22 (d) skipped); the pilot then rerun on them. Before: **running** (`-r1`, 18:54 UTC, after thermometer v2's summary: pilot 7603370 → stars 7603371 (20 A100) → merge → rung1 → merge1; the clean-list's 43 tasks done at the first submission, whose pilot failed waiting for the thermometer). First submitted 17:43 UTC on 6bada5a (the windows widened; HDF5 locking off). Planned: clean-list with the **widened windows** (6874–6881, 6896.5–6902, 6911.5–6924) → pilot → unguided NPE-IS on every pilot star (20 A100 tasks, 1 h) → merge → rung 1 (16 384 draws) → merge1; 6 jobs, 86 tasks, worst 40 A100-h and 87 CPU-h, expected ~5 A100-h. Needs the windows on rusty (commit, update) and thermometer v2's summary. Guided NPE-IS (PLAN c′.1, the population-conditioned arm) to build next, then run on the same stars |
@@ -467,12 +467,12 @@ A prior that works for the quiet stars needs that floor as a component of its ow
 the blend prior as (instrumental ψ floor fitted on the quiet stars) + (companions and chance alignments, with DR4's own
 source density in place of the latitude model).
 
-**Times when the instrument makes stars dip (found 2026-12-03, studies 108 and 110; not flagged by DR4).** The first
-eclipse list had 882 of its 1 412 candidates dipping in the same ten days. On 60 000 quiet stars in 2-day bins, the
+**Times when the instrument makes stars dim (found 2026-12-03, studies 108 and 110; not flagged by DR4).** The first
+eclipse list had 882 of its 1 412 candidates dimmed in the same ten days. On 60 000 quiet stars in 2-day bins, the
 share of epochs more than 5 MAD below the star's median is ~1 % across the mission but much higher in five windows
-(BJD − 2 450 000; `study_support.DR4_COMMON_DIP_WINDOWS`):
+(BJD − 2 450 000; `study_support.DR4_COMMON_DIMMING_WINDOWS`):
 
-| window | dipping epochs | note |
+| window | dimmed epochs | note |
 |---|---|---|
 | 6874–6880 | 5–7 % | the first weeks of the nominal mission |
 | 6898–6902 | 5 % | |
@@ -480,11 +480,11 @@ share of epochs more than 5 MAD below the star's median is ~1 % across the missi
 | 7124–7126 | 4 % | |
 | **7150–7156** | **21–46 %** | **depth grows with G: 7 ppt at G < 10.5, 12 ppt at 10.5–12, 45 ppt at 12–13.5** |
 
-![The instrument's common dips](figures/qo02_common_dips.png)
+![The instrument's common dimming](figures/qo02_common_dimming.png)
 
-(qo02, study 108's `common_dips`.) Top: over the mission, the share of the quiet stars' epochs more than 5 MAD below
+(qo02, study 108's `common_dimming`.) Top: over the mission, the share of the quiet stars' epochs more than 5 MAD below
 (blue) and above (grey) their star's median, in 2-day bins, ~1 % in the median bin; the five windows shaded. Bottom: the
-largest window's days, 400 of the stars observed then, the dipping epochs in red: **a whole population sinks steadily
+largest window's days, 400 of the stars observed then, the dimmed epochs in red: **a whole population sinks steadily
 from −10 to −200 ppt over BJD 7151–7154, then is back at 7155**, a progressive loss that the calibration did not follow,
 not single bad transits. Also visible: **a brightening at BJD 8001–8011**, the sixth window (below).
 
@@ -501,19 +501,19 @@ not single bad transits. Also visible: **a brightening at BJD 8001–8011**, the
 ![BJD 2458001–8011, the bright-scatter window](figures/qo03_6_sky_8001_8011.png)
 
 
-(qo03_1 to qo03_6, study 108's `common_dip_sky`, one figure per window.) Galactic Mollweide: the quiet stars observed in it (grey), those
-dipping (red), and Gaia's scan circle once a day from DR4's commanded scan law (`dr4-mirror-late-v0/scan-law`, coloured
+(qo03_1 to qo03_6, study 108's `common_dimming_sky`, one figure per window.) Galactic Mollweide: the quiet stars observed in it (grey), those
+dimmed (red), and Gaia's scan circle once a day from DR4's commanded scan law (`dr4-mirror-late-v0/scan-law`, coloured
 by days into the window; the circles fall on the observed stars, a check of the scan law and the positions together).
-**The dips follow the scanning, not the sky**: each window's stars are those on the circles Gaia swept in those days, and
-the dipping ones lie along particular days' circles, whatever their Galactic position (no plane, no bulge). 6874–6880:
-one great circle through the ecliptic poles (the first weeks' ecliptic-pole scanning), nearly every star on it dipping.
+**The dimming follows the scanning, not the sky**: each window's stars are those on the circles Gaia swept in those days, and
+the dimmed ones lie along particular days' circles, whatever their Galactic position (no plane, no bulge). 6874–6880:
+one great circle through the ecliptic poles (the first weeks' ecliptic-pole scanning), nearly every star on it dimmed.
 6912–6924: stripes, some days' circles red and the next ones grey. 7150–7156: the circles of days ~1–4 red, as the
 light curves' steady sinking says. So **a time mask is the right cure**, not a sky mask.
 
 **Units.** "5 MAD" in these figures is 5 robust standard deviations of the star's own epochs: σ_rob = 1.4826 × MAD,
 the median absolute deviation from the star's median (for Gaussian noise σ_rob = σ; unlike σ it ignores the outliers
 it is meant to find). For the median quiet star σ_rob = 1.10 ppt in flux per epoch, **1.19 mmag**, so "fainter by more
-than 5 σ_rob" is a drop of more than ~6 mmag for a typical star (more for a noisier one). The dips in the largest window
+than 5 σ_rob" is a drop of more than ~6 mmag for a typical star (more for a noisier one). The dimming in the largest window
 are 7 mmag (G < 10.5) to 45 mmag (G 12–13.5) in the median, up to ~0.2 mag. (1 ppt = 1.086 mmag.)
 
 **A sixth window, the other way: BJD 2 458 001–8 011 (September 2017; Alexandre's eye on qo02).** Up to 4–9 % of the
@@ -523,9 +523,9 @@ epochs between). 45 698 quiet stars were observed in 8002–8010, 2 115 (5 %) wi
 (`study_support.DR4_COMMON_BRIGHT_WINDOWS`; shaded orange in qo02; its map is qo03_6.) It too follows the day's scan.
 
 **How many stars.** Of the 309 638 quiet stars, **136 881 (44 %) have an epoch in at least one window, and 25 177 (8 %)
-dip in at least one** (an epoch more than 5 MAD below; ~3 % of stars would by chance in a window's few epochs):
+dim in at least one** (an epoch more than 5 MAD below; ~3 % of stars would by chance in a window's few epochs):
 
-| window (BJD − 2 450 000) | quiet stars observed | dipping there |
+| window (BJD − 2 450 000) | quiet stars observed | dimming there |
 |---|---|---|
 | 6874–6880 | 8 223 | 2 673 (33 %) |
 | 6898–6902 | 19 763 | 1 546 (8 %) |
@@ -534,13 +534,13 @@ dip in at least one** (an epoch more than 5 MAD below; ~3 % of stars would by ch
 | 7150–7156 | 29 287 | 9 155 (31 %) |
 
 The giants share the sky and the scanning law, so about the same share of the 2.78 million pre-cut stars has epochs in
-a window (~44 %, ~1.2 million); how many dip by more than their own noise depends on their G (the depth grows with it)
+a window (~44 %, ~1.2 million); how many dim by more than their own noise depends on their G (the depth grows with it)
 and their MAD (larger for giants, which oscillate): to count on the clean files when the windows become a flag.
 
-Both fields of view dip together, every colour, and DR4's per-transit flags do not mark the epochs (no flag bit is
+Both fields of view dim together, every colour, and DR4's per-transit flags do not mark the epochs (no flag bit is
 more frequent among them than elsewhere). Likely the instrument's throughput or calibration at those times (in the
 first year Gaia's mirrors gathered water ice and were decontaminated; to check against DR4's documentation of its
-photometric calibration). **What it does**: for the giants these are a few epochs a star dipping by 1–5 %, far above
+photometric calibration). **What it does**: for the giants these are a few epochs a star dimmed by 1–5 %, far above
 their 1–3 ppt oscillations; the likelihood's outlier component takes single epochs, but they come in passes and would
 look like signal if not. **Tested on one simulated star (the audit session, 2026-12-03)**: a 45 ppt dip planted on 16 of 58 epochs within six days, run through the real stage at small settings: ν_max unchanged, log Z down only 2.4 nat (the model's slow terms absorbed the dip), and no posterior predictive check flagged it in either reading. One star on a coarse grid, not a measurement; but **the checks will not find the dips**: dropping them is the fix. **Built (2026-12-03)**: `epochs-to-clean` drops them for DR4 and counts them
 (`in_common_windows`; `--keep-common-windows` to keep them), with the bright-scatter window 8001–8011, for every later run; **the bright run (submitted before) keeps them**: its
@@ -550,7 +550,7 @@ dips) and study 110 **380** eclipse candidates (1 412 unmasked), 19 with dips co
 
 **The catalogue of "quiet" stars that are not quiet** (study 108, `data/dr4_quiet_outliers.{npz,csv}`; to be kept
 out of the instrument's quiet sample and studied on their own). A star is in it if its scatter is more than 20× its
-reported error (or it is a hot pixel's top star): **8 775 of 309 638 (2.8 %)** with every epoch; **4 930 (1.6 %)** once the instrument's common-dip windows (above) are left out: the numbers below are the unmasked first version. A first
+reported error (or it is a hot pixel's top star): **8 775 of 309 638 (2.8 %)** with every epoch; **4 930 (1.6 %)** once the instrument's common-dimming windows (above) are left out: the numbers below are the unmasked first version. A first
 guess at their kind, from their epochs alone:
 
 | kind | stars | what it looks like |
@@ -794,7 +794,7 @@ four posterior draws; the model's covariance of its rows at each; the outlier ro
 blend and offset columns fitted out; then χ², periodogram power beyond and inside 50 d, and the outlier count, each a
 posterior predictive p-value. 30 genx tasks + a merge, ~10 CPU-h expected, 60 worst. Its `merge/summary.json` gives
 the share below p = 0.01 and 0.05 over the stars outside the held-out sky (expected 1 % and 5 %): the "PPC failure rate" above.
-Each rate twice: on all epochs, and outside DR4's common windows (`_clean`, `observations.common_dips.in_common_windows`;
+Each rate twice: on all epochs, and outside DR4's common windows (`_clean`, `observations.common_dimming.in_common_windows`;
 the bright pilot kept those epochs). Read the `_clean` rate as the model's; the difference is the instrument's. It is
 not a dip detector: a planted 45 ppt dip on a simulated star was absorbed by the model's slow terms (log Z −2.4 nat,
 ν_max unchanged) and neither reading flagged it.

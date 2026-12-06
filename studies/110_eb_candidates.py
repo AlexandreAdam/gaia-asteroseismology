@@ -26,8 +26,8 @@ The figures: per star one PNG, the whole light curve (an axis linear near the me
 108's qo01) and the deepest event's days, dip epochs in red; and contact sheets of ``PER_SHEET`` stars, in the score's
 order, to scan. Not in git (``data/eb_candidates/``): to share as files.
 
-The epochs in ``study_support.DR4_COMMON_DIP_WINDOWS`` are left out first: five windows of the mission (the largest BJD 2 457 150–156, where up
-to 46 % of the quiet stars' epochs dip, deeper for fainter stars) when many stars dip at once, which DR4's flags do not
+The epochs in ``study_support.DR4_COMMON_DIMMING_WINDOWS`` are left out first: five windows of the mission (the largest BJD 2 457 150–156, where up
+to 46 % of the quiet stars' epochs dim, deeper for fainter stars) when many stars dim at once, which DR4's flags do not
 mark; with them in, 882 of the first list's 1 412 candidates had a dip in the same ten days.
 
 What it cannot say: whether a candidate is a known binary. The quiet stars were chosen with RUWE < 1.4, so astrometric
@@ -112,7 +112,7 @@ def build() -> tuple[dict, tuple]:
     inv = np.empty_like(order)
     inv[order] = np.arange(order.size)
     y, m, t = y[inv], m[inv].astype(bool), t[inv]
-    m &= support.outside_common_dips(t)                      # the instrument's common dips, left out
+    m &= support.outside_common_dimming(t)                      # the instrument's common dimming, left out
     meas = [measure(t[i][m[i]], y[i][m[i]]) for i in range(sid.size)]
     ra, dec = position(sid)
     out = {"source_id": sid, "ra": ra, "dec": dec, "G": cat["G"][pick], "bp_rp": cat["bp_rp"][pick],

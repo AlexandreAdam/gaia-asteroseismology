@@ -73,7 +73,7 @@ import study_support as support  # noqa: E402
 
 from gaia_asteroseismology.observations import known_variables as kv  # noqa: E402
 from gaia_asteroseismology.observations import tess  # noqa: E402
-from gaia_asteroseismology.observations.common_dips import in_common_windows  # noqa: E402
+from gaia_asteroseismology.observations.common_dimming import in_common_windows  # noqa: E402
 
 _spec = importlib.util.spec_from_file_location("eb_known", Path(__file__).resolve().parent / "113_eb_known.py")
 known = importlib.util.module_from_spec(_spec)

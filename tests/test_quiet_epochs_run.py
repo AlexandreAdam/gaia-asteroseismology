@@ -69,7 +69,7 @@ def test_quiet_stars_reach_the_instrument_fit_through_the_dr4_path(tmp_path):
     counts = get_task("quiet-epochs").function(TaskContext("r", "quiet", 0, 1, out), clean=str(out / "clean"),
                                                batches=3)
     assert counts["batches_without_file"] == 1 and counts["files"] == 2
-    from gaia_asteroseismology.observations.common_dips import in_common_windows
+    from gaia_asteroseismology.observations.common_dimming import in_common_windows
     usable = arrays["mask"] & (arrays["y"] > 0) & ~in_common_windows(arrays["t"])   # the clean-up drops DR4's windows
     assert counts["stars"] == int(np.sum(usable.sum(1) >= 30))
     with np.load(out / "quiet" / "epochs.npz") as f:

@@ -320,7 +320,7 @@ def fold_362(row: dict, m2: float) -> dict:
     windows' mean share of the period, raised to the number of dips in them (binomial)."""
     from scipy import stats
 
-    from gaia_asteroseismology.observations.common_dips import in_common_windows
+    from gaia_asteroseismology.observations.common_dimming import in_common_windows
     (t, y), = known.curves(np.array([ASASSN_EA]))
     t0, p_asassn = asassn_ephemeris()
     ph = known.physics(known.candidates(), known.fetched(), [ASASSN_EA])[ASASSN_EA]
@@ -591,7 +591,7 @@ def draw_systems(rows: list[dict]) -> None:
     import matplotlib.pyplot as plt
     import plot_style as ps
 
-    from gaia_asteroseismology.observations.common_dips import in_common_windows
+    from gaia_asteroseismology.observations.common_dimming import in_common_windows
     by = {r["source_id"]: r for r in rows}
     names = [n for n in SYSTEMS if NAMED[n] in by]
     gaia = dict(zip(names, known.curves(np.array([NAMED[n] for n in names])), strict=True))

@@ -76,15 +76,15 @@ def test_the_checks_run_on_the_stage_s_merged_file(files, tmp_path):  # noqa: F8
     assert summary["stars"] == 3 and summary["failed"] == 0
 
 
-def test_the_common_dip_windows_in_the_package_s_time():
-    from gaia_asteroseismology.observations.common_dips import (
-        DR4_COMMON_DIP_WINDOWS,
+def test_the_common_dimming_windows_in_the_package_s_time():
+    from gaia_asteroseismology.observations.common_dimming import (
+        DR4_COMMON_DIMMING_WINDOWS,
         TIME_TO_BJD,
-        in_common_dips,
+        in_common_dimming,
     )
-    assert TIME_TO_BJD == 5197.5 and len(DR4_COMMON_DIP_WINDOWS) == 5
+    assert TIME_TO_BJD == 5197.5 and len(DR4_COMMON_DIMMING_WINDOWS) == 5
     t = np.array([7150.0, 7155.99, 7156.0, 6900.0, 7000.0]) - TIME_TO_BJD
-    np.testing.assert_array_equal(in_common_dips(t), [True, True, False, True, False])
+    np.testing.assert_array_equal(in_common_dimming(t), [True, True, False, True, False])
 
 
 def test_the_summary_reads_both_readings():

@@ -4,11 +4,11 @@ catalogues know, and what the dips share (2026-12-03)}\label{ch:a72_eclipse_cand
 \section{Purpose}\label{sec:a72_purpose}
 Study 108's catalogue of quiet stars that are not quiet (Chapter~\ref{ch:a71_quiet_outliers}) holds a kind ``dips'':
 stars quiet but for a few epochs, nearly all fainter. Study 110 made them a list of their own, \ebStars{} candidates
-once the five common windows of DR4 are left out (with the windows in, most of its first list dipped in the same ten
+once the five common windows of DR4 are left out (with the windows in, most of its first list dimmed in the same ten
 days: the instrument, not eclipses). \textbf{The question}: which of the candidates are binaries Gaia caught in
 eclipse, and which are epochs gone wrong? \textbf{What we believed}: a few eclipsing binaries among mostly bad
 transits, the partner transit (the other field of view's, 106 minutes away) separating them. \textbf{What waited on
-it}: dips the instrument makes at the same time for many stars belong in the clean-up of every later run, as the
+it}: dimming the instrument makes at the same time for many stars belong in the clean-up of every later run, as the
 common windows do; and the quiet sample's jitter should not take a star's eclipses for the instrument's noise, nor the
 reverse.
 
@@ -54,11 +54,11 @@ grey: the common windows, left out); right, the three days around the deepest ep
 is in \code{data/\allowbreak{}eb\_candidates/\allowbreak{}known/}.}\label{fig:a72_repeating}
 \end{figure}
 
-\paragraph{The dips candidates share are the instrument's} (Figure~\ref{fig:a72_shared}). Of \kvPairs{} pairs within
+\paragraph{The dimming candidates share is the instrument's} (Figure~\ref{fig:a72_shared}). Of \kvPairs{} pairs within
 \kvNearDeg$^\circ$, \kvShared{} share an event (\kvSharingStars{} candidates), against \kvNullMean{} on average and
 \kvNullMax{} at most with the times shuffled. They fall at \kvTimes{} times; those shared by three or more candidates
 are, in BJD $-$ 2\,450\,000 (candidates), \kvTopTimes. Of them, \kvFirstEdgeCount{} sat within \kvEdgeDays{} day outside a common
-window as first drawn (\kvFirstEdgeTimes): the windows' edges were too tight. The quiet stars' own dips stay raised
+window as first drawn (\kvFirstEdgeTimes): the windows' edges were too tight. The quiet stars' own dimming stays raised
 for a day or so beyond three of the first edges, two of them at these times, and the windows were widened there the
 same day, to \kvWindows. Within \kvEdgeDays{} day of the widened windows, outside them, remain \kvEdgeTimes, which
 the quiet stars do not show.
@@ -73,7 +73,7 @@ dipping at each shared time; orange, the common windows (as widened).}\label{fig
 
 \paragraph{DR4's flags do not mark the dips.} Only two bits are ever set: ``cosmetic or attitude'' (bit 4) and, on at
 most \kvFlagOtherMax\,\% of epochs, ``colour'' (bit 7). Bit 4 is on \kvFlagOutside\,\% of the epochs outside the
-windows, \kvFlagDips\,\% in the five dips, \kvFlagBright\,\% in the bright window, \kvFlagCandDip\,\% of the
+windows, \kvFlagDips\,\% in the five dimming windows, \kvFlagBright\,\% in the bright window, \kvFlagCandDip\,\% of the
 candidates' \kvFlagCandDipN{} dip epochs and \kvFlagCandOther\,\% of their other epochs: no more often where the dips
 are.
 
@@ -230,12 +230,12 @@ themselves, as the common windows were. A positional match within 3$''$ can be a
 neighbour bright enough to enter Gaia's window can also be what dips.
 
 \section{Decisions}\label{sec:a72_decisions}
-\begin{decision}{The common windows widened where the candidates' shared dips sat just outside them (2026-12-03,
+\begin{decision}{The common windows widened where the candidates' shared dimming sat just outside them (2026-12-03,
 accepted)}
-\code{observations.common\_dips.DR4\_COMMON\_DIP\_WINDOWS}: \kvWindows, measured on the quiet stars' own dips (the
+\code{observations.common\_dimming.DR4\_COMMON\_DIMMING\_WINDOWS}: \kvWindows, measured on the quiet stars' own dimming (the
 other session's clean-up, at Alexandre's request). The re-clean of \code{dr4-npe-pilot-v0} uses them; v1 was cleaned
 with the first windows (dr4\_assumptions C7). \emph{Why:} shared times lay within a day outside the first windows
-(\kvFirstEdgeTimes), and the quiet stars' share of dipping epochs stays raised beyond three of their edges.
+(\kvFirstEdgeTimes), and the quiet stars' share of dimmed epochs stays raised beyond three of their edges.
 \end{decision}
 
 \begin{decision}{Study 110's candidates kept on the first windows for now (2026-12-03, accepted)}

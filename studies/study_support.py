@@ -236,11 +236,11 @@ def report_figure(path, x, xlabel, curves: dict, baseline: dict | None = None,
 
 
 # DR4's common windows (2026-12-03, studies 108 and 110; register C7): kept in the package, here for the studies
-from gaia_asteroseismology.observations.common_dips import (  # noqa: E402
-    in_common_dips,
+from gaia_asteroseismology.observations.common_dimming import (  # noqa: E402
+    in_common_dimming,
 )
 
 
-def outside_common_dips(t) -> "np.ndarray":
-    """True for times (TCB days since 2010.0) outside ``DR4_COMMON_DIP_WINDOWS``."""
-    return ~in_common_dips(t)
+def outside_common_dimming(t) -> "np.ndarray":
+    """True for times (TCB days since 2010.0) outside ``DR4_COMMON_DIMMING_WINDOWS``."""
+    return ~in_common_dimming(t)

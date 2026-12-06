@@ -83,7 +83,7 @@ preferring the columns, by G × density × A_IPD, on the other 10 %. Before the 
    `quiet_sources.npz`, to fetch, ~a few MB of those columns);
 3. read DR4's `Source_environment` columns (one `mirror-check`-like listing, then `mirror-match` on the quiet stars and
    the pilot's giants);
-4. mask the common-dip windows (done: `observations.common_dips`), so that the instrument's time events do not read as
+4. mask the common-dimming windows (done: `observations.common_dimming`), so that the instrument's time events do not read as
    ψ signal.
 
 ## 4. Using it on the giants
@@ -110,7 +110,7 @@ alignment and companion parts are its own.
 ## 6. Open
 
 - Harmonics above 2k = 6 and several neighbours (the crowding excess study 109 left in the white jitter).
-- Whether the instrumental ψ term is shared between stars at a given time (a common mode, like the dips): then it is the
+- Whether the instrumental ψ term is shared between stars at a given time (a common mode, like the common dimming): then it is the
   instrument model's, fitted once on all quiet stars, and leaves the per-star prior.
 - The prior's register row (F5's companions and star counts are provisional): to update with what is fitted.
 

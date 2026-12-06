@@ -5,8 +5,8 @@ sky pixels came out with a jitter factor above 2: each driven by one star whose 
 reported error. This study finds those stars among the 309 638 quiet stars and writes them as a catalogue, to be kept
 out of the instrument fit and studied on their own (eclipsing binaries, large-amplitude variables the flags missed).
 
-Per star, from its epochs in G outside the instrument's common dips (``study_support.DR4_COMMON_DIP_WINDOWS``:
-five windows when many quiet stars dip at once, found with study 110), (y_i = ΔF/F, centred on 0, reported error σ_i, the clean epochs only):
+Per star, from its epochs in G outside the instrument's common dimming (``study_support.DR4_COMMON_DIMMING_WINDOWS``:
+five windows when many quiet stars dim at once, found with study 110), (y_i = ΔF/F, centred on 0, reported error σ_i, the clean epochs only):
 
     MAD   = 1.4826 median |y_i − median y|      (the robust scatter: sustained variability raises it)
     s_sd  = std(y_i)                            (raised by a few large excursions too)
@@ -70,7 +70,7 @@ def per_star(path=RUN / "quiet" / "epochs.npz") -> dict:
         y, m, s = f["y"], f["mask"].astype(bool), f["sigma"]
     m &= np.isfinite(y) & np.isfinite(s)
     with np.load(path) as f:
-        m &= support.outside_common_dips(f["t"])             # the instrument's common dips (study 110), left out
+        m &= support.outside_common_dimming(f["t"])             # the instrument's common dimming (study 110), left out
     yz = np.where(m, y, np.nan)
     med = np.nanmedian(yz, 1)
     dev = yz - med[:, None]
@@ -214,11 +214,11 @@ def examples_figure(cat: dict, path=RUN / "quiet" / "epochs.npz", write: bool = 
     return picks
 
 
-def common_dips(path=RUN / "quiet" / "epochs.npz", write: bool = True) -> dict:
-    """qo02, the instrument's common dips (``study_support.DR4_COMMON_DIP_WINDOWS``), with every epoch kept: top, the
+def common_dimming(path=RUN / "quiet" / "epochs.npz", write: bool = True) -> dict:
+    """qo02, the instrument's common dimming (``study_support.DR4_COMMON_DIMMING_WINDOWS``), with every epoch kept: top, the
     share of the quiet stars' epochs more than 5 MAD below their star's median (and above it) in 2-day bins over the
     mission, the windows shaded; bottom, the largest window's days, a random 400 of the stars observed then, each a
-    line of ΔF/F in ppt. Numbers ``qoCd…``: the stars observed in each window and the share of them that dip there."""
+    line of ΔF/F in ppt. Numbers ``qoCd…``: the stars observed in each window and the share of them that dim there."""
     import matplotlib.pyplot as plt
     import plot_style as ps
     with np.load(path) as f:
@@ -238,7 +238,7 @@ def common_dips(path=RUN / "quiet" / "epochs.npz", write: bool = True) -> dict:
         low_share, high_share = np.where(n > 200, 100 * low / n, np.nan), np.where(n > 200, 100 * high / n, np.nan)
     nums, stars_any, dipped_any = {}, np.zeros(y.shape[0], bool), np.zeros(y.shape[0], bool)
     words = ("One", "Two", "Three", "Four", "Five")
-    for word, (lo, hi) in zip(words, support.DR4_COMMON_DIP_WINDOWS, strict=True):
+    for word, (lo, hi) in zip(words, support.DR4_COMMON_DIMMING_WINDOWS, strict=True):
         w = m & (b >= lo) & (b < hi)
         seen, dipped = w.any(1), (w & (dev < -5)).any(1)
         stars_any |= seen
@@ -257,19 +257,19 @@ def common_dips(path=RUN / "quiet" / "epochs.npz", write: bool = True) -> dict:
     with ps.style():
         fig, ax = plt.subplots(2, 1, figsize=(ps.WIDTH, 6.4), gridspec_kw={"height_ratios": [1.1, 1]})
         x = ps.bjd(edges[:-1] - support.TIME_TO_BJD) + 1.0
-        for lo, hi in support.DR4_COMMON_DIP_WINDOWS:
+        for lo, hi in support.DR4_COMMON_DIMMING_WINDOWS:
             ax[0].axvspan(lo - 2, hi + 2, color=ps.COLOURS[3], alpha=0.3, lw=0)   # widened to show at this scale
         ax[0].plot(x, low_share, color=ps.COLOURS[0], lw=1.2, label=r"Fainter by $>5\sigma$")
         ax[0].plot(x, high_share, color="0.55", lw=0.9, label=r"Brighter by $>5\sigma$")
         ax[0].set(yscale="log", ylim=(0.3, 70), ylabel=r"Share of the epochs [\%]")
         for lo, hi in support.DR4_COMMON_BRIGHT_WINDOWS:
             ax[0].axvspan(lo, hi, color=ps.COLOURS[2], alpha=0.3, lw=0)
-        ax[0].plot([], [], "s", color=ps.COLOURS[3], alpha=0.3, ms=9, label="Dip windows (widened 2 days)")
+        ax[0].plot([], [], "s", color=ps.COLOURS[3], alpha=0.3, ms=9, label="Dimming windows (widened 2 days)")
         ax[0].plot([], [], "s", color=ps.COLOURS[2], alpha=0.3, ms=9, label="Bright-scatter window")
         ax[0].legend(loc="upper right", fontsize=10)
         ax[0].set_title("Observed epochs, in 2-day bins", fontsize=11, loc="left")
         ps.time_axis(ax[0])
-        lo, hi = support.DR4_COMMON_DIP_WINDOWS[-1]
+        lo, hi = support.DR4_COMMON_DIMMING_WINDOWS[-1]
         seen = np.flatnonzero((m & (b >= lo) & (b < hi)).any(1))
         pick = np.random.default_rng(0).choice(seen, min(400, seen.size), replace=False)
         for i in pick:
@@ -285,7 +285,7 @@ def common_dips(path=RUN / "quiet" / "epochs.npz", write: bool = True) -> dict:
         ax[1].set(xlim=(lo - 12, hi + 12), xlabel=ps.TIME_LABEL, ylabel=r"$\Delta F/F$ [ppt]")
         ax[1].set_title(rf"{pick.size} of the {seen.size:,} stars observed in BJD 2\,45{lo:.0f}--{hi:.0f}",
                         fontsize=11, loc="left")
-        ps.save(fig, "qo02_common_dips.pdf", write)
+        ps.save(fig, "qo02_common_dimming.pdf", write)
     return nums
 
 
@@ -310,9 +310,9 @@ def scan_circles(scan_law, t0: float, t1: float, step: float = 0.25):
     return out
 
 
-def common_dip_sky(path=RUN / "quiet" / "epochs.npz", scan_law_path=SCAN_LAW, write: bool = True):
-    """qo03_<k>: where the common dips happen, one figure per window (and the bright-scatter window). One sky map per window (``study_support.DR4_COMMON_DIP_WINDOWS``), Galactic
-    Mollweide: the quiet stars observed in the window (grey), those dipping there (an epoch more than 5 MAD below their
+def common_dimming_sky(path=RUN / "quiet" / "epochs.npz", scan_law_path=SCAN_LAW, write: bool = True):
+    """qo03_<k>: where the common dimming happens, one figure per window (and the bright-scatter window). One sky map per window (``study_support.DR4_COMMON_DIMMING_WINDOWS``), Galactic
+    Mollweide: the quiet stars observed in the window (grey), those dimming there (an epoch more than 5 MAD below their
     median; red), and, when DR4's scan law has been fetched (``SCAN_LAW``), Gaia's scan circles during the window,
     coloured by time, one a day (half a day in a short window), translucent over the stars. Positions from each
     source_id's level-12 pixel."""
@@ -335,7 +335,7 @@ def common_dip_sky(path=RUN / "quiet" / "epochs.npz", scan_law_path=SCAN_LAW, wr
     ra, dec = hp.pix2ang(2**12, np.asarray(sid, np.int64) // ps.GAIA_ID_SHIFT, nest=True, lonlat=True)
     g = SkyCoord(ra=ra * u.deg, dec=dec * u.deg).galactic
     x, yy = np.radians(-((g.l.deg + 180) % 360 - 180)), np.radians(g.b.deg)
-    windows = [(lo, hi, "dip") for lo, hi in support.DR4_COMMON_DIP_WINDOWS] + \
+    windows = [(lo, hi, "dimming") for lo, hi in support.DR4_COMMON_DIMMING_WINDOWS] + \
               [(lo, hi, "bright") for lo, hi in support.DR4_COMMON_BRIGHT_WINDOWS]
     names = []
     with ps.style():
@@ -343,10 +343,10 @@ def common_dip_sky(path=RUN / "quiet" / "epochs.npz", scan_law_path=SCAN_LAW, wr
             fig = plt.figure(figsize=(ps.WIDTH, 3.4))
             ax = ps.sky_axes(fig, 111)
             w = m & (b >= lo) & (b < hi)
-            hit = (dev < -5) if kind == "dip" else (dev > 5)
+            hit = (dev < -5) if kind == "dimming" else (dev > 5)
             seen, flagged = w.any(1), (w & hit).any(1)
             ax.scatter(x[seen & ~flagged], yy[seen & ~flagged], s=0.5, color="0.72", rasterized=True, lw=0, zorder=3)
-            ax.scatter(x[flagged], yy[flagged], s=1.4, color=ps.COLOURS[3] if kind == "dip" else ps.COLOURS[2],
+            ax.scatter(x[flagged], yy[flagged], s=1.4, color=ps.COLOURS[3] if kind == "dimming" else ps.COLOURS[2],
                        rasterized=True, lw=0, zorder=4)
             if scan_law is not None:
                 step = 1.0 if hi - lo > 3 else 0.5               # one a day (half a day in a short window)
@@ -361,7 +361,7 @@ def common_dip_sky(path=RUN / "quiet" / "epochs.npz", scan_law_path=SCAN_LAW, wr
                 sm = plt.cm.ScalarMappable(cmap=cmap, norm=plt.Normalize(0, hi - lo))
                 cbar = fig.colorbar(sm, ax=ax, fraction=0.03, pad=0.02)
                 cbar.set_label("Scan circle: days into the window", fontsize=9)
-            word = "dipping" if kind == "dip" else "brighter"
+            word = "dimming" if kind == "dimming" else "brighter"
             ax.set_title(f"BJD 2\\,45{lo:.0f}--{hi:.0f}: {int(seen.sum()):,} observed, "
                          f"{int(flagged.sum()):,} {word} by $>5\\sigma$", fontsize=10, loc="left")
             name = f"qo03_{k + 1}_sky_{lo:.0f}_{hi:.0f}.pdf"
@@ -396,7 +396,7 @@ def main():
     for k in sorted(nums):
         print(k, nums[k])
     support.replace_numbers("qo", nums)
-    support.save_numbers(common_dips())
+    support.save_numbers(common_dimming())
     for sid, label in examples_figure(cat):
         print("qo01:", label, sid)
     return cat

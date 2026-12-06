@@ -98,7 +98,7 @@ six waves, ~5–6 h of wall time. On ceph: ``pilot.h5`` (~5 MB), 45 shards and `
 A stratified bright pilot is not a population sample: the law on it (study 84) is a check, not the result.
 
 **Run ``dr4-bright-grid-v1``: the bright pilot again** (2026-12-03, Alexandre; ``DR4_CAMPAIGN_STEP=bright-v1``). v0
-stopped at 142 stars: its light curves kept the five May-2015 common-dip windows, which pulled ν_max low, and its star
+stopped at 142 stars: its light curves kept the five May-2015 common-dimming windows, which pulled ν_max low, and its star
 tasks ran out of memory after ~4 stars. v1 takes the inputs adopted since:
 
    ==========  ===============  ===================================================================================
@@ -278,7 +278,7 @@ ESTIMATES = {"list": 1_000_000, "quiet": 300_000}   # before the release: the pl
 # found the inference calibrated (A66); a run of its own on the campaign's clean files, instrument and thermometer (the
 # campaign's NPE pilot, stars, rung 1 cancelled)
 BRIGHT_NAME = "dr4-bright-grid-v0"
-# v1 (2026-12-03, Alexandre): v0 stopped at 142 stars, the May 2015 common dips pulling ν_max low; the list cleaned again
+# v1 (2026-12-03, Alexandre): v0 stopped at 142 stars, the May 2015 common dimming pulling ν_max low; the list cleaned again
 # with the common windows dropped (``epochs-to-clean``, register C7), the pilot drawn again on it with the kept refit
 # (``INSTRUMENT``) and thermometer v2 (``THERMO_SUMMARY``). Its per-star stage is a run of its own, sized after the
 # memory profile (``BRIGHT_V1_STARS``)

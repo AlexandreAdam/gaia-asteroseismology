@@ -16,8 +16,8 @@ mixing s and the amplitude A are integrated out per cell and not stored. So:
     expected     ν_max,exp = 3090 µHz × 1.2 (T_eff / 5772 K)^3.5 / (L / L☉), the pilot's (L, T_eff) (v1's thermometer),
                  1.2 M☉ assumed
 
-An approximation for the eye, like ``star_plots``: one band, no band offsets, outliers or blend terms. The common-dip
-windows (``observations.common_dips``) are shaded: this run kept their epochs.
+An approximation for the eye, like ``star_plots``: one band, no band offsets, outliers or blend terms. The common-dimming
+windows (``observations.common_dimming``) are shaded: this run kept their epochs.
 
 Outputs: ``data/bright_first_look/png/NNN_<source_id>.png`` ordered by log₁₀(ν_max / ν_max,exp), lowest first, and
 ``data/bright_first_look/index.csv``. Reads the partial merge ``data/runs/dr4-bright-grid-v0/merge_partial/stars.h5``
@@ -154,12 +154,12 @@ def predict(lc, fit, t_star):
 
 
 def shade_windows(ax):
-    from gaia_asteroseismology.observations.common_dips import (
+    from gaia_asteroseismology.observations.common_dimming import (
         DR4_COMMON_BRIGHT_WINDOWS,
-        DR4_COMMON_DIP_WINDOWS,
+        DR4_COMMON_DIMMING_WINDOWS,
     )
-    for k, (lo, hi) in enumerate(DR4_COMMON_DIP_WINDOWS):
-        ax.axvspan(lo, hi, color=ps.COLOURS[3], alpha=0.15, lw=0, label="Common dips" if k == 0 else None)
+    for k, (lo, hi) in enumerate(DR4_COMMON_DIMMING_WINDOWS):
+        ax.axvspan(lo, hi, color=ps.COLOURS[3], alpha=0.15, lw=0, label="Common dimming" if k == 0 else None)
     for lo, hi in DR4_COMMON_BRIGHT_WINDOWS:
         ax.axvspan(lo, hi, color=ps.COLOURS[2], alpha=0.15, lw=0, label="Common scatter")
 

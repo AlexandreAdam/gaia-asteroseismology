@@ -8,10 +8,10 @@
   the checks: ``checks_<i>.npz``, one row per star (source_id, ppc_chi2, ppc_p, each statistic's p-value and its value
   averaged over the draws, the inlier rows, whether the row is held out). A star that fails is recorded with NaN and its
   error, not dropped.
-* Each check is computed twice (unless ``--skip-dip-reading``): on every epoch the stage used, and outside DR4's
-  common windows (``observations.common_dips.in_common_windows``: the five dips and the bright-scatter window, in
+* Each check is computed twice (unless ``--skip-dimming-reading``): on every epoch the stage used, and outside DR4's
+  common windows (``observations.common_dimming.in_common_windows``: the five dimming windows and the bright-scatter window, in
   which many stars move at once, unflagged; the ``_clean`` columns), so that the windows' share of the failures can be
-  read off. It guards the rate, it does not detect a dip: on a simulated star a 45 ppt dip over 16 of its 58 epochs
+  read off. It guards the rate, it does not detect a dimming: on a simulated star a 45 ppt dimming over 16 of its 58 epochs
   was absorbed by the model's slow terms (log Z 2.4 nat lower, ν_max unchanged) and neither reading flagged it.
 * ``star-checks-merge --from-stage C --from-count N``: the N files into ``checks.npz`` and ``summary.json``: the share
   of stars under p = 0.01 and 0.05 per statistic and for ``ppc_p``, over the stars **not held out** only (those
@@ -61,10 +61,10 @@ def _path(ctx, p: str) -> Path:
 @task("star-checks")
 def star_checks(ctx, stars: str = "", lightcurves: str = "", instrument: str = "", n_q: int = 9, n_s: int = 7,
                 n_draws: int = 4, n_rep: int = 200, seed: int = 0, blend_prior: str = "", thermometer: str = "",
-                hold_out_sky: str = HELD_OUT, skip_dip_reading: bool = False, prior: str = ""):
+                hold_out_sky: str = HELD_OUT, skip_dimming_reading: bool = False, prior: str = ""):
     """The checks of the module docstring for this index's slice of the stage's stars. ``prior``: the seismic prior's
     version, by default the one the stage recorded (``attrs["prior"]``); a stage file without one needs it named."""
-    from ..observations.common_dips import in_common_windows
+    from ..observations.common_dimming import in_common_windows
     from ..observations.hdf5_files import read_lightcurves
     from ..population_inference.exponent_fit import pieces_from_cells
     from ..star_inference import predictive_checks as pc
@@ -122,9 +122,9 @@ def star_checks(ctx, stars: str = "", lightcurves: str = "", instrument: str = "
             pieces = None
             if not (int(st["draws_count"][i]) if "draws_count" in st else 0):
                 pieces = pieces_from_cells(ss.star_cells(stage, int(i)), attrs["u_edges"])
-            dips = None if skip_dip_reading else in_common_windows(star.t)
+            dimming = None if skip_dimming_reading else in_common_windows(star.t)
             res = pc.check_star(ev, stage, int(i), n_draws=n_draws, n_rep=n_rep,
-                                rng=np.random.default_rng([seed, sid]), lsp=lsp, pieces=pieces, exclude=dips)
+                                rng=np.random.default_rng([seed, sid]), lsp=lsp, pieces=pieces, exclude=dimming)
             for suffix, r in (("", res), ("_clean", res.get("clean"))):
                 if r is None:
                     continue
@@ -151,7 +151,7 @@ def star_checks(ctx, stars: str = "", lightcurves: str = "", instrument: str = "
 
 def summarize(checks: dict, levels=(0.01, 0.05)) -> dict:
     """The summary of the module docstring from the merged columns: over the stars checked and not held out; each rate
-    on all epochs and, where computed, outside DR4's common dips (``_clean``)."""
+    on all epochs and, where computed, outside DR4's common dimming (``_clean``)."""
     ok = np.isfinite(checks["ppc_p"]) & ~np.asarray(checks["held_out"], bool)
     keys = ("ppc_p",) + tuple(k for k in checks if k.startswith("p_") and not k.endswith("_clean"))
     keys += tuple(f"{k}_clean" for k in keys if f"{k}_clean" in checks and np.isfinite(checks[f"{k}_clean"]).any())

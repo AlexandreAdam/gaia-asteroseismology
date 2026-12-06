@@ -169,7 +169,7 @@ def test_the_mirror_end_to_end(mirror, monkeypatch, tmp_path):
     from gaia_asteroseismology.observations.scan_law import ScanLaw
     src = ge.sources_from_gaia(precut)                                  # the reader's direct path on the same stars
     rows = ge.epoch_rows({k: np.asarray(v) for k, v in mirror["epochs"].items()}, "DR4")
-    from gaia_asteroseismology.observations.common_dips import in_common_windows
+    from gaia_asteroseismology.observations.common_dimming import in_common_windows
     keep = np.isin(rows["source_id"], src["source_id"]) & ~in_common_windows(rows["time"])  # the clean-up drops those
     rows = {k: v[keep] for k, v in rows.items()}
     law_file = ScanLaw.read(out / "run" / "scan-law" / "scan_law.npz")
@@ -576,9 +576,9 @@ def test_transits_outside_the_scan_law_are_dropped_and_counted(mirror, tmp_path)
 
 
 def test_the_instruments_common_windows_are_dropped_and_counted(mirror, tmp_path, monkeypatch):
-    """DR4's common windows (2026-12-03: times when many stars dip, or scatter bright, at once, unmarked by DR4's
+    """DR4's common windows (2026-12-03: times when many stars dim, or scatter bright, at once, unmarked by DR4's
     flags; register C7): the clean-up drops the transits inside them and counts them, unless told to keep them."""
-    from gaia_asteroseismology.observations import common_dips
+    from gaia_asteroseismology.observations import common_dimming
     from gaia_asteroseismology.observations import gaia_epochs as ge
     from gaia_asteroseismology.observations.hdf5_files import read_lightcurves
     from gaia_asteroseismology.observations.scan_law import ScanLaw
@@ -596,22 +596,22 @@ def test_the_instruments_common_windows_are_dropped_and_counted(mirror, tmp_path
              **{f"e_{k}": v for k, v in ep.items()})
     kept = ge.clean_file_from_batch(batch, src, law, tmp_path / "kept.h5", "DR4", drop_common_windows=False)
     t = np.concatenate([np.asarray(lc.t) for lc in read_lightcurves(tmp_path / "kept.h5").lightcurves])
-    lo, hi = np.percentile(t, [40, 60]) + common_dips.TIME_TO_BJD              # a window over the middle fifth
-    monkeypatch.setattr(common_dips, "DR4_COMMON_DIP_WINDOWS", ((float(lo), float(hi)),))
-    monkeypatch.setattr(common_dips, "DR4_COMMON_BRIGHT_WINDOWS", ())
+    lo, hi = np.percentile(t, [40, 60]) + common_dimming.TIME_TO_BJD              # a window over the middle fifth
+    monkeypatch.setattr(common_dimming, "DR4_COMMON_DIMMING_WINDOWS", ((float(lo), float(hi)),))
+    monkeypatch.setattr(common_dimming, "DR4_COMMON_BRIGHT_WINDOWS", ())
     got = ge.clean_file_from_batch(batch, src, law, tmp_path / "clean.h5", "DR4")
     assert "in_common_windows" not in kept and got["in_common_windows"] > 0
     t2 = np.concatenate([np.asarray(lc.t) for lc in read_lightcurves(tmp_path / "clean.h5").lightcurves])
-    assert not np.any(common_dips.in_common_windows(t2)) and np.any(common_dips.in_common_windows(t))
+    assert not np.any(common_dimming.in_common_windows(t2)) and np.any(common_dimming.in_common_windows(t))
     assert t2.size < t.size
 
 
 def test_the_common_windows_cover_their_measured_edges():
-    """The dip windows widened on 2026-12-03 hold the half-days just outside the first ones where the quiet stars still
-    dipped (6880.5, 6897.0, 6911.7), and leave the quiet gap between the second and third (6905)."""
-    from gaia_asteroseismology.observations.common_dips import TIME_TO_BJD, in_common_dips
+    """The dimming windows widened on 2026-12-03 hold the half-days just outside the first ones where the quiet stars still
+    dimmed (6880.5, 6897.0, 6911.7), and leave the quiet gap between the second and third (6905)."""
+    from gaia_asteroseismology.observations.common_dimming import TIME_TO_BJD, in_common_dimming
     bjd = np.array([6880.5, 6897.0, 6911.7, 6905.0, 6881.0])
-    np.testing.assert_array_equal(in_common_dips(bjd - TIME_TO_BJD), [True, True, True, False, False])
+    np.testing.assert_array_equal(in_common_dimming(bjd - TIME_TO_BJD), [True, True, True, False, False])
 
 
 def test_digit_strings_stay_text(tmp_path):

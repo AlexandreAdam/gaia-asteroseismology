@@ -46,7 +46,7 @@ each named candidate's non-single-star bits, crowding and variability flag, in w
 
 **DR4's epoch flags.** Gaia's reasons for each epoch, as our flag bits 1–7 (``observations.gaia_epochs.FLAG_MAP``), read
 on every clean quiet star's G epochs (``dr4-campaign-v0/clean-quiet``): the share of epochs with each bit, outside the
-common windows, in the five common dips, in the bright window, and on the candidates' dip and other epochs. A flag that
+common windows, in the five common dimmings, in the bright window, and on the candidates' dip and other epochs. A flag that
 marked the dips would be set more often on them.
 
 Usage:
@@ -78,10 +78,10 @@ import plot_style as ps  # noqa: E402
 import study_support as support  # noqa: E402
 
 from gaia_asteroseismology.observations import known_variables as kv  # noqa: E402
-from gaia_asteroseismology.observations.common_dips import (  # noqa: E402
-    DR4_COMMON_DIP_WINDOWS,
+from gaia_asteroseismology.observations.common_dimming import (  # noqa: E402
+    DR4_COMMON_DIMMING_WINDOWS,
     TIME_TO_BJD,
-    in_common_dips,
+    in_common_dimming,
     in_common_windows,
 )
 from gaia_asteroseismology.observations.gaia_epochs import FLAG_MAP  # noqa: E402
@@ -269,7 +269,7 @@ def flag_rates(c: dict) -> dict:
     lc = {k: np.concatenate(v) for k, v in parts.items()}
     g = lc["band"] == 0
     sid, t, value, flag = lc["source_id"][g], lc["time"][g], lc["value"][g], lc["flag"][g].astype(int)
-    windows, dips = in_common_windows(t), in_common_dips(t)
+    windows, dips = in_common_windows(t), in_common_dimming(t)
     order = np.argsort(sid, kind="stable")
     ss = sid[order]
     is_dip, in_cand = np.zeros(sid.size, bool), np.zeros(sid.size, bool)
@@ -491,7 +491,7 @@ def draw_coincidences(co: dict) -> None:
         a.legend(frameon=False, loc="upper center")
         tt = np.array([t for t, _ in co["shared_times"]])
         nn = np.array([n for _, n in co["shared_times"]])
-        for k, (lo, hi) in enumerate(DR4_COMMON_DIP_WINDOWS):
+        for k, (lo, hi) in enumerate(DR4_COMMON_DIMMING_WINDOWS):
             b.axvspan(lo, hi, color=ps.COLOURS[2], alpha=0.6, lw=0, label="Common windows" if k == 0 else None)
         b.vlines(tt, 0, nn, color=ps.COLOURS[0], lw=2)
         b.set_ylim(0, nn.max() + 1.5)
@@ -831,7 +831,7 @@ def numbers(c, s, pick, rep, tables, co, fl, light_hs) -> dict:
     def at_edge(windows):
         return [(t, n) for t, n in co["shared_times"]
                 if any(0 < lo - t <= EDGE_DAYS or 0 <= t - hi < EDGE_DAYS for lo, hi in windows)]
-    edge, first_edge = at_edge(DR4_COMMON_DIP_WINDOWS), at_edge(FIRST_WINDOWS)
+    edge, first_edge = at_edge(DR4_COMMON_DIMMING_WINDOWS), at_edge(FIRST_WINDOWS)
     deep15 = d15[d15 >= 0.1]
     words = dr4_words(NAMED.values())
     return {
@@ -852,7 +852,7 @@ def numbers(c, s, pick, rep, tables, co, fl, light_hs) -> dict:
         "kvTopTimes": ", ".join(f"{t:.1f} ({n})" for t, n in top), "kvTimes": len(co["shared_times"]),
         "kvEdgeTimes": ", ".join(f"{t:.1f} ({n})" for t, n in sorted(edge)), "kvEdgeDays": f"{EDGE_DAYS:g}",
         "kvFirstEdgeTimes": ", ".join(f"{t:.1f}" for t, n in sorted(first_edge)), "kvFirstEdgeCount": len(first_edge),
-        "kvWindows": ", ".join(f"{lo:g}--{hi:g}" for lo, hi in DR4_COMMON_DIP_WINDOWS),
+        "kvWindows": ", ".join(f"{lo:g}--{hi:g}" for lo, hi in DR4_COMMON_DIMMING_WINDOWS),
         "kvFlagStars": f"{fl['stars']:,}".replace(",", r"\,"),
         "kvFlagEpochs": f"{fl['n']['outside']:,}".replace(",", r"\,"),
         "kvFlagOutside": pct(r["outside"][4]), "kvFlagDips": pct(r["dips"][4]), "kvFlagBright": pct(r["bright"][4]),

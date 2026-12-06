@@ -6,7 +6,7 @@
   (``observations.gaia_epochs.clean_file_from_batch``): the batch's stars that are in S (gaia_source's columns as an
   ``.npz``, e.g. the star list), all three bands, ψ joined from L (``ScanLaw.write``'s ``.npz``), cleaned; and
   ``summary_<i>.json``, its counts, written last; a batch with no listed star that has epochs gives the summary
-  alone (``clean_file`` null). DR4's transits inside the instrument's common windows (``observations.common_dips``,
+  alone (``clean_file`` null). DR4's transits inside the instrument's common windows (``observations.common_dimming``,
   register C7) are dropped and counted (``in_common_windows``) unless ``--keep-common-windows``. A relative path is
   under the project's folder of the results root. A batch whose summary
   exists is done (a resubmitted array redoes only the missing ones). No directory is listed: each task
