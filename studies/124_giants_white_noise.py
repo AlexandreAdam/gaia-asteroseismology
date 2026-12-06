@@ -44,6 +44,13 @@ follows it (study 112's ``gpf`` by colour). **The floor** (``instrument_run``, `
 star's jitter max(j₀ e^η, the giants' j(0)) (``InstrumentFit.with_giants``); figure ``gwn02``, numbers ``gwc``. v0's
 table (and its floor, ``dr4-instrument-giants-v0``, retired) included DR4's held-out sky; v1 refits it from the same
 shards without it, and by sky fold (Alexandre, 2026-12-04: the held-out sky is kept even from the noise model).
+
+**The pairs v1** (``pairs_v1_run``, ``STUDY124_RUN=pairs-v1``, ``dr4-short-lag-v2``; design ``giants_noise_v2.md``,
+2026-12-05): v0's pairs kept only σ₁² + σ₂²; v1 keeps each pair's two epochs' own reported error, time, scan angle,
+flag and transit id, so that the noise can be fitted within each star (is σ informative epoch by epoch? does the white
+noise follow the scan angle, the field, the CCD row or the flags?), the star's own signal set apart by the lag. Two
+genx jobs: ``short-lag`` (32 tasks, 1 CPU, 8 GB, 1.5 h) and ``summary`` (1 task, 16 GB, 2 h; the table without the
+held-out sky, a check against giants-v1's); worst 50 CPU-hours. On ceph ~2.6 GB in 32 shards plus two small files.
 """
 from __future__ import annotations
 
@@ -88,6 +95,8 @@ def run(local: bool = False):
         return luminosity_run(local)
     if os.environ.get("STUDY124_RUN") == "latitude":
         return latitude_run(local)
+    if os.environ.get("STUDY124_RUN") == "pairs-v1":
+        return pairs_v1_run(local)
     from gaia_asteroseismology.tasks import Run, Stage
     res = (lambda name: {}) if local else (lambda name: RES[name])
     n = 1 if local else TASKS
@@ -177,6 +186,30 @@ def latitude_run(local: bool = False):
               resources={} if local else {**RES["summary"], "mem": "8G", "time": "04:00:00"}),
     ), description="Study 124, experiment 1b: the giants' white noise by luminosity at fixed G, colour and Galactic "
                    "latitude (the sky's crowding and reddening held fixed too)")
+
+
+PAIRS_V1 = "dr4-short-lag-v2"                  # the pairs with each epoch's own columns (design giants_noise_v2.md)
+
+
+def pairs_v1_run(local: bool = False):
+    """The pairs again, each with its two epochs' own reported error, time, scan angle, flag and transit id
+    (``PAIRS_V1``; ``STUDY124_RUN=pairs-v1``; design ``giants_noise_v2.md`` step 2, Alexandre 2026-12-05: "start with
+    step 1"; is σ informative epoch by epoch within a star, and does the white noise follow the scan angle, the field,
+    the CCD row or the flags?). ``short-lag`` as v0's (the same clean files, batches and tasks) on the current
+    inputs (``dr4_inputs``: thermometer v5, so T1's band is v5's, not v0's v4; the base instrument for ``j_applied``);
+    ``summary`` the table without DR4's held-out sky, a check against giants-v1's table from v0's shards (same pairs
+    where the band agrees). The per-epoch fit itself (step 3) runs locally on the fetched shards."""
+    from gaia_asteroseismology.tasks import Run, Stage
+    i = dr4_inputs.inputs_of(PAIRS_V1)
+    n = 1 if local else TASKS
+    pairs_res = {} if local else {**RES["short-lag"], "time": "01:30:00"}     # v0's fitted in 1 h; a few more columns
+    return Run(PAIRS_V1, (
+        Stage("short-lag", "short-lag", {"clean": i["clean"], "batches": BATCHES, "thermometer": i["thermometer"],
+                                         "instrument": i["base_instrument"]}, count=n, resources=pairs_res),
+        Stage("summary", "short-lag-summary", {"from_stage": "short-lag", "from_count": n, "hold_out_sky": "test"},
+              resources={} if local else RES["summary"], depends_on=("short-lag",)),
+    ), description="Study 124: the giants' short-lag pairs v1, each pair with its two epochs' own reported error, time, "
+                   "scan angle, flag and transit id (the per-epoch noise fit), and the table without the held-out sky")
 
 
 def latitude_figure(summary_dir, luminosity_dir=None, write: bool = True) -> dict:

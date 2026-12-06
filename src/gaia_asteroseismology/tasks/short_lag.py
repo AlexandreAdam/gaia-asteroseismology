@@ -22,7 +22,11 @@ to set beside the jitter the stage applies (``InstrumentFit.jitter``) and Gaia's
   every star in T1's band by T (status 0, ``amortized.domain.T1``) and G range (``star_list.G_T1``) with at least
   ``min_pairs`` pairs at the short lag gives its pairs at both lags, its median reported σ and the jitter I applies.
   Writes ``short_lag_<i>.npz``: per star source_id, G, bp_rp, σ, j_applied and, per lag, the pairs (d, s²) flattened
-  with each star's start and count.
+  with each star's start and count; since 2026-12-05 also each pair's two epochs' own reported error, time, scan
+  angle ψ, flag and transit id (``<lag>_sigma1``, ``<lag>_sigma2``, …, 1 for FoV 1's epoch, 2 for FoV 2's;
+  ``star_pair_epochs``), for the per-epoch noise fit (design ``giants_noise_v2.md``: is σ informative epoch by
+  epoch, within a star, and does the white noise follow the scan angle, the field or the flags?). ``read_pair_rows``
+  reads them as one table.
 * ``short-lag-summary … --from-dir D --hold-out-sky test --folds K`` (2026-12-04, Alexandre: the held-out sky is kept
   even from the noise model): the shards read from another run's stage D (``dr4-short-lag-v0/short-lag``), the stars of
   DR4's held-out sky (``held_out_sky.held_out_by_sky``: the lune and the bulge wedge) dropped before anything is fitted
@@ -68,6 +72,8 @@ code                math        meaning
 ``j0``              j(0)        extrapolated to zero lag (linear and quadratic)
 ``j_applied``       —           the instrument fit's jitter for the star
 ``sigma``           σ           the star's median reported error [relative flux]
+``sigma1``, ``2``   σ₁, σ₂      a pair's FoV 1 and FoV 2 epoch's own reported error [relative flux]
+``psi1``, ``2``     ψ₁, ψ₂      the two epochs' scan angles [rad]
 ``scale``           s           the reported errors' variance scale per bin (the error table)
 ``n_cells``         —           the cells per bin in the reported variance
 ==================  ==========  ===============================================================
@@ -98,6 +104,26 @@ def star_pairs(t, y, sigma, fov) -> dict:
     """{lag name: (d, s²)} of one star's G epochs (relative flux) at each of ``LAGS``."""
     from ..star_inference.instrument_fit import short_lag_pairs
     return {name: short_lag_pairs(t, y, sigma, fov, lag) for name, lag in LAGS.items()}
+
+
+EPOCH_COLUMNS = ("sigma", "t", "psi", "flag", "transit")     # kept per epoch of a pair: 1 = FoV 1's, 2 = FoV 2's
+
+
+def star_pair_epochs(t, fov, sigma, psi=None, flag=None, transit=None) -> dict:
+    """{lag name: {column + "1"/"2": each pair's FoV 1 and FoV 2 epoch's value}} of one star's G epochs, in the order
+    of ``star_pairs``' pairs (``instrument_fit.short_lag_pair_epochs``): the reported error σ (relative flux), the time,
+    the scan angle ψ (NaN if absent), the epoch's flag and transit id (−1 if absent); σ and ψ in float32."""
+    from ..star_inference.instrument_fit import short_lag_pair_epochs
+    n = len(t)
+    cols = {"sigma": np.asarray(sigma, np.float32), "t": np.asarray(t, float),      # compact: ~56 bytes a pair
+            "psi": np.full(n, np.nan, np.float32) if psi is None else np.asarray(psi, np.float32),
+            "flag": np.full(n, -1, np.int32) if flag is None else np.asarray(flag, np.int32),
+            "transit": np.full(n, -1, np.int64) if transit is None else np.asarray(transit, np.int64)}
+    out = {}
+    for name, lag in LAGS.items():
+        i1, i2 = short_lag_pair_epochs(t, fov, lag)
+        out[name] = {f"{c}{e}": cols[c][i] for c in EPOCH_COLUMNS for e, i in (("1", i1), ("2", i2))}
+    return out
 
 
 def zero_lag(j1: float, j2: float) -> tuple[float, float]:
@@ -159,7 +185,8 @@ def short_lag(ctx, clean: str = "", batches: int = 0, thermometer: str = "", ins
         band = set(np.asarray(f["source_id"], np.int64)[inside].tolist())
     fitted = InstrumentFit.from_npz(_path(ctx, instrument))
     rec = {k: [] for k in ("source_id", "G", "bp_rp", "sigma", "j_applied")}
-    flat = {name: {"d": [], "s2": [], "count": []} for name in LAGS}
+    per = [f"{c}{e}" for c in EPOCH_COLUMNS for e in "12"]
+    flat = {name: {"d": [], "s2": [], "count": [], **{c: [] for c in per}} for name in LAGS}
     counts = {"files": 0, "stars": 0, "outside": 0, "few_pairs": 0, "kept": 0}
     for k in range(ctx.index, batches, ctx.count):
         path = clean_file_of(_path(ctx, clean), k)
@@ -177,7 +204,8 @@ def short_lag(ctx, clean: str = "", batches: int = 0, thermometer: str = "", ins
                 raise ValueError(f"{path}: no field of view per epoch (the short-lag pairs need it)")
             y = np.asarray(g.value, float)
             y = y / np.median(y) - 1.0 if np.median(y) > 0.5 else y      # relative flux about 0
-            pairs = star_pairs(g.epochs.t, y, np.asarray(g.error, float), g.epochs.fov)
+            err = np.asarray(g.error, float)
+            pairs = star_pairs(g.epochs.t, y, err, g.epochs.fov)
             if pairs["short"][0].size < min_pairs:
                 counts["few_pairs"] += 1
                 continue
@@ -189,10 +217,13 @@ def short_lag(ctx, clean: str = "", batches: int = 0, thermometer: str = "", ins
             for name, v in (("source_id", int(src.source_id)), ("G", src.G), ("bp_rp", src.bp_rp),
                             ("sigma", float(np.median(g.error))), ("j_applied", jit)):
                 rec[name].append(v)
+            epochs = star_pair_epochs(g.epochs.t, g.epochs.fov, err, g.epochs.psi, g.flag, g.transit_id)
             for name, (d, s2) in pairs.items():
                 flat[name]["d"].append(d)
                 flat[name]["s2"].append(s2)
                 flat[name]["count"].append(d.size)
+                for c in per:
+                    flat[name][c].append(epochs[name][c])
     out = {k: np.asarray(v) for k, v in rec.items()}
     for name, f in flat.items():
         cnt = np.asarray(f["count"], np.int64)
@@ -200,6 +231,8 @@ def short_lag(ctx, clean: str = "", batches: int = 0, thermometer: str = "", ins
         out[f"{name}_start"] = np.concatenate([[0], np.cumsum(cnt)[:-1]]).astype(np.int64) if cnt.size else cnt
         out[f"{name}_d"] = np.concatenate(f["d"]) if f["d"] else np.zeros(0)
         out[f"{name}_s2"] = np.concatenate(f["s2"]) if f["s2"] else np.zeros(0)
+        for c in per:
+            out[f"{name}_{c}"] = np.concatenate(f[c]) if f[c] else np.zeros(0)
     ctx.output_dir.mkdir(parents=True, exist_ok=True)
     part = ctx.output_dir / f"short_lag_{ctx.index:04d}.part.npz"
     np.savez(part, **out)
@@ -220,6 +253,30 @@ def read_shards(paths) -> dict:
                 pairs[name].extend((d[a:a + n], s2[a:a + n]) for a, n in zip(st, ct, strict=True))
     out = {k: np.concatenate(v) if v else np.zeros(0) for k, v in stars.items()}
     out.update(pairs)
+    return out
+
+
+def read_pair_rows(paths, lag: str = "short") -> dict:
+    """The shards' pairs at ``lag`` as one flat table, one row per pair (the per-epoch noise fit, design
+    ``giants_noise_v2.md``): each pair's star (its index into the stars, and source_id, G, bp_rp), d, and each
+    epoch's ``EPOCH_COLUMNS`` (1: FoV 1's epoch, 2: FoV 2's). Raises on shards written before the epochs were kept
+    (2026-12-05)."""
+    rows, star = {}, {k: [] for k in ("source_id", "G", "bp_rp")}
+    cols = ["d"] + [f"{c}{e}" for c in EPOCH_COLUMNS for e in "12"]
+    offset = 0
+    for p in paths:
+        with np.load(p, allow_pickle=False) as z:
+            if f"{lag}_sigma1" not in z.files:
+                raise ValueError(f"{p}: no per-epoch columns (a shard from before 2026-12-05): rerun short-lag")
+            for k in star:
+                star[k].append(z[k])
+            n = z[f"{lag}_count"]
+            rows.setdefault("star", []).append(offset + np.repeat(np.arange(n.size), n))
+            for c in cols:
+                rows.setdefault(c, []).append(z[f"{lag}_{c}"])
+            offset += n.size
+    out = {k: np.concatenate(v) for k, v in rows.items()} if rows else {}
+    out.update({k: np.concatenate(v) for k, v in star.items()} if star["G"] else {})
     return out
 
 

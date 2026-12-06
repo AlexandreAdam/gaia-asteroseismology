@@ -1,0 +1,137 @@
+# The giants' noise from the giants: instrument and astrophysics apart (giants-v2)
+
+Status: **proposed** 2026-12-05 (Alexandre, in discussion: "start with step 1 and write up the design note"). Step 1
+is built, not yet run on the cluster. Related: PLAN T1.25 (the giants' white noise, study 124), T1.28 R3 and R5 (the
+noise model and the bad-time windows, `single_source_of_truth.md`), the DR4 book's chapters on the instrument and on
+dips and flares.
+
+## Why
+
+A T1 giant's likelihood needs each epoch's noise: v_j = s σ_j² + j², or the giants' noise curve v(σ_j) + j²
+(`InstrumentModel.noise_variance`), with an outlier mixture on top. Today:
+
+- The base instrument (`bright-v0`) is fitted on **quiet stars**: dwarfs and subgiants, mostly bluer than the giants.
+  It gives the error scale, a jitter sky map j(Ω, G), the shared drift and the outlier rate ε.
+- The giants' floor (`giants-v1`, study 124) raises each giant's jitter to its bin's measured white noise, from the
+  giants' own **short-lag pairs** (the two fields of view, 106.5 min apart; the next pass, 253.5 min).
+
+What we learned, 2026-12-04/05:
+
+1. **The quiet stars' sky map does not predict the giants' white noise** (slope −0.09 ± 0.15; audit R3), and
+   experiment 1b found no latitude trend in the giants'.
+2. **The drift depends on colour**: on the full quiet-star sample, rms 0.09, 0.06, 0.09 and 0.15 ppt in the four colour
+   groups (errors 0.01 ppt), the reddest group's drift correlating at −0.37 with the bluest's (study 128, DR4 book
+   lo04). The giants get a drift fitted on bluer stars.
+3. **The outlier rates agree, but neither is clean.** The quiet stars' full refit (star-excess model on, the
+   likelihood's Cauchy; study 128, lo02) gives 0.1–0.9 % per epoch over the grid, about 0.2–0.5 % at BP−RP > 1.3. The
+   giants' pairs give 0.2–0.9 %. (An earlier 0.7–2.4 % for red quiet stars came from fits with the star-excess model
+   off.) What stands: the pairs give only a lower bound (an outlier shared by both fields cancels in d), and the quiet
+   stars' rate may carry flares and eclipses that are not the instrument's.
+4. **The giants' white noise grows with luminosity** at fixed G and colour (j(0) ∝ L^0.16, experiment 1), so part of
+   it is the stars', not the instrument's.
+5. **No star is a clean null.** Quiet stars granulate too, just faster and weaker; and if picked for low scatter, their
+   noise is biased low by the choice.
+6. **Deep dips go to the outlier term** (the dusty star, DR4 book): the mixture took 12 of 14 dips of 100–190 ppt.
+   The outlier rate then stands for the instrument *and* for astrophysical events, and shallow events are where the
+   rate matters.
+
+We have learned a lot from the quiet stars. But the instrument and the astrophysics are still not separated, and the
+reported error σ has never been tested epoch by epoch: the pairs keep only σ₁² + σ₂², while a pair's two epochs differ
+by a factor ~1.7 in σ on DR4 (the expected failure in `test_short_lag_task.py`).
+
+## Decisions (proposed)
+
+1. **The quiet stars leave the giants' noise model.** Drift, white noise, the noise's dependence on σ and the outlier
+   rate come from the giants. The quiet stars stay as what we learned from (the DR4 book's instrument chapter), not as
+   an input.
+2. **The bad-time windows stay as they are**: defined once from the ~300 000 stars of the first selection, described in
+   their own paper (Alexandre, 2026-12-05). Not re-estimated here.
+3. **The instrument is found by what a star cannot do**, not from a clean star:
+   - *shared timing*: what many stars do at the same moment (the drift; the windows, already fixed);
+   - *the instrument's own variables*: scan angle ψ, field of view, the CCD row and gating (from the transit id), the
+     epoch's flags. A star does not know how Gaia scanned it; across many stars with different scanning histories,
+     what follows these is the instrument;
+   - *the lag*: the instrument's white noise is the pair-difference variance at zero lag; the star's signal is how it
+     grows with the lag.
+4. **The reported error is tested within each star** (below): it is kept as a per-epoch weight only if it carries
+   information epoch by epoch.
+5. **The outliers are split by cause** (later; the DR4 book's "A likelihood that knows about dips"): a symmetric,
+   single-transit instrument term whose rate depends on the observing conditions, a one-sided bright term (flares:
+   minutes to an hour, one transit) and a one-sided faint, visit-level term (obscuration, eclipses), the last two with
+   rates that belong to the star or its class. First measure whether the outliers are asymmetric at all (step 3).
+   Any split is defined **once**, in R3's home (`instrument_model`: `likelihood_instrument`, `log_outlier`, the
+   `OUTLIER_*` constants), and used by both the instrument fit and the likelihood, so that ε keeps one meaning.
+
+## The model of a pair
+
+For pair k of star i, epochs 1 (FoV 1) and 2 (FoV 2) at lag λ_k:
+
+    d_k = y₁ − y₂ ~ (1 − ε) N(o_i, V_k) + ε Cauchy(o_i, V_k + w_k²),
+    V_k = v(σ₁, c₁) + v(σ₂, c₂) + S_i(λ_k),
+    v(σ, c) = s(σ) σ² + j²(c),          c = (ψ, FoV, CCD row, gating, flags; G and colour by bin),
+
+with o_i the star's field offset, S_i(λ) what the star's own signal adds over the lag (0 at λ = 0, growing with λ;
+per star, or per (G, colour, ℓ) with a star-level scatter), and the outlier term the likelihood's (`log_outlier`).
+
+**Why this separates the two.** Within one star, S_i is the same function of λ for every pair, and the star's
+granulation, oscillations or long secondary period do not know which epoch got the larger σ, or the scan angle. So:
+
+- **s(σ) from the within-star variation of σ.** Regress d_k² on σ₁² + σ₂² inside each star (the star's own intercept
+  absorbs S_i and j²). A slope near one: σ is a good per-epoch weight and s σ² + j² stands. Near zero: σ carries no
+  per-epoch information, and each star gets one variance, σ only labelling its brightness. In between, or curved: a
+  noise curve fitted within stars, which replaces giants-v1's curve across stars.
+- **j²(c) from the within-star variation of c**: the same, with ψ, the field, the CCD row and the flags.
+- **S_i from the lag**: the short and next lags now, more lags if needed (pairs across the spin and the visit).
+- **The stellar share of j** from the across-star part: the star-level intercepts at fixed G and colour against ℓ
+  (experiment 1's trend should sit there, not in s or j(c)).
+
+**Caveats.**
+
+- A dip makes the fractional photon error slightly larger (σ/F ∝ F^{−1/2}): negligible at T1's few-per-cent
+  amplitudes, but not zero.
+- For one star, ψ follows the scanning law, so it correlates with time. The ψ-dependence is identified only across
+  many stars.
+- At ν_max ≈ 20–30 µHz (periods ~10 h) part of the oscillation survives a 2 h difference, and granulation leaks into
+  the pairs at any ν_max. Step 4 measures how much; it may matter for the Kepler/TESS stars that read low above
+  3 µHz (DR4 book).
+
+## Steps
+
+| | Step | Where | Status |
+|---|---|---|---|
+| 1 | The short-lag task keeps each pair's two epochs' own σ, time, scan angle ψ, flag and transit id (`short_lag.star_pair_epochs`, `instrument_fit.short_lag_pair_epochs`, read by `short_lag.read_pair_rows`; σ and ψ in float32) | code | **built** 2026-12-05, tests pass; old shards refused by the reader |
+| 2 | Rerun the pairs: `dr4-short-lag-v2` (study 124, `STUDY124_RUN=pairs-v1`), v0's clean files, batches and 32 tasks on the inputs frozen for it in `dr4_inputs` (thermometer v5, clean `npe-pilot-v0`, base instrument for `j_applied`), and the table without the held-out sky as a check against giants-v1's | rusty, genx, Alexandre submits | **planned** 2026-12-05 as v2 (v1 went out on the old code by mistake and is cancelled) (to plan on rusty after the commit): 2 jobs, 33 tasks, 1 CPU each; worst 50 CPU-hours. Needs step 1's commit pushed first |
+| 3 | The within-star fit (the model above), first as two quick checks: (a) the slope of d² on σ₁² + σ₂² within stars, by (G, colour) bin; (b) the outlier asymmetry by bin: which epoch of an outlier pair departs (from its neighbours in time), and which
+way. It needs its own conversion from pairs to epochs: `instrument_fit.epoch_outlier_rate` assumes symmetric,
+independent epoch outliers, and an outlier shared by both fields cancels in d. Then the full fit | local | after 2 |
+| 4 | Injection: simulated giants with granulation and oscillations across ν_max and ℓ, a known s(σ), j(c) and outlier mix, through the same pairs and fit; checks that s and j(c) are recovered and the leak lands in S_i | local or genx | can start before 2 |
+| 5 | The instrument file giants-v2: drift by colour from the giants, j(c), s(σ) or the curve, ε by bin; an `InstrumentFit` version (R3's pattern) whose file records its version and inputs, and a new `INSTRUMENTS` entry in `dr4_inputs` (R2's) | code + one run | after 3, 4 |
+
+**Ceph (step 2).** The v0 run kept 903 546 stars. Each pair now carries 56 more bytes (two σ and two ψ in float32,
+two times in float64, two flags in int32, two transit ids in int64) beside its 16 (d, s²). The grid pilot's 300 giants
+have 27 pairs at the short lag and 14 at the next, 40 a star: ~2.6 GB over the run, in 32 shards of ~80 MB (one per
+task, as v0) plus the summary's two small files. Memory per task is
+unchanged in kind (one shard's stars at a time); the fit in step 3 reads the short lag only, and can subsample stars.
+
+## Open questions
+
+- **ψ in DR4's epoch photometry**: which convention (position angle of the scan direction, ICRS, east of north?).
+  Needs a row in `dr4_assumptions.md` before step 3 relies on it.
+- **The transit id's bit layout** beyond the field (`fov_of`: bits 15–16, register A5): the CCD row and the gating are
+  in it if DR4 follows DR3's layout. Confirm before decoding.
+- **The flags' meanings** (values 4, 16, 32, 128 and their sums seen on DR4).
+- **Do the quiet stars keep any role?** A null test for per-star correlated instrument noise was their last job; the ψ
+  and field dependence on the giants replaces it (decision 3). If step 3 finds a j(c) that only quiet stars could
+  confirm, revisit.
+- **Other classes.** The same principle applies to every class we fit noise for (dwarfs, binaries): the instrument
+  part from what all share, the astrophysical tails per class. Not in scope here.
+
+## Who
+
+**R5 and this note agree.** R5 records the windows' version in cleaned files and re-cleans the quiet stars before an
+instrument refit; it never re-estimates the windows (decision 2). Once the quiet stars leave the giants' model, R5's
+quiet-star refit serves only `bright-v0` (the stage's base until giants-v2 exists) and the book; whether R5 keeps that
+refit or only the windows' recording is for Alexandre once giants-v2 is accepted (the audit session will ask).
+
+The audit session owns R3 (the noise model's home) and R5 (the windows). This note proposes a new instrument version
+inside R3's home (`InstrumentModel`, `InstrumentFit`), not a second noise model; the code for steps 3 and 5 goes there.

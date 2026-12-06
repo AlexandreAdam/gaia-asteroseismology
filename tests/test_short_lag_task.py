@@ -66,6 +66,14 @@ def test_the_tasks_run_on_the_campaign_s_clean_files(project, tmp_path, monkeypa
     assert r["kept"] >= 1, r
     z = dict(np.load(tmp_path / "run" / "short-lag" / "short_lag_0000.npz"))
     assert z["short_count"].sum() == z["short_d"].size and np.all(np.isfinite(z["short_d"]))
+    for name in sl.LAGS:                          # each pair keeps its two epochs' own columns (giants_noise_v2.md)
+        assert np.allclose(z[f"{name}_sigma1"].astype(float) ** 2 + z[f"{name}_sigma2"].astype(float) ** 2, z[f"{name}_s2"],
+                           rtol=1e-6)
+        assert np.allclose(np.abs(z[f"{name}_t2"] - z[f"{name}_t1"]), sl.LAGS[name], atol=0.011)
+        assert np.all(z[f"{name}_transit1"] != z[f"{name}_transit2"])
+    rows = sl.read_pair_rows([tmp_path / "run" / "short-lag" / "short_lag_0000.npz"])
+    assert rows["d"].size == z["short_d"].size and rows["star"].max() == z["source_id"].size - 1
+    assert np.array_equal(rows["sigma1"], z["short_sigma1"])
     execute("short-lag-summary", run="s", stage="summary", index=0, count=1, output_root=tmp_path / "run",
             options={"from_stage": "short-lag", "from_count": 1})
     s = json.loads((tmp_path / "run" / "summary" / "summary.json").read_text())
@@ -300,3 +308,32 @@ def test_experiment_one_b_removes_a_trend_made_by_the_sky():
     assert split["trend"].shape == (2, 1, 1)
     for k in range(2):
         assert abs(split["trend"][k, 0, 0]) < max(3 * split["trend_err"][k, 0, 0], 0.2)
+
+
+def test_each_pair_keeps_its_two_epochs_oriented_by_field():
+    """``star_pair_epochs``: the epochs of ``star_pairs``' pairs, FoV 1's first whichever came first, in the same
+    order, so that d = y₁ − y₂ and s² = σ₁² + σ₂² epoch by epoch, with the scan angle, flag and transit carried along;
+    unsorted input is handled."""
+    lag = sl.LAGS["short"]
+    t = np.array([0.0, lag, 1.0, 1.0 + lag, 2.0, 5.0, 5.0 + lag])
+    fov = np.array([1, 2, 2, 1, 1, 2, 1])
+    y = np.array([0.3, 0.1, -0.2, 0.4, 0.0, 0.5, -0.5])
+    sig = np.array([1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0]) * 1e-3
+    psi, flag, tid = np.linspace(-1, 1, 7), np.arange(7) * 4, np.arange(7) + 100
+    o = np.array([3, 0, 6, 1, 5, 2, 4])                    # shuffled
+    d, s2 = sl.star_pairs(t[o], y[o], sig[o], fov[o])["short"]
+    e = sl.star_pair_epochs(t[o], fov[o], sig[o], psi[o], flag[o], tid[o])["short"]
+    assert np.allclose(d, [0.3 - 0.1, 0.4 - (-0.2), -0.5 - 0.5])
+    assert np.allclose(e["sigma1"].astype(float) ** 2 + e["sigma2"].astype(float) ** 2, s2, rtol=1e-6)
+    assert np.array_equal(e["transit1"], [100, 103, 106]) and np.array_equal(e["transit2"], [101, 102, 105])
+    assert np.allclose(e["psi1"], psi[[0, 3, 6]], atol=1e-6) and np.array_equal(e["flag2"], flag[[1, 2, 5]])
+    none = sl.star_pair_epochs(t, fov, sig)["short"]
+    assert np.all(np.isnan(none["psi1"])) and np.all(none["flag1"] == -1)
+
+
+def test_old_shards_without_epochs_are_refused(tmp_path):
+    """Shards from before the epochs were kept cannot feed the per-epoch fit: ``read_pair_rows`` says to rerun."""
+    np.savez(tmp_path / "old.npz", source_id=np.array([1]), G=np.array([10.0]), bp_rp=np.array([2.0]),
+             short_d=np.zeros(2), short_s2=np.ones(2), short_count=np.array([2]), short_start=np.array([0]))
+    with pytest.raises(ValueError, match="rerun short-lag"):
+        sl.read_pair_rows([tmp_path / "old.npz"])

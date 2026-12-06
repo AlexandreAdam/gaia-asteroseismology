@@ -733,13 +733,21 @@ def short_lag_pairs(t, y, sigma, fov, lag: float, tol: float = 0.01) -> tuple[np
     """One star's pairs of consecutive epochs ``lag`` ± ``tol`` days apart in different fields of view: the
     differences d = y(FoV 1) − y(FoV 2) (oriented by field, so that the fields' offset is one constant) and their
     reported variance σ₁² + σ₂² (``short_lag_jitter``)."""
-    t, y, sigma, fov = (np.asarray(v) for v in (t, y, sigma, fov))
-    o = np.argsort(t)
-    t, y, sigma, fov = t[o], y[o], sigma[o], fov[o]
-    dt = np.diff(t)
-    k = np.flatnonzero((np.abs(dt - lag) < tol) & (fov[1:] != fov[:-1]))
-    sign = np.where(fov[k] == 1, 1.0, -1.0)                     # y(FoV 1) − y(FoV 2), whichever came first
-    return sign * (y[k] - y[k + 1]), sigma[k] ** 2 + sigma[k + 1] ** 2
+    y, sigma = np.asarray(y, float), np.asarray(sigma, float)
+    i1, i2 = short_lag_pair_epochs(t, fov, lag, tol)
+    return y[i1] - y[i2], sigma[i1] ** 2 + sigma[i2] ** 2
+
+
+def short_lag_pair_epochs(t, fov, lag: float, tol: float = 0.01) -> tuple[np.ndarray, np.ndarray]:
+    """The epochs of ``short_lag_pairs``' pairs, as indices into the star's arrays as given: (FoV 1's epoch, FoV 2's
+    epoch) of each pair, in time order, whichever field came first. Lets a caller keep each epoch's own reported error,
+    time, scan angle, flags and transit with its pair (design ``giants_noise_v2.md``, step 1)."""
+    t, fov = np.asarray(t, float), np.asarray(fov)
+    o = np.argsort(t, kind="stable")
+    ts, fs = t[o], fov[o]
+    k = np.flatnonzero((np.abs(np.diff(ts) - lag) < tol) & (fs[1:] != fs[:-1]))
+    first_is_1 = fs[k] == 1
+    return o[np.where(first_is_1, k, k + 1)], o[np.where(first_is_1, k + 1, k)]
 
 
 def short_lag_jitter(pairs, outlier_scale: float = OUTLIER_SCALE, outlier_floor: float = OUTLIER_FLOOR,
