@@ -9,18 +9,20 @@ its median), with the reported errors σ_ki in the same units, at times t_ki, th
 **One star's likelihood.** Epoch i of star k, in bin b (G, colour) and sky pixel p (HEALPix level 4, nested, from the
 source_id), is
 
-    y_ki ~ (1 − ε_b) N(μ_k + d(t_ki), v_ki) + ε_b N(μ_k + d(t_ki), v_ki + o_ki²),
+    y_ki ~ (1 − ε_b) N(μ_k + d(t_ki), v_ki) + ε_b t_ν(μ_k + d(t_ki), v_ki + o_ki²),
     v_ki = s² σ_ki² + j_k²,   j_k = j₀(b) e^{η_p},
 
-with o_ki = max(k_o σ_ki, o_min) the outlier width (``InstrumentModel``'s) and d(t) the drift, one curve in time shared
+with o_ki = max(k_o σ_ki, o_min) the outlier width and t_ν the outlier component, the per-star likelihood's
+(``instrument_model``: a Cauchy, ν = 1, k_o = 10, o_min = 0.1; decision 1, 2026-12-05: ε is the same quantity where it
+is fitted and where the likelihood applies it; before, a Gaussian of width 10 σ without a floor), and d(t) the drift, one curve in time shared
 by every star, piecewise constant in bins of ``drift_bin`` days (G only; in relative flux an additive and a multiplicative
 drift are the same to first order). The star's mean μ_k is held at its EM value
 for the current parameters (``star_means``) and integrated out by Laplace,
 
-    log L_k = Σ_i log[(1 − ε) N(r_ki; 0, v_ki) + ε N(r_ki; 0, v_ki + o_ki²)] − ½ log Σ_i w_ki,
-    r_ki = y_ki − d(t_ki) − μ_k,   w_ki = (1 − γ_ki)/v_ki + γ_ki/(v_ki + o_ki²),
+    log L_k = Σ_i log[(1 − ε) N(r_ki; 0, v_ki) + ε t_ν(r_ki; 0, v_ki + o_ki²)] − ½ log Σ_i w_ki,
+    r_ki = y_ki − d(t_ki) − μ_k,   w_ki = (1 − γ_ki)/v_ki + γ_ki κ_ki/(v_ki + o_ki²),
 
-γ_ki the outlier probability of the epoch. The −½ log Σ w term is the mean's integral (flat prior): without it the
+γ_ki the outlier probability of the epoch and κ_ki its Student-t precision factor (``outlier_weight``). The −½ log Σ w term is the mean's integral (flat prior): without it the
 fitted variance would be low by (n − 1)/n.
 
 **The fit** (``fit_instrument``), by alternation:
@@ -106,6 +108,8 @@ code                math        meaning
 ``j0``              j₀(b)       jitter per (G, colour) bin [relative flux]
 ``eta``             η_p         log sky factor per level-4 pixel
 ``eps``             ε_b         outlier rate per bin
+``outlier_dof``     ν           the outlier component's degrees of freedom (1, the likelihood's Cauchy)
+``eps_epoch``       ε           a pair fit's ε per epoch (``epoch_outlier_rate``)
 ``scale``           s           error scale, a check only (1 in the likelihood)
 ``tau``             τ           prior width of η
 ``mu``              μ_k         a star's mean relative flux
@@ -130,7 +134,14 @@ from dataclasses import dataclass, field, replace
 
 import numpy as np
 
-from .instrument_model import OUTLIER_FLOOR, OUTLIER_SCALE, outlier_variance
+from .instrument_model import (
+    OUTLIER_DOF,
+    OUTLIER_FLOOR,
+    OUTLIER_SCALE,
+    log_outlier,
+    outlier_variance,
+    outlier_weight,
+)
 
 LEVEL = 4
 NPIX = 12 * 4**LEVEL
@@ -263,30 +274,31 @@ def _bin(values, edges) -> np.ndarray:
     return np.where((i >= 0) & (i < len(edges) - 1), i, -1)
 
 
-def _terms(r, sig2, o2, mask, j2, s2, eps):
-    """Per-epoch log mixture, γ and the mean's weight w; j2, s2, eps broadcast against (K, n)."""
+def _terms(r, sig2, o2, mask, j2, s2, eps, nu):
+    """Per-epoch log mixture, γ and the mean's weight w; j2, s2, eps broadcast against (K, n); ν the outlier
+    component's degrees of freedom (``instrument_model.log_outlier``)."""
     v = s2 * sig2 + j2
     good = np.log1p(-eps) - 0.5 * (LOG2PI + np.log(v) + r * r / v)
     vb = v + o2
-    bad = np.log(eps) - 0.5 * (LOG2PI + np.log(vb) + r * r / vb)
+    bad = np.log(eps) + log_outlier(r, vb, nu)
     lm = np.logaddexp(good, bad)
     g = np.exp(bad - lm)
-    w = (1 - g) / v + g / vb
+    w = (1 - g) / v + g * outlier_weight(r, vb, nu) / vb
     return np.where(mask, lm, 0.0), g, np.where(mask, w, 0.0)
 
 
-def star_loglikes(r, sig2, o2, mask, j2, s2, eps) -> np.ndarray:
+def star_loglikes(r, sig2, o2, mask, j2, s2, eps, nu) -> np.ndarray:
     """log L_k of every star at its mean (module docstring), (K,)."""
-    lm, _, w = _terms(r, sig2, o2, mask, j2, s2, eps)
+    lm, _, w = _terms(r, sig2, o2, mask, j2, s2, eps, nu)
     return lm.sum(axis=1) - 0.5 * np.log(w.sum(axis=1))
 
 
-def star_means(y, sig2, o2, mask, j2, s2, eps, iterations: int = 6) -> np.ndarray:
+def star_means(y, sig2, o2, mask, j2, s2, eps, nu, iterations: int = 6) -> np.ndarray:
     """μ_k by EM from the median (module docstring), (K,)."""
     ym = np.where(mask, y, np.nan)
     mu = np.nanmedian(ym, axis=1)
     for _ in range(iterations):
-        _, _, w = _terms(y - mu[:, None], sig2, o2, mask, j2, s2, eps)
+        _, _, w = _terms(y - mu[:, None], sig2, o2, mask, j2, s2, eps, nu)
         mu = (w * np.where(mask, y, 0.0)).sum(axis=1) / w.sum(axis=1)
     return mu
 
@@ -307,7 +319,13 @@ def _logit(p):
 
 
 def _expit(x):
-    return 1 / (1 + np.exp(-x))
+    from scipy.special import expit
+    return expit(x)
+
+
+def _rate(x):
+    """ε from its logit, kept in [10⁻¹², ½]: ε → 0 where no epoch needs the outlier component."""
+    return np.clip(_expit(x), 1e-12, 0.5)
 
 
 @dataclass(frozen=True)
@@ -334,9 +352,9 @@ def drift_edges(t, mask, width: float) -> np.ndarray:
     return lo + width * np.arange(n + 1) + np.r_[np.zeros(n), 1e-9]
 
 
-def _drift_step(y, mu, sig2, o2, mask, j2, s2, eps, tbin, nbin, d_old):
+def _drift_step(y, mu, sig2, o2, mask, j2, s2, eps, nu, tbin, nbin, d_old):
     """d per time bin from the stars' mean-weighted residuals, centred (module docstring, step 2)."""
-    _, _, w = _terms(y - d_old[tbin] - mu[:, None], sig2, o2, mask, j2, s2, eps)
+    _, _, w = _terms(y - d_old[tbin] - mu[:, None], sig2, o2, mask, j2, s2, eps, nu)
     W = np.bincount(tbin[mask], weights=w[mask], minlength=nbin)
     num = np.bincount(tbin[mask], weights=(w * (y - mu[:, None]))[mask], minlength=nbin)
     d = np.where(W > 0, num / np.where(W > 0, W, 1.0), 0.0)
@@ -526,7 +544,7 @@ class InstrumentFit:
             return cls(**{k: f[k] for k in f.files})
 
 
-def _bin_fit(r, sig2, o2, mask, fac2, start, fit_scale, weights=None):
+def _bin_fit(r, sig2, o2, mask, fac2, start, fit_scale, nu, weights=None):
     """(log j₀, logit ε[, log s]) maximising the bin's Σ w_k log L_k; each star's j² = j₀² fac2_k."""
     from scipy.optimize import minimize
     w = np.ones(r.shape[0]) if weights is None else weights
@@ -534,7 +552,7 @@ def _bin_fit(r, sig2, o2, mask, fac2, start, fit_scale, weights=None):
     def nll(x):
         j2 = np.exp(2 * x[0]) * fac2[:, None]
         s2 = np.exp(2 * x[2]) if fit_scale else 1.0
-        return -float(np.sum(w * star_loglikes(r, sig2, o2, mask, j2, s2, _expit(x[1]))))
+        return -float(np.sum(w * star_loglikes(r, sig2, o2, mask, j2, s2, _rate(x[1]), nu)))
 
     res = minimize(nll, start, method="Nelder-Mead",
                    options={"xatol": 1e-5, "fatol": 1e-4, "maxiter": 4000, "maxfev": 8000})
@@ -547,13 +565,13 @@ def _bin_fit(r, sig2, o2, mask, fac2, start, fit_scale, weights=None):
     return x, err
 
 
-def _pixel_step(r, sig2, o2, mask, j2_base, s2, eps, pixel, tau, grid, weights=None):
+def _pixel_step(r, sig2, o2, mask, j2_base, s2, eps, nu, pixel, tau, grid, weights=None):
     """η_p on ``grid``, refined by a parabola; the error from its curvature (module docstring, step 3)."""
     K = r.shape[0]
     w = np.ones(K) if weights is None else weights
     L = np.empty((grid.size, NPIX))
     for gi, e in enumerate(grid):
-        ll = star_loglikes(r, sig2, o2, mask, j2_base * np.exp(2 * e), s2, eps)
+        ll = star_loglikes(r, sig2, o2, mask, j2_base * np.exp(2 * e), s2, eps, nu)
         L[gi] = np.bincount(pixel, weights=w * ll, minlength=NPIX)
     L -= grid[:, None] ** 2 / (2 * tau**2)
     k = np.clip(np.argmax(L, axis=0), 1, grid.size - 2)
@@ -568,10 +586,10 @@ def _pixel_step(r, sig2, o2, mask, j2_base, s2, eps, pixel, tau, grid, weights=N
     return eta, err
 
 
-def _excess_step(r, sig2, o2, mask, j2, s2, eps, frac, nodes):
+def _excess_step(r, sig2, o2, mask, j2, s2, eps, nu, frac, nodes):
     """Each star's probability of a variability of its own and its posterior mean x² (module docstring)."""
-    l0 = star_loglikes(r, sig2, o2, mask, j2, s2, eps)
-    lm = np.stack([star_loglikes(r, sig2, o2, mask, j2 + x * x, s2, eps) for x in nodes])
+    l0 = star_loglikes(r, sig2, o2, mask, j2, s2, eps, nu)
+    lm = np.stack([star_loglikes(r, sig2, o2, mask, j2 + x * x, s2, eps, nu) for x in nodes])
     l1 = np.logaddexp.reduce(lm, axis=0) - np.log(len(nodes))
     var, quiet = np.log(frac) + l1, np.log1p(-frac) + l0
     gamma = np.exp(var - np.logaddexp(var, quiet))
@@ -581,7 +599,8 @@ def _excess_step(r, sig2, o2, mask, j2, s2, eps, frac, nodes):
 
 def fit_instrument(stars: QuietStars, g_edges=G_EDGES, colour_edges=COLOUR_EDGES, *, sky: bool = True,
                    fit_scale: bool = False, iterations: int = 4, tau: float = 0.5, min_stars: int = 20,
-                   outlier_scale: float = 10.0, outlier_floor: float = 0.0,
+                   outlier_scale: float = OUTLIER_SCALE, outlier_floor: float = OUTLIER_FLOOR,
+                   outlier_dof: float = OUTLIER_DOF,
                    eta_grid=None, drift_bin: float = 0.0, star_excess: bool = False, excess_range=(1e-4, 1e-2),
                    excess_nodes: int = 8, log=print) -> InstrumentFit:
     """The alternation of the module docstring; bins with fewer than ``min_stars`` stars are left unfitted (NaN).
@@ -598,6 +617,7 @@ def fit_instrument(stars: QuietStars, g_edges=G_EDGES, colour_edges=COLOUR_EDGES
     pixel = stars.pixel
     nG, nC = len(g_edges) - 1, len(colour_edges) - 1
     sig2, o2 = stars.sigma**2, outlier_variance(stars.sigma, outlier_scale, outlier_floor)
+    nu = float(outlier_dof)
     o2 = np.where(stars.mask, o2, 1.0)
     sig2 = np.where(stars.mask, sig2, 1.0)
     y = np.where(stars.mask, stars.y, 0.0)
@@ -643,13 +663,13 @@ def fit_instrument(stars: QuietStars, g_edges=G_EDGES, colour_edges=COLOUR_EDGES
         j2 = (j0[gb, cb] * np.exp(eta[pixel])) ** 2 + extra
         s2 = (scale[gb, cb] ** 2) if fit_scale else np.ones(gb.size)
         e = eps[gb, cb][:, None]
-        mu = star_means(y - d[tbin], sig2, o2, mask, j2[:, None], s2[:, None], e)
+        mu = star_means(y - d[tbin], sig2, o2, mask, j2[:, None], s2[:, None], e, nu)
         if drift_bin > 0:
-            d, d_err = _drift_step(y, mu, sig2, o2, mask, j2[:, None], s2[:, None], e, tbin, nbin, d)
-            mu = star_means(y - d[tbin], sig2, o2, mask, j2[:, None], s2[:, None], e)
+            d, d_err = _drift_step(y, mu, sig2, o2, mask, j2[:, None], s2[:, None], e, nu, tbin, nbin, d)
+            mu = star_means(y - d[tbin], sig2, o2, mask, j2[:, None], s2[:, None], e, nu)
         r = np.where(mask, y - d[tbin] - mu[:, None], 0.0)
         if star_excess:
-            gamma, x2 = _excess_step(r, sig2, o2, mask, (j2 - extra)[:, None], s2[:, None], e,
+            gamma, x2 = _excess_step(r, sig2, o2, mask, (j2 - extra)[:, None], s2[:, None], e, nu,
                                      variable[gb, cb], nodes)
             for g in range(nG):
                 for c in range(nC):
@@ -665,14 +685,14 @@ def fit_instrument(stars: QuietStars, g_edges=G_EDGES, colour_edges=COLOUR_EDGES
                     continue
                 start = [np.log(j0[g, c]), _logit(eps[g, c])] + ([np.log(scale[g, c])] if fit_scale else [])
                 x, err = _bin_fit(r[sel], sig2[sel], o2[sel], mask[sel], np.exp(2 * eta[pixel[sel]]), start, fit_scale,
-                                  weights[sel])
-                j0[g, c], eps[g, c], j0_err[g, c] = np.exp(x[0]), _expit(x[1]), err[0]
+                                  nu, weights[sel])
+                j0[g, c], eps[g, c], j0_err[g, c] = np.exp(x[0]), _rate(x[1]), err[0]
                 if fit_scale:
                     scale[g, c], scale_err[g, c] = np.exp(x[2]), err[2]
         if sky:
             s2 = (scale[gb, cb] ** 2) if fit_scale else np.ones(gb.size)
             eta, eta_err = _pixel_step(r, sig2, o2, mask, (j0[gb, cb] ** 2)[:, None], s2[:, None],
-                                       eps[gb, cb][:, None], pixel, tau, np.asarray(eta_grid, float), weights)
+                                       eps[gb, cb][:, None], nu, pixel, tau, np.asarray(eta_grid, float), weights)
             eta = np.where(n_pixel > 0, eta, 0.0)
             centre = float(np.sum(n_pixel * eta) / max(n_pixel.sum(), 1))
             eta = np.where(n_pixel > 0, eta - centre, 0.0)
@@ -723,7 +743,7 @@ def short_lag_pairs(t, y, sigma, fov, lag: float, tol: float = 0.01) -> tuple[np
 
 
 def short_lag_jitter(pairs, outlier_scale: float = OUTLIER_SCALE, outlier_floor: float = OUTLIER_FLOOR,
-                     interval: bool = True) -> dict:
+                     interval: bool = True, outlier_dof: float = OUTLIER_DOF) -> dict:
     """The jitter of a set of stars from their short-lag pairs (lab notebook A46, "The giants as their own
     calibrators"). Across a lag of hours a T1 giant's signal (days) barely changes, so each pair's difference is the
     two epochs' white noise and the fields' offset o_k of star k, with the instrument fit's outlier mixture (an outlier
@@ -737,8 +757,9 @@ def short_lag_jitter(pairs, outlier_scale: float = OUTLIER_SCALE, outlier_floor:
     log |d|, not d²), (j, ε) by maximum likelihood, j's 1σ interval from the profile. A large ε (above a few percent)
     says the pairs are not white: a signal changing over the lag has been pushed into the outliers. A signal that does change
     over the lag adds to j; compared at two lags (``LAGS``), it shows as a j growing with the lag. ``pairs``: a list of
-    (d, s²) per star. Returns j, its interval (the profile's; skipped with ``interval`` False), ε, the number of
-    stars and pairs."""
+    (d, s²) per star. Returns j, its interval (the profile's; skipped with ``interval`` False), ε (a pair's), ε per
+    epoch (``epoch_outlier_rate``: the likelihood's ε, comparable with the quiet stars'), the number of stars and
+    pairs. The outlier component is the likelihood's (``instrument_model.log_outlier``, ν = ``outlier_dof``)."""
     from scipy.optimize import minimize
     ds, ss, ws = [], [], []
     for d, s2 in pairs:
@@ -749,7 +770,8 @@ def short_lag_jitter(pairs, outlier_scale: float = OUTLIER_SCALE, outlier_floor:
         ss.append(s2)
         ws.append(np.full(d.size, (d.size - 1.0) / d.size))
     if not ds:
-        return {"j": float("nan"), "lo": float("nan"), "hi": float("nan"), "eps": float("nan"), "stars": 0, "pairs": 0}
+        return {"j": float("nan"), "lo": float("nan"), "hi": float("nan"), "eps": float("nan"),
+                "eps_epoch": float("nan"), "stars": 0, "pairs": 0}
     d, s2, w = np.concatenate(ds), np.concatenate(ss), np.concatenate(ws)
     o2 = outlier_variance(np.sqrt(s2), outlier_scale, outlier_floor)
 
@@ -757,9 +779,8 @@ def short_lag_jitter(pairs, outlier_scale: float = OUTLIER_SCALE, outlier_floor:
         j2 = 10 ** (2 * (x[0] if lj is None else lj))
         eps = _expit(x[-1])
         v = (s2 + 2 * j2) * w
-        good = np.log1p(-eps) - 0.5 * (np.log(v) + d * d / v)
-        vb = v + o2                                   # the Cauchy's scale², in the Gaussian's units (2π folded in)
-        bad = np.log(eps) + 0.5 * np.log(2 / np.pi) - 0.5 * np.log(vb) - np.log1p(d * d / vb)
+        good = np.log1p(-eps) - 0.5 * (LOG2PI + np.log(v) + d * d / v)
+        bad = np.log(eps) + log_outlier(d, v + o2, outlier_dof)
         return -float(np.sum(np.logaddexp(good, bad)))
 
     bounds = [(-6.0, -1.0), (_logit(1e-4), _logit(0.5))]
@@ -771,14 +792,22 @@ def short_lag_jitter(pairs, outlier_scale: float = OUTLIER_SCALE, outlier_floor:
     lj, le = best.x
     if not interval:                                        # the value alone (the error table's thousands of fits)
         return {"j": float(10**lj), "lo": float("nan"), "hi": float("nan"), "eps": float(_expit(le)),
-                "stars": len(ds), "pairs": int(d.size), "at_edge": bool(lj <= -5.99)}
+                "eps_epoch": epoch_outlier_rate(_expit(le)), "stars": len(ds), "pairs": int(d.size),
+                "at_edge": bool(lj <= -5.99)}
     grid = np.clip(lj + np.linspace(-0.15, 0.15, 121), -6.0, -1.0)
     prof = np.array([minimize(lambda e, g=g: nll([g, e[0]]), [le], method="L-BFGS-B", bounds=bounds[1:]).fun
                      for g in grid])
     inside = grid[prof <= best.fun + 0.5]
     lo, hi = (inside.min(), inside.max()) if inside.size else (lj, lj)
     return {"j": float(10**lj), "lo": float(10**lo), "hi": float(10**hi), "eps": float(_expit(le)),
-            "stars": len(ds), "pairs": int(d.size), "at_edge": bool(lj <= -5.99)}
+            "eps_epoch": epoch_outlier_rate(_expit(le)), "stars": len(ds), "pairs": int(d.size),
+            "at_edge": bool(lj <= -5.99)}
+
+
+def epoch_outlier_rate(eps_pair) -> np.ndarray:
+    """ε per epoch from ε per pair: a pair is an outlier when either of its epochs is, ε_pair = 1 − (1 − ε)², so
+    ε = 1 − (1 − ε_pair)^½ (≈ ε_pair/2), the rate the likelihood applies to each epoch."""
+    return 1.0 - np.sqrt(1.0 - np.asarray(eps_pair, float))
 
 
 def zero_lag(short: dict, long: dict, lags=LAGS) -> dict:

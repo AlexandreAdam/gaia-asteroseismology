@@ -1,7 +1,7 @@
 # One source of truth per concept (PLAN T1.28)
 
-Status: **accepted** 2026-12-05 (Alexandre: "Go, R1 first"). Decision 4 is **accepted** (whole sky); decisions 1–3 are
-still **proposed**.
+Status: **accepted** 2026-12-05 (Alexandre: "Go, R1 first"). Decisions 1 (the outlier shape) and 4 (whole sky) are
+**accepted**; decisions 2 and 3 are still **proposed**.
 
 ## Why
 
@@ -62,6 +62,38 @@ The project's rules (CLAUDE.md) apply:
      with the trained networks; the simulator's outliers (`simulation`), the truth the likelihood is tested against.
    - Left for R2: the stage stores the scalar jitter, 0 under a noise curve, and the star sheets (studies 112, 118,
      126) rebuild the noise from it. They should rebuild the star's instrument from the recorded instrument file.
+   - The rewrite (2026-12-05, decision 1 accepted): the fits that measure ε use the likelihood's outlier component
+     (`instrument_model.log_outlier`, the numpy twin of `star_likelihood._log_outlier`, tested equal): the quiet-star
+     fit (`fit_instrument`, default ν = 1, k = 10, o_min = 0.1; before, a Gaussian of 10 σ without a floor) and the
+     giants' pair fit (`short_lag_jitter`, which already had the Cauchy). A pair fit's ε is a pair's; its per-epoch
+     rate is `epoch_outlier_rate`, 1 − (1 − ε_pair)^½. Results change at the next `instrument-fit` (R5's run).
+   - **The local checks (2026-12-05)** on the instrument fit's own input (`dr4-campaign-v0/quiet/epochs.npz`, 309 638
+     quiet stars, cleaned before the common windows were dropped, audit B3) and the two pilots' 1 184 giants (none
+     in the held-out sky):
+     - *The shape* (41 113 quiet stars fitted both ways): under the Cauchy, ε falls from 2–14 % to 0.7–2 % and j₀
+       rises by 25–40 % in most bins (the G 10.8–11.6 bin, the gate feature's, the other way: 2.1–3.6 ppt under the
+       Gaussian, 1.2–1.5 under the Cauchy); the sky map's spread falls from 0.36 to 0.12 and the two maps correlate
+       at 0.32; the drift does not move (correlation 0.997). The quiet stars' residuals have a shoulder of a few to
+       tens of σ that neither component describes: the Gaussian of 10 σ takes it as outliers, the Cauchy of 0.1 (100 σ
+       for a bright star) leaves it to the core. That check had the star-excess model off.
+     - *The full refit* (study 128, the DR4 book's section on the likelihood's outliers; all 309 638 stars, the in-use
+       configuration with the star-excess model, under the Cauchy): ε 0.10–0.93 % against 0.56–5.1 % in use; j₀ up by
+       a factor 1.01–1.10 only; the sky map unchanged (correlation 0.97 with the map in use, η's rms 0.10 in both). The
+       shoulder goes into the stars' own excess (33–74 % of the stars carry some, by bin, against 29–73 % in use),
+       not into j₀ or η. Four passes leave that share still rising, in both fits.
+     - *The drift by colour* (Cauchy, 30-day bins, separate fits): BP − RP < 0.85, 0.85–1.3, 1.3–1.6 and > 1.6 give
+       drifts of rms 0.09, 0.06, 0.09 and 0.15 ppt whose differences are 0.08–0.20 ppt rms against errors of about
+       0.01 ppt per bin (χ²/n 30–95); the reddest group's drift correlates at −0.37 with the bluest's. **The drift is
+       chromatic**: the quiet stars' all-colour curve does not apply to red giants.
+     - *ε*: the giants' per-epoch ε from their pairs is 0.2–0.9 % (3 × 3 bins of G and colour), the red quiet stars'
+       (1.3–1.6, > 1.6) 0.7–2.4 % under the same Cauchy. A pair's difference cancels an outlier common to both of a
+       transit's fields, so the pairs' ε is a lower bound.
+     - *The sky pattern*: each giant's white noise from its pairs, against its cell's median, regressed on the base
+       instrument's η at its pixel (`dr4-bright-grid-v0`): slope −0.09 ± 0.15 (1 if the giants' noise followed e^η);
+       η's spread at the giants is 0.10, so the lever is small.
+   - Open (Alexandre, 2026-12-05: "we have not settled yet the proper way to fit the noise model"): the shoulder,
+     the chromatic drift (the giants need a drift at their colours), the sky pattern's form for the giants, and
+     whether ε comes from the giants' own epochs.
 4. **R4.** First the copies removed (no result changes), then the amplitude prior (results change).
 5. **R5.** Its last step is a cluster run: re-clean the quiet stars and refit the instrument. It is planned for
    Alexandre to submit.
@@ -77,10 +109,11 @@ The project's rules (CLAUDE.md) apply:
 
 ## Decisions
 
-Decisions 1–3 are proposed; 4 is accepted.
+Decisions 2 and 3 are proposed; 1 and 4 are accepted.
 
-1. **The outlier shape:** the likelihood's Cauchy (floor 0.1), with ε refitted under it. The likelihood is what was
-   validated.
+1. **The outlier shape** (**accepted** 2026-12-05, Alexandre: "align the meaning of epsilon and centralize as much as
+   possible the concepts"): the fits that measure ε use the likelihood's Cauchy (floor 0.1), ε refitted under it at
+   R5's run. The shape itself is not settled (R3's checks).
 2. **The amplitude prior:** the fits use `t1-dr4`'s flat-in-log A, as the model book's B6.1 and B7.3 already say. Every
    star's integral changes a little, faint stars most.
 3. **The prior in tasks:** no default; every run names its prior. Old studies name `t1-v1`.

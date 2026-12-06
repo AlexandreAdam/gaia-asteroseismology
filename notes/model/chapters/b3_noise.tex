@@ -62,8 +62,9 @@ The reported errors are taken as they are, with no scale on them: where the floo
 $\sigma_j$ is nearly degenerate with a $j$ free in $G$, which absorbs it. Until the instrument's fit estimates it, $j=0$.
 
 \textbf{How $j$ is fitted.} On quiet stars (dwarfs and subgiants of $G$ 7.5--13.5, whose own variability is far below the
-floor), with the same outlier mixture as the giants: epoch $i$ of star $k$ is
-$(1-\epsilon_b)\,\N(\mu_k,v_{ki})+\epsilon_b\,\N(\mu_k,v_{ki}+o_{ki}^2)$, $v_{ki}=\sigma_{ki}^2+j_k^2$, with
+floor), with the giants' likelihood's outlier mixture, Eq.~\eqref{eq:outliers} with its Cauchy ($\nu=1$, $k=10$,
+$o_{\min}=0.1$), so that $\epsilon$ is the same quantity where it is fitted and where it is applied: epoch $i$ of star
+$k$ is $(1-\epsilon_b)\,\N(\mu_k,v_{ki})+\epsilon_b\,t_1(\mu_k,v_{ki}+o_{ki}^2)$, $v_{ki}=\sigma_{ki}^2+j_k^2$, with
 $j_k=j_0(b)\,e^{\eta_p}$ and the drift $d(t_{ki})$ added to the mean: a level $j_0$ and an outlier rate $\epsilon_b$ per bin $b$ of $G$ and colour, and a sky factor
 per HEALPix level-4 pixel $p$ shared across $G$ and colour. Each star's mean $\mu_k$ is integrated out by Laplace; the drift, the bins'
 $(j_0,\epsilon)$ and the pixels' $\eta$ are fitted in turn, $\eta$ with a weak prior $\N(0,0.5^2)$ and centred over the

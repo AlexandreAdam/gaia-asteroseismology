@@ -9,13 +9,14 @@ PIXELS = np.array([5, 100, 700, 1500, 2300, 3000])
 ETA = np.array([-0.3, -0.1, 0.0, 0.1, 0.2, 0.4])
 EDGES = (8.0, 10.0, 12.0, 13.5)
 J0 = np.array([0.0012, 0.0009, 0.0007])
+GAUSS = {"outlier_floor": 0.0, "outlier_dof": np.inf}   # the shape ``simulate`` plants: Gaussian, 10 σ, no floor
 
 
 def drift(t):
     return 1e-3 * np.sin(2 * np.pi * t / 400.0) + 5e-4 * (t > 1200)
 
 
-def simulate(per_pixel=300, n=70, eps=0.02, scale=1.0, seed=0, with_drift=False):
+def simulate(per_pixel=300, n=70, eps=0.02, scale=1.0, seed=0, with_drift=False, cauchy=False):
     rng = np.random.default_rng(seed)
     K = per_pixel * PIXELS.size
     p = np.repeat(np.arange(PIXELS.size), per_pixel)
@@ -26,7 +27,11 @@ def simulate(per_pixel=300, n=70, eps=0.02, scale=1.0, seed=0, with_drift=False)
     j = J0[gbin] * np.exp(ETA[p] - np.average(ETA, weights=np.bincount(p)))
     e = rng.standard_normal((K, n)) * np.sqrt((scale * sig) ** 2 + j[:, None] ** 2)
     bad = rng.random((K, n)) < eps
-    e[bad] += rng.standard_normal(bad.sum()) * 10 * sig[bad]
+    if cauchy:                                # the likelihood's: a Cauchy of scale (v + max(10 σ, 0.1)²)^½
+        v = (scale * sig) ** 2 + j[:, None] ** 2
+        e[bad] = rng.standard_cauchy(bad.sum()) * np.sqrt(v + np.maximum(10 * sig, 0.1) ** 2)[bad]
+    else:
+        e[bad] += rng.standard_normal(bad.sum()) * 10 * sig[bad]
     t = np.sort(rng.uniform(0, 2000, (K, n)), axis=1)
     y = 1 + rng.normal(0, 0.01, K)[:, None] + e + (drift(t) if with_drift else 0.0)
     stars = fit.QuietStars(sid, G, np.full(K, 1.0), y, sig, np.ones((K, n), bool), t)
@@ -35,7 +40,7 @@ def simulate(per_pixel=300, n=70, eps=0.02, scale=1.0, seed=0, with_drift=False)
 
 def test_recovers_planted_jitter_sky_and_outliers():
     stars, eta = simulate()
-    m = fit.fit_instrument(stars, EDGES, (0.0, 2.0), iterations=3, log=lambda *_: None)
+    m = fit.fit_instrument(stars, EDGES, (0.0, 2.0), iterations=3, log=lambda *_: None, **GAUSS)
     np.testing.assert_allclose(m.j0[:, 0], J0, rtol=0.03)
     np.testing.assert_allclose(m.eta[PIXELS], eta, atol=0.04)
     assert np.all(np.abs(m.eta[PIXELS] - eta) < 4 * m.eta_error[PIXELS])
@@ -44,9 +49,21 @@ def test_recovers_planted_jitter_sky_and_outliers():
     assert np.all(m.j0_error[:, 0] < 0.02)
 
 
+
+def test_the_default_fit_is_the_likelihoods_outlier_component():
+    """Decision 1 (2026-12-05): by default the fit's outlier component is the per-star likelihood's (a Cauchy of width
+    max(10 σ, 0.1)), so the ε it fits is the one the likelihood applies; outliers drawn from it are recovered."""
+    from gaia_asteroseismology.star_inference.instrument_model import likelihood_instrument
+    stars, eta = simulate(cauchy=True, seed=1)
+    m = fit.fit_instrument(stars, EDGES, (0.0, 2.0), iterations=3, log=lambda *_: None)
+    np.testing.assert_allclose(m.j0[:, 0], J0, rtol=0.03)
+    np.testing.assert_allclose(m.eps[:, 0], 0.02, atol=0.006)
+    inst = m.instrument_for(int(stars.source_id[0]), 11.0, 1.0, likelihood_instrument())
+    assert inst.outlier_dof == 1.0 and inst.outlier_floor == 0.1
+
 def test_recovers_a_planted_drift_and_the_jitter_beside_it():
     stars, _ = simulate(per_pixel=200, with_drift=True, seed=3)
-    m = fit.fit_instrument(stars, EDGES, (0.0, 2.0), iterations=3, drift_bin=40.0, log=lambda *_: None)
+    m = fit.fit_instrument(stars, EDGES, (0.0, 2.0), iterations=3, drift_bin=40.0, log=lambda *_: None, **GAUSS)
     curve = m.drift_curve()
     centres = 0.5 * (curve.edges[1:] + curve.edges[:-1])
     # the truth averaged over each bin, less its mean over the epochs (the stars' means absorb a constant)
@@ -58,7 +75,7 @@ def test_recovers_a_planted_drift_and_the_jitter_beside_it():
     assert np.sqrt(np.mean(pull**2)) < 1.5 and np.max(np.abs(pull)) < 4.5
     np.testing.assert_allclose(m.j0[:, 0], J0, rtol=0.03)
     # without the drift step the jitter swallows it
-    plain = fit.fit_instrument(stars, EDGES, (0.0, 2.0), iterations=2, log=lambda *_: None)
+    plain = fit.fit_instrument(stars, EDGES, (0.0, 2.0), iterations=2, log=lambda *_: None, **GAUSS)
     assert plain.j0[0, 0] > 1.1 * J0[0] and plain.drift_curve() is None
     assert curve(np.array([-10.0, 5000.0]), [0, 0]).tolist() == [curve.values[0], curve.values[-1]]
     with pytest.raises(ValueError, match="G only"):
@@ -69,7 +86,7 @@ def test_recovers_a_planted_drift_and_the_jitter_beside_it():
 
 def test_error_scale_check_recovers_a_scale_where_the_errors_vary():
     stars, _ = simulate(per_pixel=150, scale=1.3, seed=1)
-    m = fit.fit_instrument(stars, EDGES, (0.0, 2.0), iterations=2, fit_scale=True, log=lambda *_: None)
+    m = fit.fit_instrument(stars, EDGES, (0.0, 2.0), iterations=2, fit_scale=True, log=lambda *_: None, **GAUSS)
     # where σ matters (the faint bins) s is recovered; at the bright end, where the floor dominates, it is degenerate
     # with j₀ (A46, "No error scale"): its error in log s is large, whatever value it lands on
     for g in (1, 2):

@@ -56,3 +56,27 @@ def test_instrument_jitter_constant_and_map():
 def test_jitter_map_may_use_the_magnitude():
     inst = InstrumentModel(jitter_map=lambda u, G: 0.001 * (G - 10.0))
     assert inst.jitter_at(np.array([1.0, 0.0, 0.0]), G=12.0) == pytest.approx(0.002)
+
+
+def test_the_outlier_density_is_the_likelihoods():
+    """Decision 1 (design/single_source_of_truth.md, R3): the numpy outlier density and weight that the instrument
+    fits use are the per-star likelihood's (JAX) for a Cauchy, a Student-t and a Gaussian."""
+    import jax.numpy as jnp
+
+    from gaia_asteroseismology.star_inference import star_likelihood as sl
+    from gaia_asteroseismology.star_inference.instrument_model import log_outlier, outlier_weight
+    x = np.array([-0.3, -0.01, 0.0, 2e-3, 0.05, 1.2])
+    var = np.array([1e-6, 1e-2, 4e-4, 1e-2, 2.5e-3, 1e-2])
+    for nu in (1.0, 4.0, np.inf):
+        np.testing.assert_allclose(log_outlier(x, var, nu), np.asarray(sl._log_outlier(jnp.asarray(x), jnp.asarray(var),
+                                                                                         jnp.full(6, nu))), rtol=1e-6)
+        np.testing.assert_allclose(outlier_weight(x, var, nu),
+                                   np.asarray(sl._outlier_weight(jnp.asarray(x), jnp.asarray(var), jnp.full(6, nu))),
+                                   rtol=1e-6)
+
+
+def test_a_pairs_outlier_rate_is_two_epochs():
+    """ε per epoch from a pair fit's ε: a pair is an outlier when either epoch is."""
+    from gaia_asteroseismology.star_inference.instrument_fit import epoch_outlier_rate
+    eps = np.array([0.0, 0.01, 0.05])
+    np.testing.assert_allclose(epoch_outlier_rate(1 - (1 - eps) ** 2), eps, atol=1e-12)

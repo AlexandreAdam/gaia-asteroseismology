@@ -35,8 +35,10 @@ once (M5b); in a single star's likelihood they are fixed **inputs**, collected h
 Until M5b estimates them, the defaults are neutral: j = 0, no outliers, no drift, no bad
 epochs. **The likelihood's outlier component** is fixed here once (``OUTLIER_SCALE``, ``OUTLIER_FLOOR``,
 ``OUTLIER_DOF``: a Cauchy of width max(10 σ_j, 0.1), lab notebook A37), and every per-star likelihood starts from
-``likelihood_instrument`` (design/single_source_of_truth.md, R3); the instrument fit's own outlier component and the
-network's input mixture (``amortized.input_mixture``, frozen with the trained networks) are separate on purpose. A per-star *excess* noise, beyond the instrument's, is a separate, provisional object-level
+``likelihood_instrument`` (design/single_source_of_truth.md, R3). The fits that measure ε, on the quiet stars
+(``instrument_fit.fit_instrument``) and on the giants' pairs (``short_lag_jitter``), use the same component
+(``log_outlier``), so that ε means one thing wherever it is fitted or applied (decision 1, 2026-12-05); the network's
+input mixture (``amortized.input_mixture``, frozen with the trained networks) is separate on purpose. A per-star *excess* noise, beyond the instrument's, is a separate, provisional object-level
 term (``noise_models.StarNoise``, off by default; whether it is needed is the subject of a
 miscalibration study).
 
@@ -174,6 +176,30 @@ def likelihood_instrument(outlier_rate: float = 0.0, outlier_floor: float = OUTL
 def outlier_variance(sigma, outlier_scale: float, outlier_floor: float) -> np.ndarray:
     """o² = max(k σ, o_min)²: an outlier row's extra variance."""
     return np.maximum(outlier_scale * np.asarray(sigma, float), outlier_floor) ** 2
+
+
+def log_outlier(x, var, nu) -> np.ndarray:
+    """log t_ν(x; 0, var), the outlier component's density at residual x with scale² ``var`` (a Gaussian where ν = ∞):
+    the one form the fits on the quiet stars and on the giants' pairs use, the per-star likelihood's in numpy
+    (``star_likelihood._log_outlier``, JAX, checked against it)."""
+    from scipy.special import gammaln
+    x, var = np.asarray(x, float), np.asarray(var, float)
+    nu = np.broadcast_to(np.asarray(nu, float), np.broadcast_shapes(x.shape, var.shape, np.shape(nu)))
+    finite = np.isfinite(nu)
+    n = np.where(finite, nu, 1.0)
+    student = (gammaln(0.5 * (n + 1)) - gammaln(0.5 * n) - 0.5 * np.log(n * np.pi * var)
+               - 0.5 * (n + 1) * np.log1p(x * x / (n * var)))
+    gauss = -0.5 * (np.log(2 * np.pi) + np.log(var) + x * x / var)
+    return np.where(finite, student, gauss)
+
+
+def outlier_weight(x, var, nu) -> np.ndarray:
+    """κ = (ν + 1)/(ν + x²/var), an outlier row's EM precision factor (1 where ν = ∞)."""
+    x, var = np.asarray(x, float), np.asarray(var, float)
+    nu = np.asarray(nu, float)
+    finite = np.isfinite(nu)
+    n = np.where(finite, nu, 1.0)
+    return np.where(finite, (n + 1) / (n + x * x / var), 1.0)
 
 
 def error_curve_variance(curve, sigma) -> np.ndarray:
