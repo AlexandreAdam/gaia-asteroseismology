@@ -62,6 +62,7 @@ def test_npe_is_stores_each_star_s_draws(survey, tmp_path, monkeypatch):
     st = stage["stars"]
     status = np.char.decode(st["status"].astype("S8"))
     assert set(status) <= {"ok", "flagged"} and stage["attrs"]["method"] == "npe-is"
+    assert (stage["attrs"]["common_windows"], stage["attrs"]["instrument_windows"]) == ("not-dr4", "none")   # R5
     assert np.all(st["draws_count"] == 128) and np.all(st["cells_count"] == 0)
     assert stage["draws"]["z"].shape == (4 * 128, 7) and stage["draws"]["z"].dtype == np.float32
     for i in range(4):

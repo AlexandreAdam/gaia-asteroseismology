@@ -26,7 +26,7 @@ The figures: per star one PNG, the whole light curve (an axis linear near the me
 108's qo01) and the deepest event's days, dip epochs in red; and contact sheets of ``PER_SHEET`` stars, in the score's
 order, to scan. Not in git (``data/eb_candidates/``): to share as files.
 
-The epochs in ``study_support.DR4_COMMON_DIMMING_WINDOWS`` are left out first: five windows of the mission (the largest BJD 2 457 150–156, where up
+The epochs in ``observations.common_dimming.DR4_COMMON_DIMMING_WINDOWS`` are left out first: five windows of the mission (the largest BJD 2 457 150–156, where up
 to 46 % of the quiet stars' epochs dim, deeper for fainter stars) when many stars dim at once, which DR4's flags do not
 mark; with them in, 882 of the first list's 1 412 candidates had a dip in the same ten days.
 
@@ -59,6 +59,8 @@ import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import study_support as support  # noqa: E402
+
+from gaia_asteroseismology.observations.common_dimming import in_common_dimming  # noqa: E402
 
 EPOCHS = support.DATA / "runs" / "dr4-campaign-v0" / "quiet" / "epochs.npz"
 CATALOGUE = support.DATA / "dr4_quiet_outliers.npz"
@@ -112,7 +114,7 @@ def build() -> tuple[dict, tuple]:
     inv = np.empty_like(order)
     inv[order] = np.arange(order.size)
     y, m, t = y[inv], m[inv].astype(bool), t[inv]
-    m &= support.outside_common_dimming(t)                      # the instrument's common dimming, left out
+    m &= ~in_common_dimming(t)                      # the instrument's common dimming, left out
     meas = [measure(t[i][m[i]], y[i][m[i]]) for i in range(sid.size)]
     ra, dec = position(sid)
     out = {"source_id": sid, "ra": ra, "dec": dec, "G": cat["G"][pick], "bp_rp": cat["bp_rp"][pick],

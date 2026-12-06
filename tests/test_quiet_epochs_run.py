@@ -75,6 +75,7 @@ def test_quiet_stars_reach_the_instrument_fit_through_the_dr4_path(tmp_path):
     with np.load(out / "quiet" / "epochs.npz") as f:
         got = {name: f[name] for name in f.files}
     assert json.loads((out / "quiet" / "summary.json").read_text())["stars"] == counts["stars"]
+    assert str(got.pop("common_windows")) == counts["common_windows_version"] == "dr4-w1"   # the version, carried (R5)
     where = {int(s): k for k, s in enumerate(arrays["source_id"])}
     for j, sid in enumerate(got["source_id"]):
         k = where[int(sid)]
@@ -91,3 +92,6 @@ def test_quiet_stars_reach_the_instrument_fit_through_the_dr4_path(tmp_path):
     assert fit["stars"] == counts["stars"] and (out / "fit" / "instrument.npz").exists()
     j0 = np.array(json.loads((out / "fit" / "summary.json").read_text())["j0"], dtype=float)
     assert np.isfinite(j0).sum() >= 3
+    from gaia_asteroseismology.star_inference.instrument_fit import InstrumentFit
+    assert InstrumentFit.from_npz(out / "fit" / "instrument.npz").windows() == "dr4-w1"
+    assert json.loads((out / "fit" / "summary.json").read_text())["common_windows"] == "dr4-w1"

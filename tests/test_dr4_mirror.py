@@ -577,10 +577,11 @@ def test_transits_outside_the_scan_law_are_dropped_and_counted(mirror, tmp_path)
 
 def test_the_instruments_common_windows_are_dropped_and_counted(mirror, tmp_path, monkeypatch):
     """DR4's common windows (2026-12-03: times when many stars dim, or scatter bright, at once, unmarked by DR4's
-    flags; register C7): the clean-up drops the transits inside them and counts them, unless told to keep them."""
+    flags; register C7): the clean-up drops the transits inside them and counts them, unless told to keep them; the
+    file's header and the counts record the version dropped, ``kept`` otherwise (T1.28 R5)."""
     from gaia_asteroseismology.observations import common_dimming
     from gaia_asteroseismology.observations import gaia_epochs as ge
-    from gaia_asteroseismology.observations.hdf5_files import read_lightcurves
+    from gaia_asteroseismology.observations.hdf5_files import common_windows_of, read_lightcurves
     from gaia_asteroseismology.observations.scan_law import ScanLaw
     from gaia_asteroseismology.simulation.dr4_files import commanded_scan_law_columns
     from gaia_asteroseismology.simulation.nominal_scanning_law import NominalScanningLaw
@@ -597,10 +598,11 @@ def test_the_instruments_common_windows_are_dropped_and_counted(mirror, tmp_path
     kept = ge.clean_file_from_batch(batch, src, law, tmp_path / "kept.h5", "DR4", drop_common_windows=False)
     t = np.concatenate([np.asarray(lc.t) for lc in read_lightcurves(tmp_path / "kept.h5").lightcurves])
     lo, hi = np.percentile(t, [40, 60]) + common_dimming.TIME_TO_BJD              # a window over the middle fifth
-    monkeypatch.setattr(common_dimming, "DR4_COMMON_DIMMING_WINDOWS", ((float(lo), float(hi)),))
-    monkeypatch.setattr(common_dimming, "DR4_COMMON_BRIGHT_WINDOWS", ())
+    monkeypatch.setitem(common_dimming.COMMON_WINDOWS, common_dimming.CURRENT_WINDOWS, (((float(lo), float(hi)),), ()))
     got = ge.clean_file_from_batch(batch, src, law, tmp_path / "clean.h5", "DR4")
     assert "in_common_windows" not in kept and got["in_common_windows"] > 0
+    assert (kept["common_windows"], got["common_windows"]) == ("kept", "dr4-w1")
+    assert [common_windows_of(tmp_path / f) for f in ("kept.h5", "clean.h5")] == ["kept", "dr4-w1"]
     t2 = np.concatenate([np.asarray(lc.t) for lc in read_lightcurves(tmp_path / "clean.h5").lightcurves])
     assert not np.any(common_dimming.in_common_windows(t2)) and np.any(common_dimming.in_common_windows(t))
     assert t2.size < t.size

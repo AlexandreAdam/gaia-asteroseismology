@@ -632,25 +632,32 @@ def term(stage: dict, i: int, log_density) -> float:
     return integrate(star_grid(star_cells(stage, i), stage["attrs"]["u_edges"]), log_density)
 
 
+ONE_PER_STAGE = {"prior": "priors", "common_windows": "light curves' common windows",
+                 "instrument_windows": "instruments' common windows"}     # attrs every shard of a stage file shares
+
+
 def merge(paths, out, accept=None) -> int:
     """Shard files into one, the ragged tables' starts rebased; duplicated stars (a shard rerun elsewhere) kept once,
     the first file's row winning. ``accept(i, stars)``, if given, is a mask of file i's rows that may enter (the others
-    leave the star to a later file). Raises if two files were run under different prior versions (``attrs["prior"]``;
-    files from before the attribute are not checked). Returns the number of stars."""
+    leave the star to a later file). Raises if two files were run under different prior versions (``attrs["prior"]``),
+    or on light curves or an instrument of different common windows (``common_windows``, ``instrument_windows``;
+    T1.28 R5); files from before an attribute are not checked for it. Returns the number of stars."""
     import h5py
     seen = set()
-    priors: dict[str, str] = {}
+    recorded: dict[str, dict[str, str]] = {k: {} for k in ONE_PER_STAGE}
     with h5py.File(out, "w") as h5:
         cells, lsp, draws, stars = (h5.create_group(g) for g in ("cells", "lsp", "draws", "stars"))
         for i, p in enumerate(paths):
             part = read(p)
             if not part.get("stars"):
                 continue
-            if "prior" in part["attrs"]:
-                v = part["attrs"]["prior"]
-                priors.setdefault(v.decode() if isinstance(v, bytes) else str(v), str(p))
-                if len(priors) > 1:
-                    raise ValueError(f"the files were run under different priors: {priors} (one stage file, one prior)")
+            for key, seen_values in recorded.items():
+                if key in part["attrs"]:
+                    v = part["attrs"][key]
+                    seen_values.setdefault(v.decode() if isinstance(v, bytes) else str(v), str(p))
+                    if len(seen_values) > 1:
+                        raise ValueError(f"the files were run under different {ONE_PER_STAGE[key]}: {seen_values} "
+                                         f"(one stage file, one {key})")
             for k, v in part["attrs"].items():
                 h5.attrs[k] = v
             c0 = cells["log_mass"].shape[0] if "log_mass" in cells else 0

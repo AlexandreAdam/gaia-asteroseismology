@@ -22,14 +22,40 @@ are fitted with the component the likelihood applies?
 The quiet stars are those of audit item B3's cleaning (before the common windows were dropped); R5 re-cleans them and
 refits on the cluster, so numbers may move a little there.
 
+**The cluster run** ``dr4-quiet-refit-v0`` (PLAN T1.28 R5; ``run()``; Alexandre submits). The instrument in use
+(``bright-v0``, and ``giants-v1`` built on it) was fitted on quiet stars whose clean-up kept DR4's common windows, while
+every giant since 2026-12-03 is cleaned with them dropped: the instrument absorbed dimming its stars no longer have. The run
+re-cleans the quiet stars with the current windows and refits them as ``bright-v0`` was fitted, under the likelihood's
+outlier component (R3), its files recording the windows' version (``common_windows``: ``dr4-w1``):
+
+  ===========  ===============  ===========================================================================
+  stage        task             what it does
+  ===========  ===============  ===========================================================================
+  clean-quiet  epochs-to-clean  study 83's 256 raw batches of the quiet stars (the mirror's, ``dr4-mirror-quiet-v0``)
+                                to clean files, the common windows ``dr4-w1`` dropped and counted; 6 batches a task,
+                                43 tasks
+  quiet        quiet-epochs     their G rows into the fit's input (``epochs.npz``, ~2 GB, one version or it raises)
+  instrument   instrument-fit   ``bright-v0``'s configuration: the whole sky, G bins split at 10.8 and 11.6, three
+                                colour bins, the star-excess model, the drift in 30-day bins, four passes, the scale
+                                check; the outliers the likelihood's Cauchy (the default since R3)
+  ===========  ===============  ===========================================================================
+
+Resources (rusty, ``genx``, 1 CPU a task; study 83's measured sizes): clean-quiet 43 × (8 GB, 1 h), quiet 1 × (16 GB,
+1 h), instrument 1 × (32 GB, 4 h; r1 took 2.5 h). Worst case 43 + 1 + 4 = 48 CPU-hours, no GPU; three jobs; the 43
+cleaning tasks run at once (under genx's 50 running jobs and 256 cores), so about 6 h of wall time. On ceph: 256 clean
+files of a few MB and 256 summaries in one directory, the input of ~2 GB, the instrument and its summary (~1 MB).
+
 Usage:
 
     python studies/128_likelihood_outliers_noise.py fit       # the two fits (about two hours, cached)
     python studies/128_likelihood_outliers_noise.py           # figures and numbers from the caches
+    gaia-seismo-jobs plan studies/128_likelihood_outliers_noise.py    # the cluster run (offline), for Alexandre
 """
 from __future__ import annotations
 
+import importlib.util
 import json
+import math
 import sys
 import time
 from pathlib import Path
@@ -87,6 +113,35 @@ def run_fits(which: str = "all"):
                                  "error": m.drift_error.tolist()}
             print(f"drift {lo}–{hi}: {k.size} stars, {time.time() - t0:.0f} s", flush=True)
         (OUT / "drift_colour.json").write_text(json.dumps(out))
+
+
+REFIT_NAME = "dr4-quiet-refit-v0"
+
+
+def _campaign():
+    """Study 83, for the quiet stars' inputs and its measured resources (read, never copied)."""
+    spec = importlib.util.spec_from_file_location("s83", Path(__file__).parent / "83_dr4_campaign.py")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def run():
+    """The cluster run (module docstring): the quiet stars re-cleaned with the current common windows and refitted."""
+    from gaia_asteroseismology.tasks import Run, Stage
+    s83 = _campaign()
+    src = s83.INPUTS["mirror"]
+    n, per = src["batches"], src["per_task"]
+    return Run(REFIT_NAME, (
+        Stage("clean-quiet", "epochs-to-clean", {"batches": f"{src['quiet_epochs']}/quiet", "sources": src["quiet"],
+                                                 "scan_law": src["scan_law"], "per_task": per, "n_batches": n},
+              count=math.ceil(n / per), resources=s83.RES["clean"]),
+        Stage("quiet", "quiet-epochs", {"clean": f"{REFIT_NAME}/clean-quiet", "batches": n},
+              resources=s83.RES["quiet"], depends_on=("clean-quiet",)),
+        Stage("instrument", "instrument-fit", {"epochs": f"{REFIT_NAME}/quiet/epochs.npz", "star_excess": True,
+                                               "g_edges": s83.INSTRUMENT_G_EDGES},
+              resources=s83.RES["instrument-refit"], depends_on=("quiet",)),
+    ), description="Study 128 (T1.28 R5): the quiet stars re-cleaned with the common windows dr4-w1, the instrument refitted")
 
 
 GIANT_G = (8.0, 10.8, 12.0, 13.0)                 # the giants' table (study 124's bins, coarser: 1 200 stars)

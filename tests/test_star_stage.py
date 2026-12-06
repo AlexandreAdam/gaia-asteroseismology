@@ -103,6 +103,30 @@ def test_real_epochs_need_a_fitted_instrument(files, tmp_path):
         run_index(run, "stars", 0, tmp_path, force=True)
 
 
+
+def test_the_stage_records_its_light_curves_and_instruments_windows(files, tmp_path):
+    """``stage_windows`` (T1.28 R5): a clean file's recorded version, else its times' reading; ``not-dr4`` for simulated
+    epochs; the instrument's recorded version, ``unrecorded`` for a file from before R5, ``none`` without one."""
+    import shutil
+    from dataclasses import replace
+
+    from gaia_asteroseismology.star_inference.instrument_fit import InstrumentFit
+    from gaia_asteroseismology.tasks.star_stage import stage_windows
+    real = tmp_path / "real.h5"
+    shutil.copy(files / "lightcurves.h5", real)
+    assert stage_windows([files / "lightcurves.h5"], None) == {"common_windows": "not-dr4", "instrument_windows": "none"}
+    with h5py.File(real, "a") as h5:
+        h5.attrs["gaia_release"] = "DR4"
+        h5.attrs["common_windows"] = "dr4-w1"
+    legacy = InstrumentFit(np.array([7.5, 13.5]), np.array([-np.inf, np.inf]), np.ones((1, 1)), np.zeros((1, 1)),
+                           np.zeros((1, 1)), np.ones((1, 1), int))
+    assert stage_windows([real], legacy) == {"common_windows": "dr4-w1", "instrument_windows": "unrecorded"}
+    legacy.to_npz(tmp_path / "i.npz")
+    fitted = replace(InstrumentFit.from_npz(tmp_path / "i.npz"), common_windows="dr4-w1")
+    fitted.to_npz(tmp_path / "i.npz")
+    assert stage_windows([real], InstrumentFit.from_npz(tmp_path / "i.npz"))["instrument_windows"] == "dr4-w1"
+
+
 def test_append_and_merge_keep_the_ragged_tables_straight(tmp_path):
     a, b = tmp_path / "a.h5", tmp_path / "b.h5"
     def result(sid, n):
@@ -126,6 +150,11 @@ def test_append_and_merge_keep_the_ragged_tables_straight(tmp_path):
     with pytest.raises(ValueError, match="different priors"):
         ss.merge([c, d], tmp_path / "m2.h5")
     assert ss.merge([c, a], tmp_path / "m3.h5") == 3                     # a file without the attribute is not checked
+    e, f = tmp_path / "e.h5", tmp_path / "f.h5"                          # light curves of two clean-ups: refused (R5)
+    ss.append(e, result(6, 2), attrs={"prior": "t1-v1", "common_windows": "dr4-w1", "instrument_windows": "kept"})
+    ss.append(f, result(7, 2), attrs={"prior": "t1-v1", "common_windows": "kept", "instrument_windows": "kept"})
+    with pytest.raises(ValueError, match="light curves' common windows"):
+        ss.merge([e, f], tmp_path / "m4.h5")
 
 
 def _grid_result(sid, f):

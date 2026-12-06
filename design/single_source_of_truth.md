@@ -126,6 +126,31 @@ The project's rules (CLAUDE.md) apply:
      tests and the grid studies' u range, the same in both versions.
 5. **R5.** Its last step is a cluster run: re-clean the quiet stars and refit the instrument. It is planned for
    Alexandre to submit.
+   - The recording (2026-12-06; no result changes): the windows in named versions in `observations.common_dimming`
+     (`COMMON_WINDOWS`: `dr4-w0`, the first, dropped from 2026-12-03 10:07 to 11:56; `dr4-w1`, three dimming windows
+     widened, `CURRENT_WINDOWS`), `kept` for a clean-up that dropped none. Each clean file records the version its
+     clean-up dropped (`common_windows`, header and summary); a file from before is read from its times
+     (`windows_from_times`: an epoch inside `dr4-w0`'s windows means kept, inside `dr4-w1`'s only means `dr4-w0`, inside
+     neither `dr4-w1`; `unknown` when, kept, the windows would expect fewer than 20 of its epochs, as for one star).
+     `quiet-epochs` refuses clean files of two versions and records theirs in `epochs.npz`; `instrument-fit` records it
+     in the instrument file (`InstrumentFit.common_windows`; `unrecorded` for files from before) and its summary, and
+     the instruments derived from one (`instrument-giants`, the noise curves, the error model) keep it. A stage file
+     records its light curves' version and its instrument's (`common_windows`, `instrument_windows`; `not-dr4` for
+     simulated epochs); `star-merge` refuses shards that differ, and `dr4_inputs.check_same` compares both. The
+     studies' copy is gone (`study_support` re-exported what `common_dimming` no longer had: study 108's figures read
+     `support.DR4_COMMON_DIMMING_WINDOWS`, which no longer existed); studies 108 and 110 read `common_dimming`.
+   - What the files hold today, read from their times on the laptop: the quiet stars' input (`dr4-campaign-v0/quiet`,
+     27.2 M epochs) kept the windows, and so did `bright-v0` and `giants-v1` fitted on it; `dr4-bright-grid-v0`'s pilot
+     kept them; the pilots of `dr4-npe-pilot-v0` (the current `CLEAN`) and `dr4-grid-pilot-v0` dropped `dr4-w1`;
+     `dr4-bright-grid-v1`'s clean list dropped `dr4-w0` (register C7; its pilot is not on the laptop). So every stage on the current inputs reads light curves of
+     `dr4-w1` with an instrument fitted on epochs that kept the windows.
+   - The run (planned 2026-12-06, study 128's `run()`, `dr4-quiet-refit-v0`): the quiet stars' 256 raw batches
+     cleaned with `dr4-w1`, `quiet-epochs`, and `instrument-fit` in `bright-v0`'s configuration under the likelihood's
+     Cauchy; 3 jobs, 45 genx tasks of 1 CPU, 48 CPU-hours at worst. Whether to submit it, now or once giants-v2 is
+     decided, is Alexandre's (`giants_noise_v2.md`: the quiet stars may leave the giants' noise model; the refit then
+     serves `bright-v0`'s successor and the book).
+   - Proposed, decision 5: once an instrument of the stars' windows exists, the stage refuses an instrument whose
+     recorded windows differ from its light curves' (unless the run names the difference). Until then it records them.
 
 **Split** (agreed with the other session, 2026-12-05):
 - The other session does R2 for its studies (83, 84, 106, 115, 124, 125), after R1 lands.

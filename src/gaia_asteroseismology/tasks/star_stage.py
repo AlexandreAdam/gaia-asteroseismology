@@ -12,7 +12,9 @@
   ``--allow-neutral-instrument``. ``--max-minutes`` bounds each star's grid; ``--task-minutes`` the task: it starts a
   star only if the budget left covers the longest star it has done (``stop_before``), and otherwise stops between
   stars and fails, so that ``resubmit`` continues the shard; a star cut by Slurm's limit would be lost and redone
-  (2026-11-26: the rehearsal's stars took 23–45 minutes, not the 25 planned, and tasks were killed mid-star).
+  (2026-11-26: the rehearsal's stars took 23–45 minutes, not the 25 planned, and tasks were killed mid-star). The shard
+  records the common windows its light curves' clean-up dropped and those its instrument's epochs had
+  (``common_windows``, ``instrument_windows``; ``stage_windows``, T1.28 R5).
 * ``star-stage --method npe-is --head H`` (audit F5, PLAN T1.19 (d)): NPE-IS, the NPE route, on the same slice and
   instrument. H is the one model's G-band head (template plus LSP, a portable ``model.eqx``: study 62's), loaded once a
   task. Stars go in batches of ``--batch``: each star's tokens are its G rows as the likelihood sees them
@@ -293,6 +295,20 @@ def lightcurve_file(path: Path, name: str) -> Path:
     return path
 
 
+def stage_windows(files, fitted) -> dict:
+    """The common windows' versions a stage reads (T1.28 R5), for its attrs: ``common_windows``, what the light-curve
+    files' clean-up dropped (one version; ``not-dr4`` for simulated files), and ``instrument_windows``, what the epochs
+    of its instrument fit had dropped (``unrecorded`` for a file from before R5; ``none`` without an instrument)."""
+    from ..observations.common_dimming import one_version
+    from ..observations.hdf5_files import common_windows_of
+    per_file: dict[str, int] = {}
+    for f in files:
+        w = common_windows_of(f)
+        per_file[w] = per_file.get(w, 0) + 1
+    return {"common_windows": one_version(per_file, "star-stage's light-curve files"),
+            "instrument_windows": "none" if fitted is None else fitted.windows()}
+
+
 def fallback_stars(path: Path, work: dict, stars: slice) -> list:
     """The stars ``stars`` of a rung's work list (``star_stage.fallback_work``), each read from its recorded file and
     row: (light curve, source, provenance) with the rung its row will carry, one more than the row it retries."""
@@ -414,7 +430,7 @@ def star_stage(ctx, lightcurves: str = "", instrument: str = "", method: str = "
     have = ss.done(out)
     attrs = {"method": method, "lsp": not no_lsp, "lightcurves": str(lightcurves), "instrument": str(instrument),
              "first_star": stars.start, "lightcurve_file": path.name, "fallback_from": str(fallback_from),
-             "blend_prior": blend_prior}
+             "blend_prior": blend_prior, **stage_windows(files, fitted)}
     from ..star_inference.instrument_model import likelihood_instrument
     from ..star_inference.lsp_marginal import LSPPrior
     from ..stars.seismic_prior import seismic_prior

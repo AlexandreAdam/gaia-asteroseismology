@@ -122,6 +122,7 @@ code                math        meaning
 ``err_scale``       s           the calibrated reported errors' variance scale per (G, colour) bin
 ``err_floor``       j           the calibrated floor per (G, colour) bin [relative flux]
 ``curve_log_var``   log v(σ)    the giants' noise curves at zero lag, per (G, colour) bin, on ``curve_log_sigma``
+``common_windows``  —           the common windows' version the quiet stars' clean-up dropped (``observations.common_dimming``)
 ==================  ==========  ===============================================================
 
 Reference: the lab notebook (notes/lab_notebook), Chapter A46, "How we will fit it on DR4 (T1.16)", "No error scale" and "The drift";
@@ -225,13 +226,18 @@ class QuietStars:
         (``LightCurve.to``: F_ref the file's reference flux, or the error-weighted median without one, as the giants'
         rows are made; the offset from the simulator's 1 + … is the star's mean μ_k to the fit), its reported errors and times, the
         unusable rows already removed by the files' cleaning; its G and BP − RP from the file's sources. Stars with
-        fewer than ``min_epochs`` G rows, or no finite G or BP − RP, are left out. Returns the stars and the counts."""
+        fewer than ``min_epochs`` G rows, or no finite G or BP − RP, are left out. Returns the stars and the counts; the
+        counts' ``common_windows`` is the number of files per windows' version their clean-up dropped
+        (``observations.common_dimming.windows_of``: recorded, else read from the file's times)."""
+        from ..observations.common_dimming import windows_of
         from ..observations.hdf5_files import read_lightcurves
         ids, G, colour, ys, sigmas, ts = [], [], [], [], [], []
-        counts = {"files": 0, "stars_read": 0, "few_epochs": 0, "no_magnitude_or_colour": 0}
+        counts = {"files": 0, "stars_read": 0, "few_epochs": 0, "no_magnitude_or_colour": 0, "common_windows": {}}
         for path in paths:
             lcf = read_lightcurves(path)
             counts["files"] += 1
+            w = windows_of(lcf.attrs, lcf.lightcurves.time)
+            counts["common_windows"][w] = counts["common_windows"].get(w, 0) + 1
             for lc, src in zip(lcf.lightcurves, lcf.sources, strict=True):
                 counts["stars_read"] += 1
                 g = lc.in_band("G")
@@ -392,6 +398,12 @@ class InstrumentFit:
     curve_colour_edges: np.ndarray | None = None  # their colour bins
     curve_log_sigma: np.ndarray | None = None     # (K,): the common grid of log sigma
     curve_log_var: np.ndarray | None = None       # (nG3, nC3, K): log v at zero lag on it; NaN: no curve there
+    common_windows: str | None = None             # the windows the fitted epochs' clean-up dropped (R5); None: unrecorded
+
+    def windows(self) -> str:
+        """The common windows' version the fitted epochs' clean-up dropped (``observations.common_dimming``), or
+        ``unrecorded`` for a file from before R5 (2026-12-06)."""
+        return "unrecorded" if self.common_windows is None else str(self.common_windows)
 
     def drift_curve(self) -> TimeDrift | None:
         """The fitted drift, or None if it was not fitted."""

@@ -102,7 +102,8 @@ def inputs_of(name: str) -> dict:
     return {**CURRENT, **RUNS.get(name, {})}
 
 
-RECORDED = ("prior", "instrument", "thermometer", "head")    # what stage files record in their attrs
+RECORDED = ("prior", "instrument", "thermometer", "head", "common_windows",
+            "instrument_windows")    # what stage files record in their attrs (the windows: T1.28 R5)
 
 
 def check_same(a: dict, b: dict, keys=RECORDED, allow=(), what: str = "") -> list[str]:

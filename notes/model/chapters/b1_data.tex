@@ -332,7 +332,12 @@ transit with the three bands side by side (\code{g\_obs\_time}, \code{g\_flux}, 
 \code{bp\_obs\_time}, \code{bp\_flux}, \dots), times in barycentric JD (TCB) $-\,2\,455\,197.5$ (our origin exactly) and
 fluxes in e$^-$\,s$^{-1}$, NaN where a band is rejected or missing. It is fetched once and kept as served, every
 column and band, the rejected rows included (\code{gaia\_archive.fetch\_raw\_epochs}); each batch becomes one clean
-file of the listed stars, all three bands with $\psi$ (task \code{epochs-to-clean}); T1's model reads G. The reader (\code{gaia\_epochs}) turns each transit
+file of the listed stars, all three bands with $\psi$ (task \code{epochs-to-clean}); T1's model reads G. The
+clean-up drops the transits inside DR4's \emph{common windows}, times when many stars dim or scatter at once
+unmarked by DR4's flags (\code{observations.common\_dimming}, in named versions; \code{dr4-w1} now), and the file
+records the version it dropped (\code{common\_windows}, \code{kept} if none). The quiet stars' epochs and the
+instrument fitted on them carry that version; a stage file records its light curves' version and its instrument's
+(\code{common\_windows}, \code{instrument\_windows}), and merges only shards that agree. The reader (\code{gaia\_epochs}) turns each transit
 into up to three exchange rows, decodes the field of view from \code{transit\_id},
 $\mathrm{fov}=1+((\mathrm{transit\_id}\gg15)\,\&\,3)$, and maps Gaia's flags onto ours: bit 0 for a band that is
 unusable (no G CCD kept, no BP or RP window, a failed calibration, a NaN or non-positive flux), bits 1--7 for Gaia's

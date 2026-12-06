@@ -326,6 +326,21 @@ def write_clean(path, lcf: LightCurveFile, *, producer: str, provenance: Mapping
     })
 
 
+def common_windows_of(path) -> str:
+    """The common windows' version a clean file's clean-up dropped (``common_dimming.windows_of``): its header's
+    ``common_windows``, else read from all its rows' times (a file from before T1.28 R5), without reading the rest;
+    ``not-dr4`` for a file of no real DR4 epochs (simulated, or another release), which has no such windows."""
+    from .common_dimming import windows_of
+    with h5py.File(Path(path), "r") as h5:
+        attrs = {k: _attr(h5, k) for k in h5.attrs}
+        release = attrs.get("gaia_release")
+        if (release.decode() if isinstance(release, bytes) else str(release)) != "DR4":
+            return "not-dr4"
+        if attrs.get("common_windows"):
+            return windows_of(attrs, ())
+        return windows_of(attrs, _read(h5["lightcurves/time"]))
+
+
 def gather_stars(picks: Sequence[tuple]) -> LightCurveFile:
     """Stars from several clean-layout files as one ``LightCurveFile``: ``picks`` is a sequence of (path, star indices
     in that file). The files' release and photometric system must agree; the clean-up record keeps each row's

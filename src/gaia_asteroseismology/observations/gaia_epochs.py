@@ -290,7 +290,8 @@ def clean_file_from_batch(batch, sources: Mapping, scan_law, out, release: str =
     layout under a temporary name, then renamed. The header records the batch (name, sha256) and the scan law's
     metadata. DR4's transits inside the instrument's common windows (``common_dimming.in_common_windows``: times when many
 stars dim, or scatter bright, at once, unmarked by DR4's flags; register row C7) are dropped and counted
-(``in_common_windows``) unless ``drop_common_windows`` is False. A batch with no listed star that has epochs writes no file (``clean_file`` None). No cut: T1's domain needs the encoder's ŝ_G, which needs the fitted instrument (``amortized.domain``).
+(``in_common_windows``) unless ``drop_common_windows`` is False; the header records the version dropped
+(``common_windows``: ``common_dimming.CURRENT_WINDOWS``, or ``kept``; T1.28 R5). A batch with no listed star that has epochs writes no file (``clean_file`` None). No cut: T1's domain needs the encoder's ŝ_G, which needs the fitted instrument (``amortized.domain``).
     Returns the counts."""
     import tempfile
 
@@ -322,9 +323,11 @@ stars dim, or scatter bright, at once, unmarked by DR4's flags; register row C7)
         np.ones(len(rows["source_id"]), bool)
     counts["outside_scan_law"] = int(np.sum(listed & ~in_law))
     listed &= in_law
-    if release == "DR4" and drop_common_windows:              # the instrument's common windows (2026-12-03)
+    from .common_dimming import CURRENT_WINDOWS, KEPT
+    windows = CURRENT_WINDOWS if release == "DR4" and drop_common_windows else KEPT
+    if windows != KEPT:                                        # the instrument's common windows (2026-12-03)
         from .common_dimming import in_common_windows
-        common = in_common_windows(rows["time"])
+        common = in_common_windows(rows["time"], windows)
         counts["in_common_windows"] = int(np.sum(listed & common))
         listed &= ~common
     if not listed.any():
@@ -336,10 +339,11 @@ stars dim, or scatter bright, at once, unmarked by DR4's flags; register row C7)
     part = out.with_name(out.stem + ".part.h5")
     write_clean(part, lcf, producer=f"{PRODUCER} (Gaia {release}, raw batch)",
                 provenance={"raw_batch": batch.name, "raw_batch_sha256": sha256(batch),
-                            "scan_law": repr(sorted(getattr(scan_law, "meta", {}).items()))})
+                            "scan_law": repr(sorted(getattr(scan_law, "meta", {}).items())),
+                            "common_windows": windows})
     part.replace(out)
     band = lcf.lightcurves.band
-    return {**counts, "stars": len(lcf.lightcurves), "clean_file": out.name,
+    return {**counts, "stars": len(lcf.lightcurves), "clean_file": out.name, "common_windows": windows,
             "emptied": int(lcf.cleaning.emptied_source_id.size), "rows_dropped": int(lcf.cleaning.dropped_row.size),
             **{f"rows_{b}": int(np.sum(band == fs.BAND_CODES[b])) for b in BANDS}}
 

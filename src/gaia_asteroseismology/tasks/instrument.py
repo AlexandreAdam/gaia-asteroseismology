@@ -7,13 +7,16 @@ A46; T1.18's campaign).
   ``star_inference.instrument_fit.fit_instrument``: j₀ per (G, colour) bin, the sky factor e^{η_p} per level-4 pixel, ε
   per bin, and the drift d(t) in bins of D days (0: none); with ``--star-excess``, the quiet stars' own variability as a
   mixture (``fit_instrument``'s docstring), each bin's share of variable stars in the summary. Writes ``instrument.npz`` (the likelihood's input,
-  ``InstrumentFit.from_npz``) and ``summary.json``; ``--no-sky`` fits j₀ alone. Unless ``--no-scale-check``, a second fit with the error
+  ``InstrumentFit.from_npz``) and ``summary.json``, both recording the common windows' version the epochs' clean-up dropped
+  (``common_windows``: the epochs file's, or read from its times for a file from before T1.28 R5); ``--no-sky`` fits j₀ alone. Unless ``--no-scale-check``, a second fit with the error
   scale s free per bin, the check A46 keeps; its s and σ(log s) go to the summary only.
 
 * ``quiet-epochs --clean D --batches N``: DR4's quiet stars' clean files (``epochs-to-clean`` over the quiet sample's
   raw batches, k = 0 … N − 1; batches with no clean file are skipped by their summary, none is listed) into the format
   above (``QuietStars.from_lightcurve_files``: the G rows in relative flux as the giants' are made, at least
-  ``min_epochs`` of them). Writes ``epochs.npz`` (``instrument-fit``'s ``--epochs``) and ``summary.json``, the counts.
+  ``min_epochs`` of them). Writes ``epochs.npz`` (``instrument-fit``'s ``--epochs``) and ``summary.json``, the counts;
+  both record the common windows' version the clean files dropped (``common_windows``), and files of two versions are
+  refused (R5).
   One job; it opens N files once each (T1.16 (h); T1.18 item 5).
 
 * ``instrument-rehearsal --scenarios S``: index i rehearses the fit on quiet stars simulated with scenario i's planted
@@ -43,6 +46,7 @@ PLAN T1.16.
 from __future__ import annotations
 
 import json
+from dataclasses import replace
 from pathlib import Path
 
 import numpy as np
@@ -70,6 +74,7 @@ def instrument_fit(ctx, epochs: str = "", iterations: int = 4, tau: float = 0.5,
     with np.load(path, allow_pickle=False) as f:
         stars = fit.QuietStars(f["source_id"], f["G"], f["bp_rp"], f["y"], f["sigma"], f["mask"].astype(bool),
                                f["t"] if "t" in f.files else None)
+        windows = epochs_windows(f)
     held = leave_out(stars.source_id, hold_out_sky)
     if held.any():
         stars = fit.QuietStars(*(None if a is None else np.asarray(a)[~held] for a in (
@@ -78,10 +83,11 @@ def instrument_fit(ctx, epochs: str = "", iterations: int = 4, tau: float = 0.5,
     edges = tuple(float(x) for x in g_edges.split(",")) if g_edges else fit.G_EDGES
     m = fit.fit_instrument(stars, g_edges=edges, iterations=iterations, tau=tau, sky=not no_sky, min_stars=min_stars,
                            drift_bin=drift_bin, star_excess=star_excess, log=log)
+    m = replace(m, common_windows=windows)
     ctx.output_dir.mkdir(parents=True, exist_ok=True)
     m.to_npz(ctx.output_dir / "instrument.npz")
     lists = lambda a: np.where(np.isfinite(a), a, None).tolist()   # noqa: E731
-    out = {"stars": int(stars.source_id.size), "held_out": int(held.sum()), "hold_out_sky": hold_out_sky, "g_edges": m.g_edges.tolist(), "colour_edges": lists(m.colour_edges),
+    out = {"stars": int(stars.source_id.size), "common_windows": windows, "held_out": int(held.sum()), "hold_out_sky": hold_out_sky, "g_edges": m.g_edges.tolist(), "colour_edges": lists(m.colour_edges),
            "j0": lists(m.j0), "j0_error_log": lists(m.j0_error), "eps": lists(m.eps), "n_bin": m.n_bin.tolist(),
            "pixels_with_stars": int((m.n_pixel > 0).sum()),
            "eta_rms": float(np.sqrt(np.average(m.eta**2, weights=np.maximum(m.n_pixel, 1e-12)))),
@@ -98,9 +104,18 @@ def instrument_fit(ctx, epochs: str = "", iterations: int = 4, tau: float = 0.5,
     return {"stars": out["stars"], "eta_rms": out["eta_rms"]}
 
 
+def epochs_windows(f) -> str:
+    """The windows' version of an ``epochs.npz`` (``quiet-epochs``' record; a file from before R5: read from its times)."""
+    from ..observations.common_dimming import windows_from_times
+    if "common_windows" in f.files:
+        return str(f["common_windows"])
+    return windows_from_times(np.where(f["mask"], f["t"], np.nan)) if "t" in f.files else "unknown"
+
+
 @task("quiet-epochs")
 def quiet_epochs(ctx, clean: str = "", batches: int = 0, min_epochs: int = 30):
     """The quiet stars' clean files into ``instrument-fit``'s input (module docstring)."""
+    from ..observations.common_dimming import one_version
     from ..star_inference.instrument_fit import QuietStars
     from .epoch_files import clean_file_of
     if not clean or batches <= 0:
@@ -108,9 +123,10 @@ def quiet_epochs(ctx, clean: str = "", batches: int = 0, min_epochs: int = 30):
     directory = Path(clean) if Path(clean).is_absolute() else Path(ctx.output_root).parent / clean
     paths = [p for p in (clean_file_of(directory, k) for k in range(batches)) if p is not None]
     stars, counts = QuietStars.from_lightcurve_files(paths, min_epochs=min_epochs)
+    counts["common_windows_version"] = windows = one_version(counts["common_windows"], str(directory))
     ctx.output_dir.mkdir(parents=True, exist_ok=True)
     part = ctx.output_dir / "epochs.part.npz"
-    np.savez(part, **stars.arrays())
+    np.savez(part, **stars.arrays(), common_windows=np.str_(windows))
     part.replace(ctx.output_dir / "epochs.npz")
     counts.update({"batches": batches, "batches_without_file": batches - len(paths),
                    "epochs_median": float(np.median(stars.mask.sum(1)))})
