@@ -44,9 +44,9 @@ Usage (Alexandre; on the laptop, offline):
     gaia-seismo-jobs submit dr4-binarity-labels-v0 --context --resources
     python studies/129_binarity_labels.py                                         # the first labels: numbers bnl
     STUDY129_RUN=flags gaia-seismo-jobs plan studies/129_binarity_labels.py --machine rusty   # the quality flags
-    gaia-seismo-jobs submit dr4-quality-flags-v0 --context --resources
+    gaia-seismo-jobs submit dr4-quality-flags-v1 --context --resources
 
-**The quality flags** (``flags_run``, ``dr4-quality-flags-v0``, 2026-12-06; ``stars.quality_flags``): each T1 star's
+**The quality flags** (``flags_run``, ``dr4-quality-flags-v1``, 2026-12-06; v0 ran before the orbit merge; ``stars.quality_flags``): each T1 star's
 bits for no colour (the RVS/XP fit used neither XP nor Gaia's colours), an unconstrained extinction (σ(A₀) > 1 mag), RUWE
 > 1.4, two image peaks in > 10 % of transits and a DR4 resolved pair. The catalogue leaves out the first two; the law
 (study 84, ``--quality``) leaves out all five, and the dip flag's summary counts its stars without them. Run after v0's
@@ -109,7 +109,7 @@ def _paths(tables) -> str:
     return ",".join(f"{MIRROR}/{t}" for t in tables)
 
 
-FLAGS = "dr4-quality-flags-v0"
+FLAGS = "dr4-quality-flags-v1"     # v0 ran before v0's orbit merge: no resolved-pair bit (2026-12-06)
 LABELS_RVSXP = "dr4-rvsxp-labels-v0/cut/labels.npz"
 
 

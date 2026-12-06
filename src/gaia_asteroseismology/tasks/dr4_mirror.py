@@ -649,16 +649,21 @@ def _concat_filled(parts: list) -> dict:
     parts = [p for p in parts if len(p.get("source_id", ()))]
     if not parts:
         return {}
-    out = {}
-    for k in sorted(set().union(*[set(p) for p in parts])):
-        cols = []
-        for p in parts:
-            n = len(p["source_id"])
-            v = _as_text(p[k]) if k in p and np.asarray(p[k]).dtype.kind == "O" else (np.asarray(p[k]) if k in p else None)
-            cols.append(v if v is not None else np.full(n, np.nan))
-        text = any(c.dtype.kind in "US" for c in cols)
-        out[k] = np.concatenate([c.astype(str) if text else c for c in cols])
-    return out
+    return {k: _concat_column([(len(p["source_id"]), p.get(k)) for p in parts])
+            for k in sorted(set().union(*[set(p) for p in parts]))}
+
+
+def _concat_column(blocks: list) -> np.ndarray:
+    """One column of ``_concat_filled``: ``blocks`` of (rows, values or None for a block without the column)."""
+    cols = []
+    for n, v in blocks:
+        if v is None:
+            cols.append(np.full(n, np.nan))
+        else:
+            v = np.asarray(v)
+            cols.append(_as_text(v) if v.dtype.kind == "O" else v)
+    text = any(c.dtype.kind in "US" for c in cols)
+    return np.concatenate([c.astype(str) if text else c for c in cols])
 
 
 def _flat_parquet(table, index: int, count: int) -> list[Path]:
@@ -738,8 +743,10 @@ def quality_flags_task(ctx, thermometer: str = "", labels: str = "", rv: str = "
                        ids: str = ""):
     """Each star's quality flags (module docstring; ``stars.quality_flags``): ``ids`` the stars (an ``.npz`` with
     source_id, ``t1-ids``'s), the thermometer (σ(A₀)), the RVS/XP labels (``labels-cut``'s file), the RV run's merged
-    ``GaiaSourceWithRv.npz`` (RUWE, the image fit) under ``rv``, and ``NssMultiplicity.npz`` under ``orbits`` (optional:
-    the resolved-pair bit is then not evaluated). Writes ``quality.npz`` (source_id, flags) and ``summary.json``."""
+    ``GaiaSourceWithRv.npz`` (RUWE, the image fit) under ``rv``, and ``NssMultiplicity.npz`` under ``orbits``. Without
+    ``orbits`` the resolved-pair bit is not evaluated; with it, the file must exist (2026-12-06: v0 ran while the orbit
+    merge was still running and silently left the bit out). Writes ``quality.npz`` (source_id, flags) and
+    ``summary.json``."""
     from ..stars import quality_flags as qf
     if not ids or not thermometer:
         raise ValueError("quality-flags needs --ids and --thermometer")
@@ -752,7 +759,9 @@ def quality_flags_task(ctx, thermometer: str = "", labels: str = "", rv: str = "
     lab = load(labels, ["source_id", "rvsxp_has_xp", "rvsxp_gaia_colours_used"]) if labels else None
     gaia = load(str(Path(rv) / "GaiaSourceWithRv.npz"), ["source_id", "ruwe", "ipd_frac_multi_peak"]) if rv else None
     multi = None
-    if orbits and _path(ctx, str(Path(orbits) / "NssMultiplicity.npz")).exists():
+    if orbits:
+        if not _path(ctx, str(Path(orbits) / "NssMultiplicity.npz")).exists():
+            raise FileNotFoundError(f"quality-flags: no NssMultiplicity.npz under {orbits} (is the orbit merge done?)")
         multi = load(str(Path(orbits) / "NssMultiplicity.npz"), ["source_id"])
     out = qf.quality_flags(sid, therm, lab, gaia, multi)
     ctx.output_dir.mkdir(parents=True, exist_ok=True)
@@ -802,25 +811,43 @@ def mirror_match_merge(ctx, from_stage: str = "", from_count: int = 0):
     """The match tasks' rows into one file per table (module docstring)."""
     if not from_stage or from_count < 1:
         raise ValueError("mirror-match-merge needs --from-stage and --from-count")
+    import zipfile
     stage = Path(ctx.output_root) / from_stage
-    tables: dict = {}
     for i in range(from_count):
         if not (stage / f"summary_{i:04d}.json").exists():
             raise FileNotFoundError(f"match task {i} not done")
-        shard: dict = {}
-        with np.load(stage / f"match_{i:04d}.npz", allow_pickle=False) as f:
+    # Streamed, one table and one column at a time, each column written straight into the table's .npz: holding every
+    # shard of every table at once ran out of memory at 8 and 32 GB on DR4's orbit tables (their text columns,
+    # 2026-12-05/06). np.load reads an .npz's arrays lazily, so only the column being merged is in memory.
+    shards = [np.load(stage / f"match_{i:04d}.npz", allow_pickle=False) for i in range(from_count)]
+    try:
+        tables: dict = {}
+        for f in shards:
             for k in f.files:
                 name, col = k.split("__", 1)
-                shard.setdefault(name, {})[col] = f[k]
-        for name, cols in shard.items():
-            tables.setdefault(name, []).append(cols)
-    ctx.output_dir.mkdir(parents=True, exist_ok=True)
-    info = {}
-    for name, parts in tables.items():
-        merged = _concat_filled(parts)
-        _save(ctx.output_dir / f"{name}.npz", merged)
-        sid = np.asarray(merged.get("source_id", np.zeros(0)), np.int64)
-        info[name] = {"rows": int(sid.size), "stars": int(np.unique(sid).size)}
+                tables.setdefault(name, set()).add(col)
+        ctx.output_dir.mkdir(parents=True, exist_ok=True)
+        info = {}
+        for name in sorted(tables):
+            rows = [len(f[f"{name}__source_id"]) if f"{name}__source_id" in f.files else 0 for f in shards]
+            used = [(f, n) for f, n in zip(shards, rows) if n]           # empty blocks skipped (``_concat_filled``)
+            path = ctx.output_dir / f"{name}.npz"
+            part = path.with_name(path.stem + ".part.npz")
+            sid = np.zeros(0, np.int64)
+            with zipfile.ZipFile(part, "w", zipfile.ZIP_STORED, allowZip64=True) as z:
+                for col in (sorted(tables[name]) if used else []):
+                    key = f"{name}__{col}"
+                    v = _concat_column([(n, f[key] if key in f.files else None) for f, n in used])
+                    if col == "source_id":
+                        sid = np.asarray(v, np.int64)
+                    with z.open(col + ".npy", "w", force_zip64=True) as out:
+                        np.lib.format.write_array(out, np.asarray(v), allow_pickle=False)
+                    del v
+            part.replace(path)
+            info[name] = {"rows": int(sid.size), "stars": int(np.unique(sid).size)}
+    finally:
+        for f in shards:
+            f.close()
     (ctx.output_dir / "summary.json").write_text(json.dumps(info, indent=1))
     print(json.dumps(info), flush=True)
     return info

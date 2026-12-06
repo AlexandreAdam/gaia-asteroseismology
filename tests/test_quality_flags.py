@@ -59,6 +59,21 @@ def test_the_task_writes_the_flags_and_a_summary(tmp_path):
     assert s["law_excluded"] == 5 and s["evaluated"][-1] == "multiplicity"
 
 
+
+def test_the_task_refuses_a_missing_orbit_merge(tmp_path):
+    """v0 ran before the orbit merge and silently left out the resolved pairs (2026-12-06): now it refuses."""
+    import pytest
+
+    from gaia_asteroseismology.tasks.runner import execute
+    sid, therm, _, _, _ = _tables()
+    proj = tmp_path / "proj"
+    (proj / "orbits").mkdir(parents=True)
+    np.savez(proj / "ids.npz", source_id=sid)
+    np.savez(proj / "thermometer.npz", **therm)
+    with pytest.raises(FileNotFoundError, match="orbit merge"):
+        execute("quality-flags", run="q", stage="flags", index=0, count=1, output_root=proj / "run",
+                options={"ids": "ids.npz", "thermometer": "thermometer.npz", "orbits": "orbits"})
+
 def test_the_law_leaves_out_the_flagged_stars(tmp_path):
     """``population-fit --quality``'s helper: the stars the file flags for the law."""
     from types import SimpleNamespace

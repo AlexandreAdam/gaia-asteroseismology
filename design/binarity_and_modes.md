@@ -106,8 +106,9 @@ their binary label, not their S/N:
 
 ## The quality flags (built 2026-12-06)
 
-`stars.quality_flags`, task `quality-flags`, run `dr4-quality-flags-v0` (study 129, `STUDY129_RUN=flags`), registered
-as `dr4_inputs.QUALITY["t1-v0"]`. The bits are no colour (the RVS/XP fit used neither XP nor Gaia's colours),
+`stars.quality_flags`, task `quality-flags`, run `dr4-quality-flags-v1` (study 129, `STUDY129_RUN=flags`), registered
+as `dr4_inputs.QUALITY["t1-v1"]` (v0 ran before the orbit merge existed and lacks the resolved-pair bit; the task now
+refuses a missing merge). The bits are no colour (the RVS/XP fit used neither XP nor Gaia's colours),
 σ(A₀) > 1 mag, RUWE > 1.4, two image peaks in > 10 % of transits, and a DR4 resolved pair. The catalogue leaves out the
 first two (26 stars of 714 038; the 11 without colour among them). The law (study 84, `population-fit --quality`, and
 the predictive check) leaves out all five: 18 931 stars (2.7 %) before the resolved pairs, which wait for v0's orbit
