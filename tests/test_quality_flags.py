@@ -27,7 +27,7 @@ def test_each_condition_sets_its_bit_and_the_exclusions_follow():
                                      b["no_colour"]]          # star 60: no astrometry row, so no gaia bit
     assert out["evaluated"] == ["thermometer", "labels", "gaia", "multiplicity"]
     c = qf.counts(out["flags"])
-    assert c["catalogue_excluded"] == 2 and c["law_excluded"] == 5
+    assert c["catalogue_excluded"] == 2 and c["law_excluded"] == 4 and c["resolved_pair"] == 1
     q = {"source_id": out["source_id"], "flags": out["flags"]}
     assert qf.excluded([10, 20, 30, 99], q).tolist() == [False, True, True, False]       # 99: no row, kept
     assert qf.excluded([20, 30], q, qf.CATALOGUE_EXCLUDE).tolist() == [True, False]
@@ -56,7 +56,7 @@ def test_the_task_writes_the_flags_and_a_summary(tmp_path):
     with np.load(proj / "run" / "flags" / "quality.npz") as f:
         assert f["source_id"].tolist() == sid.tolist() and int(f["flags"][4]) == 1 << qf.BITS["resolved_pair"]
     s = json.loads((proj / "run" / "flags" / "summary.json").read_text())
-    assert s["law_excluded"] == 5 and s["evaluated"][-1] == "multiplicity"
+    assert s["law_excluded"] == 4 and s["evaluated"][-1] == "multiplicity"
 
 
 

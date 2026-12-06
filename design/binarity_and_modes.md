@@ -111,9 +111,33 @@ as `dr4_inputs.QUALITY["t1-v1"]` (v0 ran before the orbit merge existed and lack
 refuses a missing merge). The bits are no colour (the RVS/XP fit used neither XP nor Gaia's colours),
 σ(A₀) > 1 mag, RUWE > 1.4, two image peaks in > 10 % of transits, and a DR4 resolved pair. The catalogue leaves out the
 first two (26 stars of 714 038; the 11 without colour among them). The law (study 84, `population-fit --quality`, and
-the predictive check) leaves out all five: 18 931 stars (2.7 %) before the resolved pairs, which wait for v0's orbit
+the predictive check) leaves out the first four (resolved pairs only if their photometry is affected, to check): 18 931 stars (2.7 %) before the resolved pairs, which wait for v0's orbit
 merge. The dip flag's summary (`dip-flags-summary --quality`) keeps each star's flags and counts the unflagged. The
 flags cover T1 outside the held-out sky; the held-out stars need theirs before the unveil.
+
+## The orbit tables (2026-12-06, v0's `orbits-merge`)
+
+For T1 outside the held-out sky (714 038 stars): 65 917 orbit solutions on 60 154 stars (8.4 %); 53 694 mass rows on
+53 333 stars; 13 846 astrometric accelerations; 14 856 non-linear RV trends; resolved pairs: 85 615 stars with one, 40 434 with two or more; 22 561 RVS-only orbits; 142 093 LPVs in
+DR4's LPV table (20 %); 390 743 stars with RV-variability statistics; 72 eclipsing-binary models.
+
+- **The masses are mostly not dynamical.** In the check's sample, `m1` (the giant) comes from isochrones fitted to its
+  luminosity (`m1_ref` IsocLum…, or FLAME), and every `combination_method` ends in `_M1`: DR4 assumes M1 and derives
+  m2 from the mass function (and the inclination where the orbit is astrometric). Such an M1 is not independent of our
+  (L, T_eff), and is weak for giants. Dynamical masses of the giant need both components: SB2 orbits, eclipsing SB2s,
+  astrometric + SB2. **Over the whole table (fetched 2026-12-06) there are none:** the 65 917 solutions are
+  AstroSpectroSB1 27 475, Orbital 19 724, SB1 12 329, OrbitalPoorlyConstrained 5 414, OrbitalAlternative 403,
+  SB1ScanAngleK1 344 (+16 K12), Pulsation 187 (+2), EclipsingBinary 18, EclipsingSpectroSB1 5; no SB2 solution for any T1
+  star (a giant outshines its companion). Every mass row assumes M1 (ASTROSPECTROSB1_M1 24 433, ORBITAL_M1 15 224, SB1_M1
+  7 803, ORBITAL_SB1_M1 3 970, ORBITAL_LIA_M1 2 256, eclipsing 7), with M1 from isochrones in luminosity (IsocLum…, 49 542)
+  or FLAME (7 716). Periods: median 980 d (quartiles 467–1 660 d). So DR4 gives no dynamical giant masses; the reverse is
+  open: **our seismic M1 with DR4's mass functions (and inclinations, for the 27 475 astrometric + SB1 orbits) gives the
+  companions' masses** for tens of thousands of binaries, and R/a for Q1. DR4's 189 "Pulsation" solutions (RV variation
+  DR4 itself reads as pulsation) are LSP candidates for Q2.
+- **Resolved pairs:** `NssMultiplicity` lists 126 049 T1 stars (18 %). Too many to all be blends: the flag records them
+  but the law does not leave them out (`stars.quality_flags`). A neighbour leaves the law only if it changes the
+  photometry: its separation against 2MASS's ~2" and its magnitude difference (a small `mirror-match` of the
+  `related_sources`' positions and G, to plan).
 
 ## What it could change
 

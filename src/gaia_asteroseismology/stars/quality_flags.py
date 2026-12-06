@@ -10,8 +10,12 @@ and the parallax. Two kinds of star break this.
 * **A blend.** A close neighbour adds light that 2MASS does not resolve, so L is too high (up to log 2 = 0.3 dex for an
   equal pair); the parallax and the spectrum can be affected; and Gaia's image fit fails at some scan angles, which
   makes one-transit flux losses. Signs: RUWE > ``RUWE_MAX``; two peaks in more than ``MULTI_PEAK_MAX`` per cent of the
-  image fits; a resolved pair in DR4's multiplicity table. Such a star is fitted but left out of the law by default
-  (the law with them in is an arm). The cut uses no seismic quantity, so it does not select on (log ν_max, log Δν).
+  image fits. Such a star is fitted but left out of the law by default (the law with them in is an arm). The cut uses no
+  seismic quantity, so it does not select on (log ν_max, log Δν).
+* **A resolved pair** in DR4's multiplicity table is recorded but does not leave the law: the table lists 18 % of T1
+  (126 049 stars, 2026-12-06), mostly neighbours too far or too faint to change the photometry. Whether a neighbour
+  contaminates L (2MASS's K_s, ~2" resolution) needs its separation and magnitude, not read yet; until then RUWE and
+  the double peaks catch the close blends (the dusty star had both).
 
 Each star gets an integer of bits ``BITS``:
 
@@ -42,7 +46,7 @@ A0_SD_MAX = 1.0
 RUWE_MAX = 1.4
 MULTI_PEAK_MAX = 10.0
 CATALOGUE_EXCLUDE = (1 << BITS["no_colour"]) | (1 << BITS["extinction_unconstrained"])
-LAW_EXCLUDE = CATALOGUE_EXCLUDE | (1 << BITS["ruwe"]) | (1 << BITS["multi_peak"]) | (1 << BITS["resolved_pair"])
+LAW_EXCLUDE = CATALOGUE_EXCLUDE | (1 << BITS["ruwe"]) | (1 << BITS["multi_peak"])   # not resolved_pair: module docstring
 
 
 def _as_float(a) -> np.ndarray:
