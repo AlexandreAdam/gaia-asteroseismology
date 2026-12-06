@@ -14,7 +14,7 @@ themselves (no cells, unlike study 112's grid). For each star:
     corner       ν_max, Δν, Q, s, the LSP's period 1/ν_L and amplitude σ_L [µHz, d, ppt] under the weights w (blue,
                  each draw's dot sized by w), over the head's proposal q, the same draws unweighted (grey)
     GP           at the heaviest draw z* and its Â: the conditional mean and standard deviation of the signal (template
-                 + LSP) given the G epochs, noise σ_i² + j² (the stage's jitter), as study 112's
+                 + LSP) given the G epochs, noise from the stage's recorded instrument (``star_plots.with_noise``), as study 112's
     expected     ν_max,exp = 3090 µHz × 1.2 (T_eff / 5772 K)^3.5 / (L / L☉), the pilot's (L, T_eff) (thermometer v2)
 
 And the proposal against the posterior, on DR4 and on the rehearsal's pilot r2 (study 66: simulated stars under DR4's
@@ -133,6 +133,7 @@ def sheet(stage, i, lc, info, path, book: bool = False):
     st = stage["stars"]
     row = {k: (v[i].decode() if isinstance(v[i], bytes) else v[i]) for k, v in st.items()}
     jitter = float(row["jitter"])
+    lc = sp.with_noise(lc, stage["attrs"], int(row["source_id"]), row["G"], row["bp_rp"])
     d = ss.star_draws(stage, i)
     ok, w, best = weighted(d)
     z = d["z"][ok]
@@ -143,11 +144,11 @@ def sheet(stage, i, lc, info, path, book: bool = False):
         fit = {"z": d["z"][best], "amplitude": a_best, "mean": float(y.mean())}
     else:                                                 # no Â stored: Q, s, A by maximum likelihood (study 112)
         zb = d["z"][best]
-        fit = look.fit_nuisances(lc, zb[0], zb[1], zb[4:], jitter)
+        fit = look.fit_nuisances(lc, zb[0], zb[1], zb[4:])
     t_full = np.linspace(t.min() - 5, t.max() + 5, 40000)
     lo_w, hi_w = look.densest_window(t)
     t_zoom = np.linspace(lo_w, hi_w, 4000)
-    full, zoom, at = (look.predict(lc, fit, jitter, tt) for tt in (t_full, t_zoom, t))
+    full, zoom, at = (look.predict(lc, fit, tt) for tt in (t_full, t_zoom, t))
     off = ps.PPT
     q = wquantile(look.uhz(z[:, 0]), w, (0.16, 0.5, 0.84))
     with ps.style():
@@ -174,7 +175,7 @@ def sheet(stage, i, lc, info, path, book: bool = False):
         f_uhz = np.geomspace(0.004, 25.0, 1500)
         p = sp.periodogram(t, y, microhertz_to_per_day(f_uhz))
         ax.plot(f_uhz, ps.PPT**2 * p, color="0.7", lw=0.8, label="Data")
-        model = sp.model_periodogram(lc, fit["z"], jitter, microhertz_to_per_day(f_uhz))
+        model = sp.model_periodogram(lc, fit["z"], microhertz_to_per_day(f_uhz))
         ax.plot(f_uhz, ps.PPT**2 * model["total"], color="k", lw=1.8,
                 label=f"Model, $A$ = {ps.PPT * model['amplitude']:.2g} ppt")
         ax.plot(f_uhz, ps.PPT**2 * model["template"], color=ps.COLOURS[0], lw=1.2, ls="--", label="Template")

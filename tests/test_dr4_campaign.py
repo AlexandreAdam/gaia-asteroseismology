@@ -259,7 +259,7 @@ def test_the_first_look_runs_the_grid_on_the_bright_pilot(monkeypatch):
     assert bright.stage("merge").config == {"from_stage": "stars", "from_count": 90}
     validate_run(bright)
     s84 = study("84_dr4_law")
-    assert s84.SOURCE["stars"] == "dr4-bright-grid-v0/merge/stars.h5" and s84.SOURCE["measurements"] == s83.THERMO_SUMMARY
+    assert s84.SOURCE["stars"] == "dr4-bright-grid-v0/merge/stars.h5" and s84.SOURCE["measurements"] == s83.dr4_inputs.CURRENT["thermometer"] == "dr4-thermometer-v5/thermo-summary/thermometer.npz"
     law = s84.run()                                       # the held-out lune is not scored until unveiled
     assert all(s.config.get("hold_out_sky") == "test" for s in law.stages if s.task == "population-fit")
     assert not any(s.task == "population-predictive" for s in law.stages)

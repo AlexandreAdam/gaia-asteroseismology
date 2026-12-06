@@ -54,7 +54,8 @@ def load_star(stars_path, source_id: int, lightcurves=None) -> dict:
     out = {"row": row, "draws": draws, "attrs": stage["attrs"]}
     lc_path = Path(lightcurves) if lightcurves else _lightcurve_path(stars_path, stage["attrs"])
     if lc_path is not None and lc_path.exists():
-        out["lc"] = read_light_curve(lc_path, int(source_id))
+        out["lc"] = with_noise(read_light_curve(lc_path, int(source_id)), stage["attrs"], int(source_id),
+                               row["G"], row["bp_rp"])
     return out
 
 
@@ -122,19 +123,49 @@ def _kernel_matrix(kernel, t):
     return np.asarray(kernel_values(kernel, tau.ravel())).reshape(tau.shape)
 
 
-def model_periodogram(lc, z, jitter: float, f_per_day) -> dict:
+RUNS = Path(__file__).resolve().parents[1] / "data" / "runs"
+_FITS: dict = {}
+
+
+def with_noise(lc: dict, attrs: dict, source_id: int, G: float, bp_rp: float, runs=None) -> dict:
+    """The light curve with ``v``: each row's instrument variance as the stage's likelihood took it, rebuilt from the
+    instrument file the stage recorded (``attrs["instrument"]``) for this star's bin (``InstrumentFit.instrument_for``:
+    the reported error's scale or noise curve, and the jitter). The stored scalar jitter is 0 under a noise curve and
+    leaves out an error scale, so the sheets no longer use it (R2, 2026-12-05). Raises if the instrument file is not
+    under ``data/runs`` (fetch it from the run). Also ``eps`` and ``o2``, each row's outlier rate ε_j and outlier variance
+    o_j² (the likelihood's outlier mixture, ``InstrumentModel.outlier_rates``, ``outlier_variance``)."""
+    from gaia_asteroseismology.star_inference.instrument_fit import InstrumentFit
+    name = attrs.get("instrument", "")
+    name = name.decode() if isinstance(name, bytes) else str(name)
+    if not name:
+        raise ValueError(f"star {source_id}: the stage recorded no instrument")
+    path = Path(runs or RUNS) / name
+    if not path.exists():
+        run, rest = name.split("/", 1)
+        raise FileNotFoundError(f"{path}: fetch it, rsync -av rusty:ceph/gaia-seismo/{run}/{rest.rsplit('/', 1)[0]}/ "
+                                f"{path.parent}/")
+    if str(path) not in _FITS:
+        _FITS[str(path)] = InstrumentFit.from_npz(path)
+    inst = _FITS[str(path)].instrument_for(int(source_id), float(G), float(bp_rp))
+    n = len(lc["e"])
+    return {**lc, "v": np.asarray(inst.noise_variance(lc["e"], lc["band"]), float),
+            "eps": np.asarray(inst.outlier_rates(n, lc["t"] if inst.bad_epochs is not None else None), float),
+            "o2": np.asarray(inst.outlier_variance(lc["e"]), float) * np.ones(n)}
+
+
+def model_periodogram(lc, z, f_per_day) -> dict:
     """The model's expected periodogram on the star's own G epochs at one draw z: the nested template (its total rms A
     fitted here, by maximum likelihood on the G band alone: the stage integrates A out and does not store it), the LSP
-    term at the draw's (σ_L, ν_L, Q_L), and the noise (each epoch's error and the jitter). An approximation for the eye:
+    term at the draw's (σ_L, ν_L, Q_L), and the noise (``lc["v"]``, ``with_noise``). An approximation for the eye:
     no band offsets, outliers or blend terms, unlike the stage's likelihood."""
     from gaia_asteroseismology.amortized.importance_terms import theta_of_z
     from gaia_asteroseismology.star_inference.signal_models import NestedTemplate, sho_term
     g = lc["band"] == 0
-    t, y, e = lc["t"][g], lc["y"][g], lc["e"][g]
+    t, y = lc["t"][g], lc["y"][g]
     th = theta_of_z(np.asarray(z, float)[None])[0]
     k1 = _kernel_matrix(NestedTemplate().kernel(tuple(th[:4]), 1.0), t)
     lsp = _kernel_matrix(sho_term(th[4], th[5], th[6]), t) if th.size == 7 else np.zeros_like(k1)
-    noise = np.diag(e**2 + (jitter if np.isfinite(jitter) else 0.0) ** 2)
+    noise = np.diag(lc["v"][g])
     yc = y - y.mean()
 
     def log_l(a):
@@ -170,8 +201,7 @@ def plot_light_curve(ax, lc, bands=(0, 1, 2)):
     ax.legend(loc="upper right", ncol=3, fontsize=9)
 
 
-def plot_periodogram(ax, lc, draws, f_range_uhz=(0.004, 20.0), n=2000, model: bool = True,
-                     jitter: float = np.nan):
+def plot_periodogram(ax, lc, draws, f_range_uhz=(0.004, 20.0), n=2000, model: bool = True):
     """The G band's periodogram (power in ppt²) in µHz, with the posterior's ν_max (median and 68 % band), its Δν comb about ν_max,
     the LSP's frequency, and Gaia's one-year and 63-day lines."""
     import plot_style as ps
@@ -192,7 +222,7 @@ def plot_periodogram(ax, lc, draws, f_range_uhz=(0.004, 20.0), n=2000, model: bo
     if model:                                      # the model at the best draw (highest posterior weight)
         best = int(np.argmax(w))
         z = np.array([draws["z"][best]])[0]
-        m = model_periodogram(lc, z, jitter, microhertz_to_per_day(f_uhz))
+        m = model_periodogram(lc, z, microhertz_to_per_day(f_uhz))
         ax.plot(f_uhz, ps.PPT**2 * m["total"], color="k", lw=1.8, label=f"Model, $A$ = {ps.PPT * m['amplitude']:.2g} ppt")
         ax.plot(f_uhz, ps.PPT**2 * m["template"], color="#0C5DA5", lw=1.2, ls="--", label="Template")
         if np.any(m["lsp"] > 0):
@@ -274,8 +304,7 @@ def star_sheet(stars_path, source_id: int, out=None, lightcurves=None, write: bo
         grid = fig.add_gridspec(3, 2, height_ratios=[1, 1.05, 0.9], hspace=0.45, wspace=0.28)
         if "lc" in star:
             plot_light_curve(fig.add_subplot(grid[0, :]), star["lc"])
-            plot_periodogram(fig.add_subplot(grid[1, :]), star["lc"], star["draws"],
-                             jitter=float(star["row"].get("jitter", np.nan)))
+            plot_periodogram(fig.add_subplot(grid[1, :]), star["lc"], star["draws"])
         a = fig.add_subplot(grid[2, 0])
         plot_marginal(a, star["draws"], "numax", r"$\nu_{\max}$ [$\mu$Hz]")
         a.legend(loc="upper left", fontsize=9)

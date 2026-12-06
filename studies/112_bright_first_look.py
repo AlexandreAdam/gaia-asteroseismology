@@ -10,7 +10,7 @@ mixing s and the amplitude A are integrated out per cell and not stored. So:
     draws        a cell drawn ∝ its mass, (x, u) uniform within it; the LSP drawn from its weights (independently)
     GP           at the most probable cell's centre and the LSP's best point: Q (6 nodes over the prior's [0.5, 10⁴],
                  log-spaced), s (4 nodes on [0, 1]) and A chosen by maximum likelihood on the star's own G epochs,
-                 noise σ_i² + j² (the stage's jitter); the prediction is the conditional mean and standard deviation of
+                 noise from the stage's recorded instrument (``star_plots.with_noise``); the prediction is the conditional mean and standard deviation of
                  the signal (template + LSP) given the G epochs:
                      m(t*) = K*ᵀ (K + N)⁻¹ y,     v(t*) = k(0) − diag(K*ᵀ (K + N)⁻¹ K*)
     expected     ν_max,exp = 3090 µHz × 1.2 (T_eff / 5772 K)^3.5 / (L / L☉), the pilot's (L, T_eff) (v1's thermometer),
@@ -100,12 +100,13 @@ def lag_matrix(kernel, a, b):
     return np.asarray(kernel_values(kernel, tau.ravel())).reshape(tau.shape)
 
 
-def fit_nuisances(lc, x, u, lsp, jitter):
-    """Q, s and A at the best cell by maximum likelihood on the G epochs (module docstring)."""
+def fit_nuisances(lc, x, u, lsp):
+    """Q, s and A at the best cell by maximum likelihood on the G epochs (module docstring); the noise ``lc["v"]``
+    (``star_plots.with_noise``)."""
     g = lc["band"] == 0
-    t, y, e = lc["t"][g], lc["y"][g], lc["e"][g]
+    t, y = lc["t"][g], lc["y"][g]
     yc = y - y.mean()
-    noise = np.diag(e**2 + (jitter if np.isfinite(jitter) else 0.0) ** 2)
+    noise = np.diag(lc["v"][g])
     best = (-np.inf, None, None)
     for q in Q_NODES:
         for s in S_NODES:
@@ -135,13 +136,13 @@ def fit_nuisances(lc, x, u, lsp, jitter):
     return {"z": z, "amplitude": float(fine[int(np.argmax(lls))]), "log_l": float(np.max(lls)), "mean": y.mean()}
 
 
-def predict(lc, fit, jitter, t_star):
+def predict(lc, fit, t_star):
     """The signal's conditional mean and standard deviation at ``t_star``, and its parts' means, given the G epochs."""
     g = lc["band"] == 0
-    t, y, e = lc["t"][g], lc["y"][g], lc["e"][g]
+    t, y = lc["t"][g], lc["y"][g]
     k_t, k_l = kernels(fit["z"], t)
     a2 = fit["amplitude"] ** 2
-    n = np.diag(e**2 + (jitter if np.isfinite(jitter) else 0.0) ** 2)
+    n = np.diag(lc["v"][g])
     c = a2 * lag_matrix(k_t, t, t) + lag_matrix(k_l, t, t) + n
     alpha = np.linalg.solve(c, y - fit["mean"])
     st, sl = a2 * lag_matrix(k_t, t_star, t), lag_matrix(k_l, t_star, t)
@@ -214,14 +215,15 @@ def sheet(stage, i, lc, info, rng, path):
     st = stage["stars"]
     row = {k: (v[i].decode() if isinstance(v[i], bytes) else v[i]) for k, v in st.items()}
     jitter = float(row["jitter"])
+    lc = sp.with_noise(lc, stage["attrs"], int(row["source_id"]), row["G"], row["bp_rp"])
     d = grid_draws(stage, i, rng)
-    fit = fit_nuisances(lc, *d["best"], d["lsp_best"], jitter)
+    fit = fit_nuisances(lc, *d["best"], d["lsp_best"])
     g = lc["band"] == 0
     t = lc["t"][g]
     t_full = np.linspace(t.min() - 5, t.max() + 5, 40000)
     lo_w, hi_w = densest_window(t)
     t_zoom = np.linspace(lo_w, hi_w, 4000)
-    full, zoom, at = (predict(lc, fit, jitter, tt) for tt in (t_full, t_zoom, t))
+    full, zoom, at = (predict(lc, fit, tt) for tt in (t_full, t_zoom, t))
     off = ps.PPT
     with ps.style():
         fig = plt.figure(figsize=(16, 13))
@@ -247,7 +249,7 @@ def sheet(stage, i, lc, info, rng, path):
         f_uhz = np.geomspace(0.004, 25.0, 1500)
         p = sp.periodogram(t, lc["y"][g], microhertz_to_per_day(f_uhz))
         ax.plot(f_uhz, ps.PPT**2 * p, color="0.7", lw=0.8, label="Data")
-        model = sp.model_periodogram(lc, fit["z"], jitter, microhertz_to_per_day(f_uhz))
+        model = sp.model_periodogram(lc, fit["z"], microhertz_to_per_day(f_uhz))
         ax.plot(f_uhz, ps.PPT**2 * model["total"], color="k", lw=1.8,
                 label=f"Model, $A$ = {ps.PPT * model['amplitude']:.2g} ppt")
         ax.plot(f_uhz, ps.PPT**2 * model["template"], color=ps.COLOURS[0], lw=1.2, ls="--", label="Template")
@@ -475,12 +477,17 @@ def npe_vs_grid(write: bool = True) -> dict:
     (the old instrument) on the same stars: each star's ν_max from both, the difference in units of the two 68 %
     half-widths combined, and both against the scaling relation by colour (figure gpn01, numbers ``gpn``). The two
     differ in the method **and** the noise model (audit A1): the floor raises the red stars' white noise most."""
+    import dr4_inputs
     import matplotlib.pyplot as plt
 
     from gaia_asteroseismology.conventions import per_day_to_microhertz as uhz
     from gaia_asteroseismology.star_inference import star_stage as ss
     t = grid_pilot_table()
-    n = ss.read(NPE_PILOT_V1_STARS)["stars"]
+    npe = ss.read(NPE_PILOT_V1_STARS)
+    allowed = dr4_inputs.check_same(npe["attrs"], ss.read(STARS)["attrs"], allow=("instrument", "head"),
+                                    what="NPE pilot v1 and the grid pilot")   # the method and floor v1: on purpose
+    print("compared with different inputs, on purpose:", "; ".join(allowed))
+    n = npe["stars"]
     ni = {int(x): i for i, x in enumerate(n["source_id"])}
     idx = np.array([ni.get(int(x), -1) for x in t["source_id"]])
     have = idx >= 0

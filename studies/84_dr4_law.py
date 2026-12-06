@@ -34,12 +34,12 @@ models.
 
 **v1, the law on the grid pilot** (``DR4_LAW_RUN=v1``, ``dr4-law-v1``; staged 2026-12-04, Alexandre: "it's ok if it
 comes out biased, it's a pilot"): the same stages on study 83's ``dr4-grid-pilot-v0`` (300 stars at S/N 3–10 and ≥ 10,
-the grid under ``t1-dr4``) with thermometer v4's measurements (its domain cut drops the few stars v4 puts outside T1's
-band; the pilot was selected on v3). **Biased by design**: the pilot is selected on measured S/N, which follows the
+the grid under ``t1-dr4``) with the current thermometer's measurements (``dr4_inputs.CURRENT``: v5 since 2026-12-05, R2; it had read v4; its
+domain cut drops the stars v5 puts outside T1's band; the pilot was selected on v3). **Biased by design**: the pilot is selected on measured S/N, which follows the
 amplitude and so ν_max at fixed (ℓ, τ); the fit models only the cut on (ℓ̂, τ̂). Expect ν_max's normalization (and the
 mass that carries it) low; the exponents less affected. No held-out stars in the pilot: no predictive stages. Seven
 tasks, one A100, 1 CPU, 64 GB, 1 h each (300 stars: minutes): worst 7 A100-hours. Submit after both the grid pilot's
-``merge/stars.h5`` and thermometer v4's summary exist.
+``merge/stars.h5`` and thermometer v5's summary exist (both do).
 
 Usage (Alexandre submits, after ``dr4-bright-grid-v0``'s ``merge``; plan on the machine that submits):
 
@@ -98,6 +98,6 @@ def run(dry: bool = False, root: str = ""):
                    Stage("pred-contam", "population-predictive", {**pred, "fit": f"{name}/fit-contam/fit.npz",
                                                                    "model": "baseline+contamination"},
                          resources=res, depends_on=("fit-contam",))]
-    what = ("the law from the grid pilot (S/N-selected: biased by design), thermometer v4" if v1 else
+    what = ("the law from the grid pilot (S/N-selected: biased by design), thermometer v5" if v1 else
             "the law from DR4's pilot (the fit, its arms, the G bins, the held-out check)")
     return Run(name, tuple(stages), description="Study 84: " + what + (", dry run on the rehearsal" if dry else ""))

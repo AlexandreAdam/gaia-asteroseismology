@@ -72,12 +72,12 @@ RUNS = {                               # the sets frozen with runs already plann
                          "thermometer": THERMOMETERS["v2"]},
     "dr4-bright-grid-v0": {"thermometer": THERMOMETERS["v1"]},          # the pilot's selection only
     "dr4-bright-grid-v1": {"instrument": INSTRUMENTS["bright-v0"], "thermometer": THERMOMETERS["v2"]},
-    # study 84 (planned, not run: still frozen until R2's second step moves them)
-    "dr4-law-v0": {"stars": "dr4-bright-grid-v0/merge/stars.h5", "thermometer": THERMOMETERS["v2"]},
-    "dr4-law-v1": {"stars": "dr4-grid-pilot-v0/merge/stars.h5", "thermometer": THERMOMETERS["v4"]},
-    # study 115
+    # study 84: planned, not run, so on the current thermometer (2026-12-05, R2; they had read v2 and v4, audit A2)
+    "dr4-law-v0": {"stars": "dr4-bright-grid-v0/merge/stars.h5"},
+    "dr4-law-v1": {"stars": "dr4-grid-pilot-v0/merge/stars.h5"},
+    # study 115: planned, not run; its base stage's instrument and its own network kept, the thermometer current
     "em-dr4-v0": {"stars": "dr4-npe-pilot-v0/merge1/stars.h5", "instrument": INSTRUMENTS["bright-v0"],
-                  "thermometer": THERMOMETERS["v2"], "head": HEADS["pop-seven-d-v1"]},
+                  "head": HEADS["pop-seven-d-v1"]},
 }
 
 
