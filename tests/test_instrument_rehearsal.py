@@ -95,8 +95,10 @@ def test_the_star_level_mixture_removes_the_contamination():
     planted = PlantedInstrument(variable_fraction=0.15, sky_amplitude=0.0, drift_rms=0.0, drift_step_rms=0.0)
     a, truth = draw_quiet_stars(6000, lib, planted, np.random.default_rng(7))
     stars = QuietStars(a["source_id"], a["G"], a["bp_rp"], a["y"], a["sigma"], a["mask"], a["t"])
+    # the planted outliers are 10 σ wide with no floor: the fit's Cauchy at that width (floor 0), so that the test
+    # isolates the star-level mixture from the outlier shape (the likelihood's floor of 0.1 is 100 σ for a bright star)
     kw = {"g_edges": (7.5, 10.5, 13.5), "colour_edges": (0.0, 2.0), "iterations": 3, "sky": False,
-          "log": lambda *_: None}
+          "outlier_floor": 0.0, "log": lambda *_: None}
     plain, mixed = fit_instrument(stars, **kw), fit_instrument(stars, star_excess=True, **kw)
     j_true = planted.jitter(truth["u"][:1], np.array([9.0, 12.0]), 1.0) / np.exp(planted.eta(truth["u"][:1], 9.0))
     err_plain = np.abs(np.log(plain.j0[:, 0] / j_true))

@@ -9,8 +9,8 @@ that its sky pixel at any level comes from the source_id exactly as on DR4. Thei
     y_ki = 1 + d(t_ki) + e_ki,   e_ki ~ N(0, σ_k² + j_k² + x_k²),   a fraction ε replaced by σ_k · o · t₂,
 
 with σ_k the reported error (``photometric_noise.per_transit_error`` at G, as relative flux), d the drift (a
-``SharedDrift``'s G curve), and outliers of scale o = 10 σ_k drawn from a Student-t of 2 degrees of freedom (heavier than
-the fit's Gaussian outlier component: an honest mismatch), and x_k a star's own variability: zero for a truly quiet star,
+``SharedDrift``'s G curve), and outliers of scale o = 10 σ_k drawn from a Student-t of 2 degrees of freedom (not the
+fit's component, the likelihood's Cauchy of width max(10 σ, 0.1): an honest mismatch), and x_k a star's own variability: zero for a truly quiet star,
 and for a share of them (the **contamination**: active, spotted or pulsating stars and unresolved binaries the
 selection does not see) a white excess, log-uniform over ``excess_range``, more often among red stars and in the
 Galactic plane,
