@@ -92,6 +92,18 @@ their binary label, not their S/N:
 | 6 | **Q1–Q3:** the amplitude ratio to matched controls against binary class, R/a and period; LSP–RV period ratios; the DR4 book's chapter | local | |
 | 7 | **Calibration**: Kepler giants with known binary status and measured amplitudes, from the literature (eclipsing and spectroscopic binary lists), through the same stage | local or GPU | only if Q1 finds a deficit |
 
+## First labels (2026-12-06, `dr4-binarity-labels-v0`'s `rv-merge`; the orbit tables rerunning)
+
+- **714 038 T1 stars** outside the held-out sky; 710 080 have an RV scatter from ≥ 5 transits. The robust RV scatter
+  over its mean error has a median of 1.07; 13.4 % exceed 2 and 9.2 % exceed 3; 15.5 % have χ² p < 10⁻⁶.
+- **DR4's `non_single_star` is set for 96 731 (13.5 %).** The orbit tables will say how many of those are orbits and
+  of which kind.
+- **Blends are rare in T1 but common among the dip flag's clear stars.** RUWE > 1.4: 2.2 % of T1 against 27.7 % of
+  the 188 clear stars; two image peaks in > 10 % of transits: 0.9 % against 23.9 %; either, 37 %. RV scatter over 3 × its
+  errors: 18 % of the clear stars against 9.2 % of T1. So over a third of the dip flag's clear stars look like close
+  doubles in Gaia's images, as the two scan-angle dippers turned out to be: the dip flag needs a blend guard before
+  any of its stars is read as obscured or eclipsed.
+
 ## What it could change
 
 - A real deficit makes binarity part of the population model: a component with suppressed amplitude, or a selection

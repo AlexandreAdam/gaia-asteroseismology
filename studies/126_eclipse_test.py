@@ -16,7 +16,7 @@ Found (2026-12-04, the grid pilot's 293 fitted stars): 119 epochs below their mo
 11 stars with three or more dips, 17 with three or more rises; no periodic eclipse. A first version counted epochs and
 shuffled them one by one, and passed four stars, two with every dip in a single visit; counting visits and shuffling
 them whole, none passes. 2032512600523519104 dips by up to ~180 ppt in 14 epochs over several visits, with no period
-from 10 to 1000 d: obscuration rather than an eclipse.
+from 10 to 1000 d: first read as obscuration, it is a close double in Gaia's images (``scan_angle_dips``, below).
 
 Outputs: ``data/eclipse_test/table.csv`` (every star: its dips and rises beyond 3, the box, p, the verdict),
 ``data/eclipse_test/png/`` (each star with ≥ 3 dips: its residuals in time and folded on the box's period), figure
@@ -40,8 +40,14 @@ their time budget. The profile likelihoods, each grid's own best cell on a 0.1 �
 four cases: gpe02's peak at ~26 µHz came from holding Q, s and the LSP at the dipped fit's best cell, with 0.66 µHz steps.
 The dust does not set ν_max; the prior's top does.
 
+**Not dust: a blend** (``scan_angle_dips``, 2026-12-06; figure ``gpe06``, numbers ``gpb``): every dip lasts one transit
+(the other field's transit within 6 h is normal), 11 of 16 fall within 15° of scan angle ±90° (37 % of its transits;
+p = 0.009), their reported errors are 7.8 × the star's median, and every transit carries DR4's colour-problem flag.
+DR4 pairs it with a neighbour, finds two image peaks in 76 % of transits and gives it no BP − RP (study 129's labels).
+2065007945079913728 does the same. The likelihood results above stand: the outlier mixture removes one-transit dips.
+
 Usage: ``python studies/126_eclipse_test.py [N]`` (N: the first N stars, to try); ``python studies/126_eclipse_test.py
-dusty`` (the dusty star); ``refit all|clean`` then ``detail`` (the dusty star in detail).
+dusty`` (the dusty star); ``scan`` (its scan-angle dips); ``refit all|clean`` then ``detail`` (the dusty star in detail).
 """
 from __future__ import annotations
 
@@ -598,11 +604,73 @@ def dusty_detail(write: bool = True, reuse: bool = True) -> dict:
     return nums
 
 
+SCAN_TWIN = 2065007945079913728                 # the second star whose dips follow the scan angle (2026-12-05)
+NEAR_DEG = 15.0                                 # "near ψ = ±90°": within this many degrees
+
+
+def scan_angle_dips(write: bool = True) -> dict:
+    """The dusty star's dips are an artefact of Gaia's images (2026-12-05): for it and ``SCAN_TWIN``, each G epoch
+    against the star's median (ΔF/F), the dips (below −40 ppt), the scan angle ψ of each, its reported error against
+    the star's median, and whether the other field's transit of the same visit (within 6 h) is normal. Binomial test:
+    the dips' share within ``NEAR_DEG`` of ψ = ±90° against all its epochs'. Figure gpe06 (ΔF/F against ψ), numbers
+    ``gpb``."""
+    import h5py
+    import matplotlib.pyplot as plt
+    from scipy.stats import binomtest
+    s = _s112()
+    nums, data = {}, {}
+    with h5py.File(s.PILOT / "pilot.h5") as h:
+        r = h["lightcurves"]
+        cols = {k: r[k][:] for k in ("source_id", "band", "time", "value", "error", "psi", "fov", "flag")}
+    g = cols["band"] == 0
+    for tag, sid in (("Dusty", DUSTY), ("Twin", SCAN_TWIN)):
+        m = g & (cols["source_id"] == sid)
+        o = np.argsort(cols["time"][m])
+        t, v, e = cols["time"][m][o], cols["value"][m][o], cols["error"][m][o]
+        psi, fl = np.degrees(cols["psi"][m][o]), cols["flag"][m][o]
+        y, ee = v / np.median(v) - 1.0, e / v
+        dip = y < -0.04
+        near = np.abs(np.mod(psi, 180.0) - 90.0) < NEAR_DEG
+        mate_ok = 0
+        for j in np.flatnonzero(dip):
+            other = (np.abs(t - t[j]) < 0.25) & ~dip & (np.arange(t.size) != j)
+            mate_ok += int(other.any())
+        p = binomtest(int((dip & near).sum()), int(dip.sum()), float(near.mean()), alternative="greater").pvalue
+        data[tag] = (psi, y, dip)
+        nums.update({f"gpb{tag}Epochs": str(t.size), f"gpb{tag}Dips": str(int(dip.sum())),
+                     f"gpb{tag}DipsNear": str(int((dip & near).sum())), f"gpb{tag}NearShare": f"{100 * near.mean():.0f}",
+                     f"gpb{tag}P": f"{p:.3f}", f"gpb{tag}ErrRatio": f"{np.median(ee[dip]) / np.median(ee):.1f}",
+                     f"gpb{tag}MateNormal": str(mate_ok),
+                     f"gpb{tag}ColourFlagShare": f"{100 * np.mean((fl & 128) > 0):.0f}"})
+    nums["gpbColourFlagStars"] = str(int(len(np.unique(cols["source_id"][g & ((cols["flag"] & 128) > 0)]))))
+    nums["gpbPilotStars"] = str(int(len(np.unique(cols["source_id"][g]))))
+    nums["gpbNearDeg"] = f"{NEAR_DEG:.0f}"
+    with ps.style():
+        fig, axs = plt.subplots(1, 2, figsize=(ps.WIDTH, 0.4 * ps.WIDTH), sharey=True)
+        for ax, (tag, sid) in zip(axs, (("Dusty", DUSTY), ("Twin", SCAN_TWIN)), strict=True):
+            psi, y, dip = data[tag]
+            for c in (-90.0, 90.0):
+                ax.axvspan(c - NEAR_DEG, c + NEAR_DEG, color="0.9", lw=0, zorder=0)
+            ax.plot(psi[~dip], 1e3 * y[~dip], "o", ms=3, color="0.4")
+            ax.plot(psi[dip], 1e3 * y[dip], "o", ms=5, color=ps.COLOURS[3])
+            ax.set(xlim=(-180, 180), xticks=(-180, -90, 0, 90, 180), xlabel=r"Scan angle $\psi$ [deg]",
+                   title=f"Gaia DR4 {sid}")
+        axs[0].set_ylabel(r"$\Delta F/F$ [ppt]")
+        fig.tight_layout()
+        ps.save(fig, "gpe06_scan_angle_dips.pdf", write)
+    print(nums)
+    if write:
+        support.replace_numbers("gpb", nums)
+    return nums
+
+
 if __name__ == "__main__":
     if len(sys.argv) > 1 and sys.argv[1] == "dusty":
         dusty_star()
     elif len(sys.argv) > 1 and sys.argv[1] == "detail":
         dusty_detail()
+    elif len(sys.argv) > 1 and sys.argv[1] == "scan":
+        scan_angle_dips()
     elif len(sys.argv) > 2 and sys.argv[1] == "refit":
         print(dusty_refit(sys.argv[2]))
     else:

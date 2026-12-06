@@ -30,7 +30,8 @@ from a footer survey of the mirror (``data/dr4_mirror/mirror_survey.py``, 2026-1
 
 **The check first** (``STUDY129_RUN=check``, ``dr4-binarity-labels-check``): the same stages with one task each, each
 reading only its first two cells (``--max-cells 2``), to measure a cell's cost in each table before the full run is
-sized (CLAUDE.md: measure, then request). The full run's task counts and times below are placeholders until then.
+sized (CLAUDE.md: measure, then request). v0 was submitted before the check was read (Alexandre, 2026-12-05: "Lets
+submit it"), so its match tasks get a generous 6 h each (charged only for the time used), not a measured one.
 
 CPU on genx, one core each. On ceph: the ids (~6 MB) and, for ~730 000 stars, ~40 columns in a few files (~250 MB);
 the orbit tables a few MB.
@@ -41,6 +42,12 @@ Usage (Alexandre; on the laptop, offline):
     gaia-seismo-jobs submit dr4-binarity-labels-check --context --resources
     gaia-seismo-jobs plan studies/129_binarity_labels.py --machine rusty          # after the check is read
     gaia-seismo-jobs submit dr4-binarity-labels-v0 --context --resources
+    python studies/129_binarity_labels.py                                         # the first labels: numbers bnl
+
+**First labels** (``first_labels``, 2026-12-06, v0's ``rv-merge``): 714 038 stars; RV scatter over 3 × its errors for
+9.2 %; DR4's ``non_single_star`` for 13.5 %; RUWE > 1.4 or two image peaks in > 10 % of transits for 37 % of study 125's
+188 clear dippers against a few per cent of T1: the dip flag needs a blend guard. The two scan-angle dippers are close
+doubles in Gaia's images.
 
 Reference: the design note ``design/binarity_and_modes.md``; the DR4 runbook.
 """
@@ -50,8 +57,11 @@ import os
 import sys
 from pathlib import Path
 
+import numpy as np
+
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import dr4_inputs  # noqa: E402
+import study_support as support  # noqa: E402
 
 NAME = "dr4-binarity-labels-v0"
 CHECK = "dr4-binarity-labels-check"
@@ -77,10 +87,13 @@ ORBIT_TABLES = (
 )
 EPOCH_RV = "Spectroscopy/RvsEpochParametersSingle"
 NAMED = (2032512600523519104, 2065007945079913728)    # dips following the scan angle (2026-12-05)
-TASKS = {"rv": 64, "orbits": 16}                      # placeholders until the check is read
+TASKS = {"rv": 64, "orbits": 16}                      # v0 submitted before the check was read; the check (2026-12-05):
+                                                      # 2 cells in 11 s (rv), 16 s (orbits), 0.3-0.5 GB: minutes a task
 RES = {"ids": {"partition": "genx", "cpus_per_task": 1, "mem": "4G", "time": "00:15:00"},
-       "match": {"partition": "genx", "cpus_per_task": 1, "mem": "8G", "time": "02:00:00"},
+       "match": {"partition": "genx", "cpus_per_task": 1, "mem": "8G", "time": "06:00:00"},   # generous: unmeasured
        "merge": {"partition": "genx", "cpus_per_task": 1, "mem": "8G", "time": "00:30:00"},
+       "orbits-merge": {"partition": "genx", "cpus_per_task": 1, "mem": "32G", "time": "01:00:00"},   # v0's ran out
+       # of memory at 8 GB (2026-12-06): DR4's orbit `correlations` text, ~2 900 characters a row, over ~60 000 orbits
        "named": {"partition": "genx", "cpus_per_task": 1, "mem": "8G", "time": "01:00:00"}}
 
 
@@ -107,7 +120,7 @@ def run(local: bool = False):
         Stage("orbits", "mirror-match", {"ids": ids, "tables": _paths(ORBIT_TABLES), **cells}, count=n["orbits"],
               resources=res("match"), depends_on=("ids",)),
         Stage("orbits-merge", "mirror-match-merge", {"from_stage": "orbits", "from_count": n["orbits"]},
-              resources=res("merge"), depends_on=("orbits",)),
+              resources=res("orbits-merge"), depends_on=("orbits",)),
         Stage("named", "mirror-match", {"source_ids": ",".join(str(s) for s in NAMED),
                                         "tables": _paths((*RV_TABLES, *ORBIT_TABLES, EPOCH_RV))},
               resources=res("named")),
@@ -115,3 +128,77 @@ def run(local: bool = False):
     what = "cost check, two cells a stage" if check else "every T1 star outside the held-out sky"
     return Run(name, stages, description=f"Study 129: DR4's binary and radial-velocity labels for T1 ({what}); the "
                                          "two scan-angle dippers with their epoch RVs")
+
+
+DIP_CLEAR = "dip_flags/clear.csv"             # study 125's clear one-sided dippers (v1, outside the held-out sky)
+
+
+def _num(a):
+    a = np.asarray(a)
+    if a.dtype.kind in "fiub":
+        return a.astype(float)
+    return np.array([float(x) if str(x) not in ("", "nan", "None") else np.nan for x in a])
+
+
+def first_labels(write: bool = True, root=None) -> dict:
+    """The first reading of v0's ``rv-merge`` (2026-12-06): the RV scatter over its mean error across T1, DR4's
+    ``non_single_star`` share, and the blend indicators (RUWE > 1.4, two image peaks in > 10 % of transits) in T1 against
+    study 125's clear dippers; the two scan-angle dippers' image-fit diagnostics and DR4 pairs from the check's
+    ``named`` stage. Numbers ``bnl``."""
+    import csv
+    root = Path(root or support.DATA / "runs")
+    r_ = root / NAME / "rv-merge"
+    r = dict(np.load(r_ / "AllSourceRvs.npz"))
+    f = dict(np.load(r_ / "AllSourceFlags.npz"))
+    g = dict(np.load(r_ / "GaiaSourceWithRv.npz"))
+    nt, sd, me = _num(r["rv_nb_transits"]), _num(r["rv_std_dev_robust"]), _num(r["rv_mean_of_errors_robust"])
+    pv = _num(r["rv_chisq_pvalue"])
+    has = np.isfinite(sd) & (nt >= 5)
+    ratio = sd / me
+    ruwe, mp = _num(g["ruwe"]), _num(g["ipd_frac_multi_peak"])
+    blend = (ruwe > 1.4) | (mp > 10)
+    gi = {int(s): i for i, s in enumerate(g["source_id"])}
+    ri = {int(s): i for i, s in enumerate(r["source_id"])}
+    with open(support.DATA / DIP_CLEAR) as fh:
+        clear = np.array([int(row["source_id"]) for row in csv.DictReader(fh)])
+    cg = np.array([gi[s] for s in clear if s in gi])
+    cr = np.array([ri[s] for s in clear if s in ri])
+    crh = cr[has[cr]]
+    pct = lambda x: f"{100 * x:.1f}"       # noqa: E731
+    nums = {"bnlStars": f"{r['source_id'].size:,}".replace(",", "\\,"),
+            "bnlWithRv": f"{int(has.sum()):,}".replace(",", "\\,"),
+            "bnlRvRatioMedian": f"{np.nanmedian(ratio[has]):.2f}",
+            "bnlRvOverTwo": pct(np.mean(ratio[has] > 2)), "bnlRvOverThree": pct(np.mean(ratio[has] > 3)),
+            "bnlRvChiTiny": pct(np.nanmean(pv[has] < 1e-6)),
+            "bnlNonSingle": f"{int(np.nansum(_num(f['non_single_star']) > 0)):,}".replace(",", "\\,"),
+            "bnlNonSingleShare": pct(np.nanmean(_num(f["non_single_star"]) > 0)),
+            "bnlRuwe": pct(np.nanmean(ruwe > 1.4)), "bnlMultiPeak": pct(np.nanmean(mp > 10)),
+            "bnlBlend": pct(np.nanmean(blend)),
+            "bnlClear": str(clear.size), "bnlClearRuwe": pct(np.mean(ruwe[cg] > 1.4)),
+            "bnlClearMultiPeak": pct(np.mean(mp[cg] > 10)), "bnlClearBlend": pct(np.mean(blend[cg])),
+            "bnlClearRvOverThree": pct(np.mean(ratio[crh] > 3))}
+    named = root / CHECK / "named" / "match_0000.npz"
+    if named.exists():
+        z = np.load(named)
+        t = lambda name: {k.split("__", 1)[1]: z[k] for k in z.files if k.startswith(name + "__")}   # noqa: E731
+        gs, rs, ms = t("GaiaSourceWithRv"), t("AllSourceRvs"), t("NssMultiplicity")
+        for tag, sid in (("Dusty", NAMED[0]), ("Twin", NAMED[1])):
+            i = int(np.flatnonzero(gs["source_id"] == sid)[0])
+            j = int(np.flatnonzero(rs["source_id"] == sid)[0])
+            nums.update({f"bnl{tag}Ruwe": f"{_num(gs['ruwe'])[i]:.1f}",
+                         f"bnl{tag}MultiPeak": f"{_num(gs['ipd_frac_multi_peak'])[i]:.0f}",
+                         f"bnl{tag}Harmonic": f"{_num(gs['ipd_gof_harmonic_amplitude'])[i]:.2f}",
+                         f"bnl{tag}RvScatter": f"{_num(rs['rv_std_dev_robust'])[j]:.1f}",
+                         f"bnl{tag}RvError": f"{_num(rs['rv_mean_of_errors_robust'])[j]:.1f}",
+                         f"bnl{tag}RvTransits": f"{_num(rs['rv_nb_transits'])[j]:.0f}"})
+        pair = np.flatnonzero(ms["source_id"] == NAMED[0])
+        nums["bnlDustyPair"] = str(ms["related_sources"][pair[0]]).strip("[]") if pair.size else "none"
+        nums["bnlDustyBpRp"] = "none" if not np.isfinite(_num(gs["bp_rp"])[int(np.flatnonzero(gs["source_id"] == NAMED[0])[0])]) else "given"
+    print(nums)
+    if write:
+        support.replace_numbers("bnl", nums)
+    return nums
+
+
+if __name__ == "__main__":
+    first_labels()
