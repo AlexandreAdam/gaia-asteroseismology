@@ -102,9 +102,15 @@ The project's rules (CLAUDE.md) apply:
      core in x (new). Every value is unchanged (`test_seismic_prior` pins t1-v1's numbers). The fast suite (1905) and
      the slow ones pass; of the two slow failures in the full run, one was R3's (5913a54) and one passes alone (study
      66's chain read another test's root).
-   - Left for the rewrite: the fits' amplitude prior (`GridPriors.mu_u`, `s_u`: a log-normal around 1 %, a decade
-     either way) is still the grid's own, not the prior module's (decision 2). The defaults still pick t1-v1 when a
-     reader is given no version (decision 3).
+   - The rewrite, decision 2 (2026-12-05): the grid's amplitude prior is flat in ln A over the version's amplitude
+     core (10⁻⁵–0.3 in t1-v1 and t1-dr4; `GridPriors.amplitude_range`, `GridPriors.from_seismic`), integrated by a
+     Laplace step truncated at the core's edges (`class_evidence.laplace_in_box`: within 0.01 nat of quadrature peaked
+     inside, at an edge and flat). Newton starts at 1 % as before (`AMPLITUDE_START`, not a prior). NPE-IS uses the
+     grid's likelihood, so it changes with it; the injections of `sbc-coverage` draw A from the same flat prior.
+     **Results change** at the next grid or NPE-IS run: a cell gains, against the old log-normal, about
+     ½ ((ln Â − ln 0.01) / ln 10)² nats less a constant, so cells whose Â is far from 1 % (faint stars fitted at small
+     amplitudes) gain most. Golden numbers (studies 01–06) do not use the grid and are unchanged.
+   - Left for decision 3's rewrite: the defaults still pick t1-v1 when a reader is given no version.
 5. **R5.** Its last step is a cluster run: re-clean the quiet stars and refit the instrument. It is planned for
    Alexandre to submit.
 

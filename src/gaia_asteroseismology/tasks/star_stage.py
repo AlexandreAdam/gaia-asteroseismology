@@ -420,7 +420,7 @@ def star_stage(ctx, lightcurves: str = "", instrument: str = "", method: str = "
     from ..stars.seismic_prior import seismic_prior
     sp = seismic_prior(prior)
     attrs["prior"] = sp.name
-    priors = GridPriors(n_q=n_q, n_s=n_s, q_range=tuple(sp.q_core))
+    priors = GridPriors.from_seismic(sp, n_q=n_q, n_s=n_s)
     if npe:
         import jax
 

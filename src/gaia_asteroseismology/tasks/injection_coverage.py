@@ -178,11 +178,11 @@ def cdf_rank(p: np.ndarray, edges: np.ndarray, value: float) -> float:
 def prior_draw(rng, priors, x_range, u_range) -> dict:
     """One draw of every parameter the grid's inference integrates or scans, from the inference's own interim priors
     (``GridPriors``, the module docstring of ``grid_evaluator``): x and u uniform over the grid's box, log₁₀ Q uniform
-    over ``q_range``, s uniform on [0, 1], ln A normal (``mu_u``, ``s_u``)."""
+    over ``q_range``, s uniform on [0, 1], ln A uniform over ``amplitude_range``."""
     x, u = rng.uniform(*x_range), rng.uniform(*u_range)
     log_q = rng.uniform(*np.log10(priors.q_range))
     return {"x": x, "u": u, "log_q": log_q, "s": rng.uniform(0.0, 1.0),
-            "amplitude": float(np.exp(rng.normal(priors.mu_u, priors.s_u)))}
+            "amplitude": float(np.exp(rng.uniform(*priors.u_range)))}
 
 
 @task("sbc-coverage")

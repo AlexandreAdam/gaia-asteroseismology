@@ -6,7 +6,7 @@ The term is the grid's integral (``star_inference.adaptive_grid.integrate``) wit
     I(Λ) = ∫ L(z) π(z) p_Λ(x, u) dz,      z = (x, u, q, s) = (log₁₀ ν_c, log₁₀ n, log₁₀ Q, s),
 
 with L the grid's own pointwise likelihood (``CellEvaluator.likelihoods``: the amplitude by Laplace under the same
-interim prior, the same outlier treatment), π the nuisances' interim prior (uniform in q over ``q_range`` and in s over
+interim prior, flat in ln A over the seismic prior's core, the same outlier treatment), π the nuisances' interim prior (uniform in q over ``q_range`` and in s over
 [0, 1], as the grid's nodes) and the box of (x, u) the grid's; so the arms and the grid's reference compute the same
 quantity and their difference is the method's error. With K draws z_k from a proposal q,
 

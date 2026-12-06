@@ -375,7 +375,7 @@ def analyse(star, source_id: int, *, method: str = "grid", priors=None, lsp: boo
         return StarResult(int(source_id), "short", {"seconds": 0.0})
     t0 = time.time()
     prior = prior or T1_V1
-    priors = priors or GridPriors(q_range=tuple(prior.q_core))
+    priors = priors or GridPriors.from_seismic(prior)
     if tuple(priors.q_range) != tuple(prior.q_core):
         raise ValueError(f"the grid's Q range {priors.q_range} is not prior {prior.name}'s {prior.q_core}")
     x_range, u_range, lsp_prior = prior.stage_x, prior.stage_u, lm.LSPPrior.from_seismic(prior)

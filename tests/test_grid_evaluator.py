@@ -34,8 +34,8 @@ def test_a_cell_matches_quadrature_over_the_amplitude():
     x, u = np.array([np.log10(0.05), np.log10(0.08)]), np.array([0.6, 0.9])
     out = ev(x, u)
     assert out["log_like_s"].shape == (2, 2) and np.all(np.isfinite(out["log_like"]))
-    lnA = np.linspace(priors.mu_u - 7 * priors.s_u, priors.mu_u + 7 * priors.s_u, 1201)
-    log_prior = -0.5 * ((lnA - priors.mu_u) / priors.s_u) ** 2 - np.log(priors.s_u * np.sqrt(2 * np.pi))
+    lnA = np.linspace(*priors.u_range, 4001)                         # the amplitude's interim prior: flat in ln A
+    log_prior = np.full(lnA.size, -np.log(priors.u_range[1] - priors.u_range[0]))
     brute = jax.jit(jax.vmap(lambda th, a: star.loglike(ge.MODEL, tuple(th), jnp.exp(a)), in_axes=(None, 0)))
     for i in range(2):
         nu_c = 10 ** x[i]

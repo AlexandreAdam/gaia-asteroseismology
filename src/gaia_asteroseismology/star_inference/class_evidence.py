@@ -12,6 +12,15 @@ prior's centre, with g' and g'' by forward-mode derivatives (``jax.jvp``, which 
 fixed through the Newton steps (design D5). The class's evidence is log Z_k = log Σ_c w_c L_c
 (``likelihood_grid``); the constant class is a single evaluation.
 
+**A flat prior in u over a box** [u_lo, u_hi] (``laplace_in_box``: T1's grid, the amplitude core of
+``stars.seismic_prior``, decision 2 of design/single_source_of_truth.md):
+
+    log L_c ≈ ℓ(û) − log(u_hi − u_lo) + ½ log(2π / H) + log[Φ((u_hi − û)√H) − Φ((u_lo − û)√H)],
+
+with ℓ the log likelihood, û from Newton steps kept inside the box and H = −ℓ''(û) floored at
+10⁻² / (u_hi − u_lo)²: the Gaussian's mass inside the box makes a likelihood flat in u integrate to ℓ, and one
+peaked well inside it to the usual Laplace value.
+
 The one-mode class's masses are, by default, the simulator's generator (``class_priors.one_mode_log_mass``,
 the same for every star). The alternative, for sensitivity runs and calibration sets, is the star's
 Jeffreys prior on (ν, Γ) (the model and the code, Appendix BB):
@@ -31,7 +40,8 @@ code                math        meaning
 ``u``               u           ln σ, the amplitude
 ``mu_u``, ``s_u``   μ_u, s_u    centre and width of its prior (ln units)
 ``newton_steps``    —           number of Newton steps
-``H``               H           −g''(û), clamped to ≥ ¼ / s_u²
+``H``               H           −g''(û), clamped to ≥ ¼ / s_u² (a box: −ℓ''(û) ≥ 10⁻² / (u_hi − u_lo)²)
+``u_lo``, ``u_hi``  u_lo, u_hi  a flat prior's box in u
 ``F``               F           Fisher information of (ν, Γ) for this star
 ``batch``           —           cells per batch of ``lax.map``
 ==================  ==========  ===============================================================
@@ -82,6 +92,33 @@ def laplace_in_u(loglike, mu_u, s_u, newton_steps: int, u0=None):
     u = jax.lax.fori_loop(0, newton_steps, newton, jnp.asarray(mu_u if u0 is None else u0, float))
     H = jnp.maximum(-d1d2(u)[1], h_min)
     return g(u) + 0.5 * (LOG_2PI - jnp.log(H)), jnp.exp(u), 1.0 / jnp.sqrt(H)
+
+
+def laplace_in_box(loglike, u_lo, u_hi, newton_steps: int, u0):
+    """(log L, û, 1/√H) of ∫ e^{ℓ(u)} du / (u_hi − u_lo) over [u_lo, u_hi], a flat prior in u, by a Laplace step
+    truncated at the box's edges (module docstring): Newton steps from ``u0``, each clipped to ±1 and kept inside the
+    box, with ℓ' and ℓ'' by forward-mode derivatives."""
+    from jax.scipy.special import ndtr
+    width = u_hi - u_lo
+
+    def d1(u):
+        return jax.jvp(loglike, (u,), (jnp.ones_like(u),))[1]
+
+    def d1d2(u):
+        return jax.jvp(d1, (u,), (jnp.ones_like(u),))
+
+    h_min = 1e-2 / width**2
+
+    def newton(_, u):
+        grad, curv = d1d2(u)
+        return jnp.clip(u + jnp.clip(grad / jnp.maximum(-curv, h_min), -1.0, 1.0), u_lo, u_hi)
+
+    u = jax.lax.fori_loop(0, newton_steps, newton, jnp.clip(jnp.asarray(u0, float), u_lo, u_hi))
+    H = jnp.maximum(-d1d2(u)[1], h_min)
+    root = jnp.sqrt(H)
+    inside = ndtr((u_hi - u) * root) - ndtr((u_lo - u) * root)
+    return (loglike(u) - jnp.log(width) + 0.5 * (LOG_2PI - jnp.log(H)) + jnp.log(inside), jnp.exp(u),
+            1.0 / root)
 
 
 def _laplace(star: StarData, model, theta, amplitude: AmplitudePrior, mean_at, newton_steps: int):

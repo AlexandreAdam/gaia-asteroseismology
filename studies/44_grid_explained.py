@@ -452,14 +452,14 @@ def exact_marginal(star, th, nc, cc, lqs, shape):
     from gaia_asteroseismology.amortized.exact import log_likelihood
     from gaia_asteroseismology.star_inference.grid_evaluator import GridPriors
     pri = GridPriors()
-    lnA = np.linspace(pri.mu_u - 6 * pri.s_u, pri.mu_u + 6 * pri.s_u, 1500)
+    lnA = np.linspace(*pri.u_range, 4000)                      # flat in ln A over the prior's core (before 2026-12-05:
+                                                               # a log-normal about 1 %, a decade either way)
     out = []
     for lq in lqs:
         T = np.zeros((lnA.size, 7))
         T[:, 5:] = th[5:]
         T[:, 0], T[:, 1], T[:, 2], T[:, 3], T[:, 4] = np.exp(lnA), nc, nc / 10 ** lq, shape, cc
-        g = log_likelihood([star], T[None])[0] - 0.5 * ((lnA - pri.mu_u) / pri.s_u) ** 2 \
-            - np.log(pri.s_u * SQ2PI)
+        g = log_likelihood([star], T[None])[0] - np.log(pri.u_range[1] - pri.u_range[0])
         out.append(np.log(np.trapezoid(np.exp(g - g.max()), lnA)) + g.max())
     return np.array(out)
 

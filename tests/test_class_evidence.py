@@ -14,6 +14,7 @@ from gaia_asteroseismology.star_inference.class_evidence import (
     constant_grid,
     evidences,
     jeffreys_log_mass,
+    laplace_in_box,
 )
 from gaia_asteroseismology.star_inference.class_priors import (
     LN10,
@@ -153,3 +154,20 @@ def test_jeffreys_masses_remain_an_option():
     np.testing.assert_allclose(gen["mode"].log_likelihood, jef["mode"].log_likelihood)
     with pytest.raises(ValueError):
         evidences(star, solar, sc, one, cells, mode_mass="flat")
+
+
+def test_the_box_laplace_step_matches_quadrature_inside_at_the_edge_and_flat():
+    lo, hi = float(np.log(1e-5)), float(np.log(0.3))
+    u = np.linspace(lo, hi, 200_001)
+
+    def quadrature(f):
+        g = f(u)
+        return float(np.log(np.trapezoid(np.exp(g - g.max()), u)) + g.max() - np.log(hi - lo))
+
+    cases = {"peaked inside": lambda v: -0.5 * ((v - np.log(0.02)) / 0.05) ** 2,
+             "near the top edge": lambda v: -0.5 * ((v - (hi - 0.02)) / 0.1) ** 2,
+             "flat": lambda v: 0.0 * v - 3.0}
+    for name, f in cases.items():
+        log_l, a_hat, _ = laplace_in_box(lambda v, f=f: f(v), lo, hi, 8, float(np.log(0.01)))
+        assert abs(float(log_l) - quadrature(f)) < 0.01, name
+        assert lo <= np.log(float(a_hat)) <= hi

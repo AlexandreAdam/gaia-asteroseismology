@@ -466,8 +466,8 @@ if __name__ == "__main__" and "--read-control" in sys.argv[1:]:
 
 
 def laplace_check(n_faint: int = 4, n_bright: int = 2, write: bool = True) -> dict:
-    """Numbers ``cvl``: the amplitude's Laplace step (``class_evidence.laplace_in_u``) against a 301-node quadrature in
-    ln A under the same prior, along x = log₁₀ ν_c (120 points over the grid's range, the likelihood summed over Q of 10
+    """Numbers ``cvl``: the amplitude's Laplace step (``class_evidence.laplace_in_box``; ``laplace_in_u`` under the
+    log-normal prior before 2026-12-05) against a 2001-node quadrature in ln A under the same prior, along x = log₁₀ ν_c (120 points over the grid's range, the likelihood summed over Q of 10
     and 100 and s of 0.25 and 0.75, c = 1), on Kepler mocks at T1's noise (study 98's input, faint and bright by S/N):
     whether Laplace's error varies with ν_c, which would tilt the faint likelihoods."""
     import jax
@@ -503,14 +503,14 @@ def laplace_check(n_faint: int = 4, n_bright: int = 2, write: bool = True) -> di
     pri = GridPriors()
     rows = []
     def profiles(star):
-        a, mu_u, s_u, noise = CellEvaluator(star, pri).arrays, pri.mu_u, pri.s_u, star.noise
+        a, (u_lo, u_hi), noise = CellEvaluator(star, pri).arrays, pri.u_range, star.noise
         nu = 10 ** xs
         theta = jnp.asarray(np.concatenate([np.column_stack([nu, nu / q, np.full_like(nu, sh), np.ones_like(nu)])
                                             for q in (10.0, 100.0) for sh in (0.25, 0.75)]))
-        lap = jax.jit(jax.vmap(lambda th: _cell(a, th, mu_u, s_u, noise, False, pri.newton_steps, pri.refits,
+        lap = jax.jit(jax.vmap(lambda th: _cell(a, th, u_lo, u_hi, noise, False, pri.newton_steps, pri.refits,
                                                 MODEL)[0]))(theta)
-        u = mu_u + s_u * jnp.linspace(-8, 8, 301)
-        w = jnp.log(jnp.gradient(u)) - 0.5 * ((u - mu_u) / s_u) ** 2 - jnp.log(s_u) - 0.5 * jnp.log(2 * jnp.pi)
+        u = jnp.linspace(u_lo, u_hi, 2001)                   # flat in ln A over the prior's core
+        w = jnp.log(jnp.gradient(u)) - jnp.log(u_hi - u_lo)
 
         def quad(th):
             ll = jax.vmap(lambda uu: _loglike(a, MODEL, tuple(th[k] for k in range(4)), jnp.exp(uu), None, noise,

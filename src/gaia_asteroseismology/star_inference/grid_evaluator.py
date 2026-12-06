@@ -4,11 +4,13 @@ lab notebook A36).
 At a cell's centre y = (ν_c, Δν), with x = log₁₀ ν_c, u = log₁₀ n and Δν = ν_c / n, the nested template's other
 parameters are integrated:
 
-    L(y) = Σ_j w_j Σ_k v_k ∫ p(D | A, ν_c, Γ_k, s_j, c) N(ln A; μ_u, s_u²) d ln A,      c = Δν / Δν_SR(ν_c),
+    L(y) = Σ_j w_j Σ_k v_k ∫_{ln A_lo}^{ln A_hi} p(D | A, ν_c, Γ_k, s_j, c) d ln A / ln(A_hi/A_lo),      c = Δν / Δν_SR(ν_c),
 
-* the **amplitude** A (the total rms) by Laplace in u = ln A under a broad Gaussian prior (``class_evidence.laplace_in_u``,
-  through ``batched_evidence``): the cell stores the estimate Â and its error, so that the population fit can replace
-  this interim prior by the amplitude relation (A35);
+* the **amplitude** A (the total rms) by Laplace in u = ln A under a prior flat in ln A over the seismic prior's
+  amplitude core (``stars.seismic_prior``, ``amplitude_core``; ``class_evidence.laplace_in_box``, truncated at the
+  core's edges; decision 2 of design/single_source_of_truth.md, 2026-12-05; before, a log-normal about 1 %, a decade
+  either way): the cell stores the estimate Â and its error, so that the population fit can replace this interim prior
+  by the amplitude relation (A35);
 * the **linewidth** Γ = ν_c / Q on ``n_q`` Gauss–Legendre nodes Q_k in log₁₀ Q over ``q_range`` (weights v_k, a uniform
   prior in log Q); nine nodes integrate L(log Q) to 0.02 nat on weak and bright stars, where three erred by 0.5–0.65
   (A40);
@@ -21,8 +23,8 @@ parameters are integrated:
   L(s) to 0.02 nat on stars up to S/N 32, where three erred by up to 0.4 (lab notebook A40). Each node's likelihood (summed over Γ) is kept apart,
   ``log_like_s``, so that a later fit can learn the distribution of s from the same grid (A36, "The template's shape").
 
-**Outliers.** The outlier EM (each epoch's probability of being an outlier, A37) depends on the amplitude: run at the
-prior's centre (1 %), a bright star's mode is partly taken for outliers, and the likelihood spikes from cell to cell
+**Outliers.** The outlier EM (each epoch's probability of being an outlier, A37) depends on the amplitude: run at Newton's
+start (1 %, ``AMPLITUDE_START``), a bright star's mode is partly taken for outliers, and the likelihood spikes from cell to cell
 (32.6 nats of spread where the exact likelihood varies by 1.1, A40). So the EM is re-run at the Laplace estimate Â and
 the Laplace step repeated from there, ``refits`` times (one by default): the outlier probabilities are then those of
 the amplitude the data favour, as in the exact likelihood near its peak.
@@ -45,7 +47,7 @@ Symbols
 ==================  ==========  ===============================================================
 code                math        meaning
 ==================  ==========  ===============================================================
-``mu_u``, ``s_u``   μ_u, s_u    the amplitude's interim prior: centre and width of ln A
+``amplitude_range`` A_lo, A_hi  the amplitude's interim prior: flat in ln A over it (the seismic prior's core)
 ``q_range``         —           the range of the quality factor Q = ν_c/Γ
 ``n_q``, ``n_s``    —           nodes in log Q and in s
 ``A_hat``, ``A_sd`` Â, σ_Â      the amplitude's Laplace estimate and error at the cell's best node
@@ -67,7 +69,7 @@ import numpy as np
 from ..stars.seismic_prior import T1_V1
 from ..stars.solar_like import large_separation
 from .batched_evidence import _loglike, pack, round_up, shape_of
-from .class_evidence import laplace_in_u
+from .class_evidence import laplace_in_box
 from .signal_models import NestedTemplate, NestedTemplateLSP
 from .star_likelihood import StarData
 
@@ -80,13 +82,23 @@ BATCH_LADDER = (256, 1024, 4096, 16384, 65536)
 class GridPriors:
     """The nuisances' interim priors and nodes (module docstring)."""
 
-    mu_u: float = float(np.log(0.01))           # A ≈ 1 % of the flux
-    s_u: float = float(np.log(10.0))            # a decade either way
+    amplitude_range: tuple = T1_V1.amplitude_core   # flat in ln A over it (``stars.seismic_prior``'s t1-v1)
     q_range: tuple = T1_V1.q_core               # ``stars.seismic_prior``'s t1-v1
     n_q: int = 9
     n_s: int = 7
     newton_steps: int = 6
     refits: int = 1
+
+    @classmethod
+    def from_seismic(cls, prior, **nodes) -> GridPriors:
+        """The interim priors of a ``stars.seismic_prior.SeismicPrior`` version (Q's and A's cores); ``nodes``: the
+        quadrature's settings (``n_q``, ``n_s``, ``newton_steps``, ``refits``)."""
+        return cls(amplitude_range=tuple(prior.amplitude_core), q_range=tuple(prior.q_core), **nodes)
+
+    @property
+    def u_range(self) -> tuple:
+        """The box of u = ln A."""
+        return float(np.log(self.amplitude_range[0])), float(np.log(self.amplitude_range[1]))
 
 
 def gauss_legendre(n: int, lo: float, hi: float):
@@ -104,28 +116,29 @@ def gauss_lobatto(n: int, lo: float, hi: float):
     return lo + (hi - lo) * (t + 1) / 2, np.log(w / 2)
 
 
+AMPLITUDE_START = float(np.log(0.01))   # Newton's start in u = ln A (A = 1 %, the old prior's centre): not a prior
 _COMPILED: dict = {}
 CHUNK = 16384     # rows of θ a lax.map step: 4.2× faster than 256 on an A100, flat past 4096 (study 47)
 
 
-def _cell(a, theta_vec, mu_u, s_u, noise, outliers: bool, newton_steps: int, refits: int, model=MODEL,
+def _cell(a, theta_vec, u_lo, u_hi, noise, outliers: bool, newton_steps: int, refits: int, model=MODEL,
           blend: bool = False):
     """(log L, Â, σ_Â) at one θ: Laplace in ln A, the outlier EM re-run at Â ``refits`` times (module docstring).
     ``blend`` (static): the likelihood with the star's blend mixture, and a fourth output, each node's log L less the
     mixture's at Â, (``BLEND_NODES``,) (module docstring, "Blends")."""
     theta = tuple(theta_vec[i] for i in range(theta_vec.shape[0]))
     if not outliers:
-        out = laplace_in_u(lambda u: _loglike(a, model, theta, jnp.exp(u), None, noise, False, blend=blend)
-                           .log_likelihood, mu_u, s_u, newton_steps)
+        out = laplace_in_box(lambda u: _loglike(a, model, theta, jnp.exp(u), None, noise, False, blend=blend)
+                             .log_likelihood, u_lo, u_hi, newton_steps, AMPLITUDE_START)
         gamma = kappa = None
     else:
-        u_at, out = mu_u, None
+        u_at, out = jnp.clip(AMPLITUDE_START, u_lo, u_hi), None
         for _ in range(refits + 1):
             fit = _loglike(a, model, theta, jnp.exp(u_at), None, noise, True, blend=blend)
             gamma, kappa = jax.lax.stop_gradient(fit.gamma), jax.lax.stop_gradient(fit.kappa)
-            out = laplace_in_u(lambda u, g=gamma, k=kappa: _loglike(a, model, theta, jnp.exp(u), g, noise, True, k,
-                                                                    blend=blend).log_likelihood,
-                               mu_u, s_u, newton_steps, u0=u_at)
+            out = laplace_in_box(lambda u, g=gamma, k=kappa: _loglike(a, model, theta, jnp.exp(u), g, noise, True, k,
+                                                                      blend=blend).log_likelihood,
+                                 u_lo, u_hi, newton_steps, u_at)
             u_at = jax.lax.stop_gradient(jnp.log(out[1]))
     if not blend:
         return out
@@ -163,13 +176,13 @@ def _compiled(noise, outliers: bool, newton_steps: int, refits: int, chunk: int,
         if len(_COMPILED) > 16:
             _COMPILED.clear()
 
-        def rows(a, theta, mu_u, s_u):
-            return jax.lax.map(lambda th: _cell(a, th, mu_u, s_u, noise, outliers, newton_steps, refits, model,
+        def rows(a, theta, u_lo, u_hi):
+            return jax.lax.map(lambda th: _cell(a, th, u_lo, u_hi, noise, outliers, newton_steps, refits, model,
                                                 blend), theta, batch_size=chunk)
 
-        def cells(a, theta, log_wq, log_ws, mu_u, s_u):
+        def cells(a, theta, log_wq, log_ws, u_lo, u_hi):
             n, ns, nq, p = theta.shape
-            out = rows(a, theta.reshape(-1, p), mu_u, s_u)
+            out = rows(a, theta.reshape(-1, p), u_lo, u_hi)
             ll, a_hat, a_sd = (v.reshape(n, ns, nq) for v in out[:3])
             delta = out[3].reshape(n, ns, nq, -1) if blend else None
             return node_sums(ll, a_hat, a_sd, log_wq, log_ws, delta)
@@ -212,17 +225,17 @@ class CellEvaluator:
     def point_function(self):
         """log L at one row of θ = (ν_c, Γ, s, c) as a traceable JAX function: the same as ``likelihoods`` row by
         row, for samplers that trace and vectorize the likelihood themselves (nested sampling, the gold sample)."""
-        a, mu_u, s_u = self.arrays, self.priors.mu_u, self.priors.s_u
+        a, (u_lo, u_hi) = self.arrays, self.priors.u_range
         noise, outliers, newton, refits, model, blend = (self.star.noise, self.outliers, self.priors.newton_steps,
                                                          self.priors.refits, self.model, self.blend)
-        return lambda th: _cell(a, th, mu_u, s_u, noise, outliers, newton, refits, model, blend)[0]
+        return lambda th: _cell(a, th, u_lo, u_hi, noise, outliers, newton, refits, model, blend)[0]
 
     def likelihoods(self, theta: np.ndarray):
         """(log L, Â, σ_Â) at each row of θ = (ν_c, Γ, s, c[, σ_L, ν_L, Q_L]), (M, 4 or 7); the batch padded to the
         ladder. With the star's blend mixture, a fourth: each blend node's log L less the mixture's, (M, nodes)."""
         m = theta.shape[0]
-        out = self._functions()[0](self.arrays, jnp.asarray(_pad(theta, BATCH_LADDER)), self.priors.mu_u,
-                                   self.priors.s_u)
+        out = self._functions()[0](self.arrays, jnp.asarray(_pad(theta, BATCH_LADDER)),
+                                   *self.priors.u_range)
         self.n_evaluations += m
         return tuple(np.asarray(v)[:m] for v in out)
 
@@ -232,7 +245,7 @@ class CellEvaluator:
         n, per = theta.shape[0], self.s.size * self.q.size
         ladder = tuple(max(1, b // per) for b in BATCH_LADDER)
         out = self._functions()[1](self.arrays, jnp.asarray(_pad(theta, ladder)), jnp.asarray(self.log_wq),
-                                   jnp.asarray(self.log_ws), self.priors.mu_u, self.priors.s_u)
+                                   jnp.asarray(self.log_ws), *self.priors.u_range)
         self.n_evaluations += n * per
         return tuple(np.asarray(v)[:n] for v in out)
 

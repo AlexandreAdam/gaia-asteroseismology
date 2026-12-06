@@ -36,7 +36,7 @@ Each star's row carries its status: \code{ok}; \code{time} (the grid's time budg
 
 \paragraph{The interim prior} is a version of T1's prior (\code{star-stage -{}-prior}, \code{t1-v1} by default; the
 DR4 networks' \code{t1-dr4}), read from \code{stars.\allowbreak{}seismic\_prior} like the networks' training prior
-(Chapter~\ref{ch:b9_training}, Sec.~\ref{sec:b9_versions}): the grid's $(x,u)$ ranges, its $Q$ nodes, the LSP's box
+(Chapter~\ref{ch:b9_training}, Sec.~\ref{sec:b9_versions}): the grid's $(x,u)$ ranges, its $Q$ nodes, its amplitude range, the LSP's box
 and, in \code{t1-dr4}, the LSP's edge tied to $\nu_c$. An NPE-IS run uses the version its network was trained under.
 
 \section{NPE-IS, the production route}\label{sec:b13_npe}
@@ -95,11 +95,14 @@ stage's pilot.
 \paragraph{One cell} (\code{grid\_evaluator.CellEvaluator}). At a cell's centre, with $\Delta\nu=\nu_c/n$ and
 $c=\Delta\nu/\Delta\nu_{\rm SR}(\nu_c)$,
 \begin{equation}
-L(x,u)=\sum_j w_j\sum_k v_k\int p(D\mid A,\nu_c,\Gamma_k,s_j,c)\,\N(\ln A;\mu_A,s_A^2)\,d\ln A,
+L(x,u)=\sum_j w_j\sum_k v_k\int_{\ln A_{\rm lo}}^{\ln A_{\rm hi}} p(D\mid A,\nu_c,\Gamma_k,s_j,c)\,
+\frac{d\ln A}{\ln(A_{\rm hi}/A_{\rm lo})},
 \label{eq:b13_cell}
 \end{equation}
-the amplitude by Laplace under a broad prior (1\,\% of the flux, a decade either way), the outlier EM re-run at the
-amplitude's estimate; the linewidth $\Gamma=\nu_c/Q$ on 9 Gauss--Legendre nodes in $\log_{10}Q$ over 0.5--$10^4$; the
+the amplitude flat in $\ln A$ over the prior version's amplitude core ($10^{-5}$--0.3 in both versions,
+\code{GridPriors.from\_seismic}), by a Laplace step truncated at the core's edges
+(\code{class\_evidence.\allowbreak{}laplace\_in\_box}: the Gaussian's mass inside the core, so that a likelihood flat in
+$\ln A$ integrates to itself), the outlier EM re-run at the amplitude's estimate; the linewidth $\Gamma=\nu_c/Q$ on 9 Gauss--Legendre nodes in $\log_{10}Q$ over 0.5--$10^4$; the
 shape $s$ on 7 Gauss--Lobatto nodes in $[0,1]$, which include the single mode $s=0$. Nine and seven nodes integrate to
 0.02\,nat on stars up to S/N 32.
 

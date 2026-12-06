@@ -124,5 +124,7 @@ def test_sbc_rank_is_the_mass_below_the_truth_and_uniform_for_truths_drawn_from_
     draws = [prior_draw(rng, GridPriors(), (-3.0, -0.3), (0.08, 1.17)) for _ in range(2000)]
     x = np.array([d["x"] for d in draws])
     assert x.min() >= -3.0 and x.max() <= -0.3
-    assert abs(np.median([np.log(d["amplitude"]) for d in draws]) - GridPriors().mu_u) < 0.15
+    log_a = np.log([d["amplitude"] for d in draws])                  # flat in ln A over the prior's core
+    assert GridPriors().u_range[0] <= log_a.min() and log_a.max() <= GridPriors().u_range[1]
+    assert abs(np.median(log_a) - np.mean(GridPriors().u_range)) < 0.4
     assert all(0.0 <= d["s"] <= 1.0 for d in draws)
