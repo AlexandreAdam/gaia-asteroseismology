@@ -1436,11 +1436,38 @@ design document. Every remedy counts only if its rows of study 07 return to the 
     companion: a selection bias for an S/N-selected sample, and a measurement. Labels from DR4's mirror (RV summary,
     orbits, flags, LPV and EB tables, epoch RVs); a sample chosen by label with matched controls, not by S/N; the stage
     on it; the amplitude against matched controls by binary class, R/a and period; LSP against RV periods.
-    - [ ] (a) Labels for T1 outside the held-out sky (`mirror-match`), after a one-cell cost check. Built 2026-12-05
-      (study 129, task `t1-ids`, `mirror-match --max-cells`); the check run `dr4-binarity-labels-check` to submit.
+    - [x] (a) Labels for T1 outside the held-out sky (`mirror-match`), after a one-cell cost check: done 2026-12-06
+      (`dr4-binarity-labels-v0`; the orbit merge streamed and its long text stored ragged after three OOMs); quality
+      flags v2 (`dr4-quality-flags-v2`: no colour, σ(A₀), RUWE, two peaks, resolved pair, RV method 2) and DR4's RV
+      method (`dr4-rv-method-v0`; RV labels on single-transit velocities, G_RVS^ext ≤ 11); the DR4 book's "Quality
+      flags, binaries and blends". Left: the resolved pairs' neighbours (separation, ΔG) before any pair leaves the law;
+      the flag's RV bit to cover methods 0 and 5; the 48 grid-pilot stars outside v5's T1 list.
     - [ ] (b) The sample and its controls; the epoch RVs (the table's path on the mirror from Alexandre).
     - [ ] (c) The NPE stage on the sample (`pilot-select --source-ids`), the grid on a share.
     - [ ] (d) The RV analysis and Q1–Q3; the DR4 book's chapter; Kepler calibration if a deficit is found.
+  - [ ] **T1.30 The path to a full run we trust: the noise fitted, checked, then a rehearsal** (**added 2026-12-06**,
+    your call: "have we updated the noise model to include a noise scale? We should be fitting this on the data and
+    then checking whether the noise model is calibrated, and then do a rehearsal"). Today the instrument applies the
+    giants' floor (giants-v1); the per-bin line s σ² + j² failed its cross-validation (T1.25 (e)), and the within-star
+    measurement on `dr4-short-lag-v2` (s ≈ 1.5–3.5 by bin, rising with colour; design `giants_noise_v2.md`) is scratch
+    work, in no instrument file. The EM pilot on network-dr4-v1 (2026-12-06) runs on the old noise: a pilot, not the run.
+    - [ ] (a) **Fit the noise on the data** (study 124b, local, the fetched v2 pairs: 879 048 stars, 26.4 M pairs):
+      s(σ) or the noise curve per (G, colour) bin within stars, j by bin, field of view and scan angle, the outlier
+      rate by G (one-sided by G, design decision 5); in `InstrumentFit`'s home (R3), not a second noise model.
+    - [ ] (b) **Check it is calibrated, on data the fit did not see**: fit on half of each star's pairs (split by
+      transit), standardise the other half and the next-lag pairs, d/√(v₁+v₂), and require N(0, 1) by G, colour, σ
+      quantile, scan angle and sky fold; the outlier rate's coverage; the pilot fits' predictive check (dr21).
+    - [ ] (c) **Injection** (giants_noise_v2 step 4): simulated giants with granulation, oscillations, a known s, j
+      and outlier mix through the same pairs and fit; s and j recovered, the star's signal not absorbed.
+    - [ ] (d) **giants-v2**: the instrument file with its version and inputs, a `dr4_inputs.INSTRUMENTS` entry.
+    - [ ] (e) **Retrain the network on giants-v2's noise** (the long GPU job; plan it as soon as (d) exists): v1 was
+      trained on the old noise, wrong by up to s ≈ 3.5 in variance for the reddest bins.
+    - [ ] (f) **The pilot again** (grid and NPE, giants-v2 and the new network) against Kepler/TESS (study 127) and
+      the grid; the binaries and LPVs among the pilots (19 orbits, 121 LPVs of the 252 labelled) checked apart.
+    - [ ] (g) **A rehearsal**: the whole chain on simulated T1 with giants-v2's noise injected (selection, per-star
+      stage, EM, the law, the held-out check), the law recovered within its errors.
+    - [ ] (h) **The full run**, on the frozen inputs (`dr4_inputs`: thermometer, quality flags v2, giants-v2, the
+      network, the prior).
   - [ ] **T1.7g The thermometer's inputs tested** (**added 2026-11-25**, your call, after a collaborator's concern). 2MASS
     observed once (1998–2001) while Gaia's magnitudes are 2014–2020 means: every G − K_s colour mixes a mean with a
     snapshot at an unknown phase, and L comes from K_s; the thermometer carries it as a provisional variance (v_x r)², never
@@ -1992,6 +2019,7 @@ The *Forward constraints* section of [design/M1_core_objects.md](design/M1_core_
 | 2026-12-05 | T1.28 (d), R4 (1/3), the move: the prior's numbers typed once, in `stars/seismic_prior.py`. `TemplatePrior`, `LSPPrior`, `GridPriors.q_range`, the population model's LSP ranges and `lsp_injection`'s bounds take `T1_V1`'s fields as defaults; `grid_refinement.X_RANGE` removed, its readers (`production_arms`, `gold_reference`, `likelihood_profile`, `injection_coverage`, studies 44, 45, 88, 103) take `SeismicPrior.core_x` (new). No result changes. Decisions 2 and 3 accepted (your words: "Accept decisions 2 and 3"). Test `test_seismic_prior` | `94d2baa` |
 | 2026-12-06 | T1.28 (d), R4 (2/3), decision 2: the grid's amplitude prior flat in ln A over the version's amplitude core (10⁻⁵–0.3; `GridPriors.amplitude_range`, `GridPriors.from_seismic`, the stage through it), integrated by a Laplace step truncated at the core's edges (`class_evidence.laplace_in_box`, within 0.01 nat of quadrature); before, a log-normal about 1 %, a decade either way. NPE-IS follows (the grid's likelihood); `sbc-coverage` draws A from the same prior; studies 44 and 93; model book B9, B13. **Results change** at the next grid or NPE-IS run, faint stars most; golden numbers unchanged. Tests `test_class_evidence`, `test_grid_evaluator`, `test_injection_coverage` | `2e9b308` |
 | 2026-12-06 | T1.28 (d), R4 (3/3), decision 3: every run names its prior. `seismic_prior(name)` has no default and refuses an empty name; the 17 tasks that build the prior take `--prior` (required) and build from the version (`TemplatePrior.from_seismic`, `GridPriors.from_seismic`; the selection helpers take it keyword-only); `star-checks` reads the version its stage file recorded and refuses a `--prior` that disagrees; `head-probe` records it. The studies name the version each run used: `t1-v1` for every run that named none (including study 83's bright run and study 115's rehearsal, the other session's agreed lines), `t1-dr4` where recorded; study 115's em-dr4-v0 (a `t1-dr4` prior on a `t1-v1` head) marked superseded, the stage refuses it. Model book B9, B13; design note. No result changes. R4 done | (this commit) |
+| 2026-12-06 | T1.29: **DR4's orbit tables and the quality flags v1–v2** (orbit merge streamed, long text ragged; resolved pairs recorded, not cut; RV method from AllSourceRvs, method 2 = combined CCF for G_RVS^ext > 11, Sartoretti et al. 2026, left out of RV labels); the DR4 book's "Quality flags, binaries and blends" (numbers `bqf`, `bnl` on method 1). T1.30 added: the noise fitted, checked and injected, giants-v2, the network retrained, the pilot, a rehearsal, then the full run | (this commit) |
 
 ## Parking lot
 Ideas not yet scheduled:
