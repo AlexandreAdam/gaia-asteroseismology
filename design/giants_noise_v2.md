@@ -107,6 +107,30 @@ independent epoch outliers, and an outlier shared by both fields cancels in d. T
 | 4 | Injection: simulated giants with granulation and oscillations across ν_max and ℓ, a known s(σ), j(c) and outlier mix, through the same pairs and fit; checks that s and j(c) are recovered and the leak lands in S_i | local or genx | can start before 2 |
 | 5 | The instrument file giants-v2: drift by colour from the giants, j(c), s(σ) or the curve, ε by bin; an `InstrumentFit` version (R3's pattern) whose file records its version and inputs, and a new `INSTRUMENTS` entry in `dr4_inputs` (R2's) | code + one run | after 3, 4 |
 
+**First results (2026-12-05, `dr4-short-lag-v2` fetched; scratch scripts, not yet a study).** The run is good: all 32
+shards carry the per-epoch columns (879 048 stars, 26.4 M short-lag pairs, 3.0 GB); its table agrees with v0's
+(j(0) ratio 0.998, 0.94–1.02) with the held-out sky dropped.
+
+- **The reported error is informative within a star, and understated.** Each star's pairs (≥ 12, 6σ clipped) split at
+  its median σ₁² + σ₂²; the slope ΣΔV / ΣΔS over stars, by (G, colour) bin. σ² varies 2.3–4 × within a star (13–19 ×
+  in the gate bin G 10.8–11.6). The slope is 1.5–3.5 in the bins measured well (errors 0.01–0.2), rising with colour
+  (~1.5 at BP − RP < 2, 2–2.6 at 2.5–3.2, 3–3.5 beyond); the next lag gives the same (so not the star's signal). The
+  bright bins (G < 9.5) are noisy. So σ is a real per-epoch weight, but its epoch-to-epoch variation must be scaled up:
+  v = s σ² + j² with s ≈ 1.5–3.5 by bin, measured within stars.
+- **Single-epoch outliers are symmetric in colour and lopsided in G.** An epoch shared by a short and a next pair (by
+  transit id) is an outlier if both pairs are beyond 5 robust σ with the sign it implies: 64 128 of 12.6 M epochs.
+  The faint share is 0.47–0.52 in every colour bin, so there is no red excess of dips or flares. By G it is 0.14 at
+  8–9.5 and 0.27 at 9.5–10.8 (bright outliers dominate), 0.56–0.60 at 10.8–12.5. The rate is 2.4–7 per 1 000 epochs,
+  falling with colour, and 11 per 1 000 in the gate bin. Outlier epochs carry 8 × (bright) to 19 × (faint) the star's
+  median reported σ: Gaia's error already marks most of them.
+- **The scan angle matters, modestly within a star.** Against all epochs, outliers of both signs are up to 1.9 × as
+  common near ψ ≈ 75°. Against each star's own scan angles, mostly the sky's doing, it shrinks to ±5–16 % (p 10⁻⁷ faint,
+  10⁻²² bright). Real, but a second-order term, except for stars like the two scan-angle dippers.
+
+What this means for decision 5: the outliers' asymmetry is the instrument's (it follows G and the field, not colour),
+so a one-sided instrument term by G, not an astrophysical one, comes first. Next: the full within-star fit (s(σ) per
+bin, j by field and scan angle, the outlier term by G), and the injection run.
+
 **Ceph (step 2).** The v0 run kept 903 546 stars. Each pair now carries 56 more bytes (two σ and two ψ in float32,
 two times in float64, two flags in int32, two transit ids in int64) beside its 16 (d, s²). The grid pilot's 300 giants
 have 27 pairs at the short lag and 14 at the next, 40 a star: ~2.6 GB over the run, in 32 shards of ~80 MB (one per

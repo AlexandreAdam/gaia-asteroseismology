@@ -736,6 +736,32 @@ def test_mirror_match_finds_a_catalogues_stars_in_other_tables(tmp_path):
     with np.load(proj / "run" / "inline" / "match_0000.npz") as f:
         name = next(iter(tables))
         assert sorted(f[f"{name}__source_id"].tolist()) == np.intersect1d(tables[name], wanted).tolist()
+    few = execute("mirror-match", run="m", stage="few", index=0, count=1, output_root=proj / "run",
+                  options={**opts, "max_cells": 1})["result"]                   # the cost check: one cell only
+    assert few["cells"] == 1 and few["tables"][next(iter(tables))]["stars"] < summary[next(iter(tables))]["stars"]
+
+
+def test_t1_ids_keeps_t1_outside_the_held_out_sky(tmp_path):
+    """t1-ids (study 129): the thermometer's status-0 stars inside T1's band, less those of the held-out sky."""
+    import json
+
+    from gaia_asteroseismology.amortized.domain import T1
+    from gaia_asteroseismology.tasks.runner import execute
+    from gaia_asteroseismology.validation.held_out_sky import held_out_by_sky
+    rng = np.random.default_rng(3)
+    sid = _sky_ids(rng, 2000)
+    ell, tau = rng.uniform(1.5, 4.0, sid.size), np.log10(rng.uniform(3000, 5500, sid.size))
+    status = (rng.random(sid.size) < 0.1).astype(int)
+    (tmp_path / "proj").mkdir()
+    np.savez(tmp_path / "proj" / "thermometer.npz", source_id=sid, status=status, ell=ell, tau=tau)
+    execute("t1-ids", run="b", stage="ids", index=0, count=1, output_root=tmp_path / "proj" / "run",
+            options={"thermometer": "thermometer.npz", "hold_out_sky": "test"})
+    inside = (status == 0) & T1.inside(ell, 10 ** tau)
+    expect = np.sort(sid[inside & ~held_out_by_sky(sid, "test")])
+    with np.load(tmp_path / "proj" / "run" / "ids" / "ids.npz") as f:
+        assert np.array_equal(f["source_id"], expect)
+    info = json.loads((tmp_path / "proj" / "run" / "ids" / "summary.json").read_text())
+    assert info["held_out"] > 0 and info["kept"] == expect.size
 
 
 def test_labels_cut_keeps_our_stars_and_the_label_columns(tmp_path):

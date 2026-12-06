@@ -65,6 +65,8 @@ RUNS = {                               # the sets frozen with runs already plann
                          "base_instrument": INSTRUMENTS["bright-v0"]},   # submitted on the old code, cancelled
     "dr4-short-lag-v2": {"clean": CLEAN["npe-pilot-v0"], "thermometer": THERMOMETERS["v5"],          # 2026-12-05
                          "base_instrument": INSTRUMENTS["bright-v0"]},
+    # study 129
+    "dr4-binarity-labels-v0": {"thermometer": THERMOMETERS["v5"]},                                   # 2026-12-05
     # study 125
     "dr4-dip-flags-v0": {"clean": CLEAN["npe-pilot-v0"], "thermometer": THERMOMETERS["v5"]},
     # study 83

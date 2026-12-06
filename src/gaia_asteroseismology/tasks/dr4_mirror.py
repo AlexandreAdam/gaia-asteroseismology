@@ -43,7 +43,10 @@ pixels. Its paths are given when the run is planned (options ``gaia_source``, ``
   own stars (every column, or ``columns``; a table without ``source_id`` is skipped
   and its first columns reported), and writes ``match_<i>.npz`` per table
   (``<table>__<column>``) and ``summary_<i>.json``. ``mirror-match-merge --from-stage S --from-count N``: one
-  ``<table>.npz`` per table and ``summary.json`` (rows and distinct stars per table).
+  ``<table>.npz`` per table and ``summary.json`` (rows and distinct stars per table). ``--max-cells K``: only the
+  first K cells of each task's share, to measure a run's cost before sizing it (study 129).
+* ``t1-ids --thermometer T --hold-out-sky R``: T1's stars (thermometer status 0, inside T1's band) outside the held-out
+  sky, as ``ids.npz`` for ``mirror-match`` (study 129's labels).
 * ``labels-cut --table P --ids F``: one large Parquet file of labels from outside (2026-12-03: RVS and XP spectra fits,
   ``gaia_dr4_rvsxp_labels.parquet``, 20 GB) cut to the stars of ``F`` (``precut.npz``: DR4's ``source_id`` and
   ``dr3_source_id``) and to its label columns, as one small file to fetch. Its footer (no data read) gives the schema,
@@ -704,9 +707,33 @@ def _match_table(table, cells: dict, cols, wanted, index: int, count: int) -> tu
     return parts, n_files, None
 
 
+@task("t1-ids")
+def t1_ids(ctx, thermometer: str = "", hold_out_sky: str = ""):
+    """T1's stars as a catalogue for ``mirror-match`` (module docstring): thermometer status 0, inside T1's band, the
+    held-out sky left out (``held_out_sky.leave_out``; its default region when not given)."""
+    from ..amortized.domain import T1
+    from ..validation.held_out_sky import HELD_OUT, leave_out
+    if not thermometer:
+        raise ValueError("t1-ids needs --thermometer")
+    with np.load(_path(ctx, thermometer), allow_pickle=False) as f:
+        sid = np.asarray(f["source_id"], np.int64)
+        inside = (np.asarray(f["status"]) == 0) & T1.inside(np.asarray(f["ell"], float),
+                                                            10 ** np.asarray(f["tau"], float))
+    out = leave_out(sid, hold_out_sky or HELD_OUT)
+    keep = inside & ~out
+    ctx.output_dir.mkdir(parents=True, exist_ok=True)
+    _save(ctx.output_dir / "ids.npz", {"source_id": np.unique(sid[keep])})
+    info = {"thermometer": int(sid.size), "in_t1": int(inside.sum()), "held_out": int((inside & out).sum()),
+            "kept": int(keep.sum()), "hold_out_sky": hold_out_sky or HELD_OUT}
+    (ctx.output_dir / "summary.json").write_text(json.dumps(info, indent=1))
+    print(json.dumps(info), flush=True)
+    return info
+
+
 @task("mirror-match")
-def mirror_match(ctx, ids: str = "", tables: str = "", columns: str = "", source_ids: str = ""):
-    """Other tables' rows for a catalogue's stars (module docstring)."""
+def mirror_match(ctx, ids: str = "", tables: str = "", columns: str = "", source_ids: str = "", max_cells: int = 0):
+    """Other tables' rows for a catalogue's stars (module docstring); ``max_cells`` > 0: only the first so many cells
+    of this task's share (a cost check before sizing a run)."""
     from ..observations import gaia_mirror as gm
     if not (ids or source_ids) or not tables:
         raise ValueError("mirror-match needs --ids (or --source-ids) and --tables")
@@ -718,6 +745,8 @@ def mirror_match(ctx, ids: str = "", tables: str = "", columns: str = "", source
     cols = [c.strip() for c in columns.split(",") if c.strip()] or None
     groups = gm.ids_by_region(wanted)                        # DR4's cells holding the stars (pyia's table: no listing)
     cells = {c: groups[c] for c in sorted(groups)[ctx.index::ctx.count]}
+    if max_cells > 0:
+        cells = dict(list(cells.items())[:max_cells])
     out, info = {}, {"ids": int(wanted.size), "cells": len(cells), "tables": {}}
     for table in (t.strip() for t in tables.split(",") if t.strip()):
         name = Path(table).name
