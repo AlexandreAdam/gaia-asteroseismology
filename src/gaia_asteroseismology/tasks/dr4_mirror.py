@@ -45,6 +45,9 @@ pixels. Its paths are given when the run is planned (options ``gaia_source``, ``
   (``<table>__<column>``) and ``summary_<i>.json``. ``mirror-match-merge --from-stage S --from-count N``: one
   ``<table>.npz`` per table and ``summary.json`` (rows and distinct stars per table). ``--max-cells K``: only the
   first K cells of each task's share, to measure a run's cost before sizing it (study 129).
+* ``quality-flags --ids F --thermometer T --labels L --rv R --orbits O``: each star's quality flags
+  (``stars.quality_flags``: no colour, unconstrained extinction, RUWE, two image peaks, a DR4 resolved pair) from the
+  thermometer, the RVS/XP labels and study 129's merged labels: ``quality.npz`` for the law and the dip flag.
 * ``t1-ids --thermometer T --hold-out-sky R``: T1's stars (thermometer status 0, inside T1's band) outside the held-out
   sky, as ``ids.npz`` for ``mirror-match`` (study 129's labels).
 * ``labels-cut --table P --ids F``: one large Parquet file of labels from outside (2026-12-03: RVS and XP spectra fits,
@@ -725,6 +728,37 @@ def t1_ids(ctx, thermometer: str = "", hold_out_sky: str = ""):
     _save(ctx.output_dir / "ids.npz", {"source_id": np.unique(sid[keep])})
     info = {"thermometer": int(sid.size), "in_t1": int(inside.sum()), "held_out": int((inside & out).sum()),
             "kept": int(keep.sum()), "hold_out_sky": hold_out_sky or HELD_OUT}
+    (ctx.output_dir / "summary.json").write_text(json.dumps(info, indent=1))
+    print(json.dumps(info), flush=True)
+    return info
+
+
+@task("quality-flags")
+def quality_flags_task(ctx, thermometer: str = "", labels: str = "", rv: str = "", orbits: str = "",
+                       ids: str = ""):
+    """Each star's quality flags (module docstring; ``stars.quality_flags``): ``ids`` the stars (an ``.npz`` with
+    source_id, ``t1-ids``'s), the thermometer (σ(A₀)), the RVS/XP labels (``labels-cut``'s file), the RV run's merged
+    ``GaiaSourceWithRv.npz`` (RUWE, the image fit) under ``rv``, and ``NssMultiplicity.npz`` under ``orbits`` (optional:
+    the resolved-pair bit is then not evaluated). Writes ``quality.npz`` (source_id, flags) and ``summary.json``."""
+    from ..stars import quality_flags as qf
+    if not ids or not thermometer:
+        raise ValueError("quality-flags needs --ids and --thermometer")
+
+    def load(path, keys=None):
+        with np.load(_path(ctx, path), allow_pickle=False) as f:
+            return {k: f[k] for k in (keys or f.files) if k in f.files}
+    sid = load(ids, ["source_id"])["source_id"]
+    therm = load(thermometer, ["source_id", "a0_sd"])
+    lab = load(labels, ["source_id", "rvsxp_has_xp", "rvsxp_gaia_colours_used"]) if labels else None
+    gaia = load(str(Path(rv) / "GaiaSourceWithRv.npz"), ["source_id", "ruwe", "ipd_frac_multi_peak"]) if rv else None
+    multi = None
+    if orbits and _path(ctx, str(Path(orbits) / "NssMultiplicity.npz")).exists():
+        multi = load(str(Path(orbits) / "NssMultiplicity.npz"), ["source_id"])
+    out = qf.quality_flags(sid, therm, lab, gaia, multi)
+    ctx.output_dir.mkdir(parents=True, exist_ok=True)
+    _save(ctx.output_dir / "quality.npz", {"source_id": out["source_id"], "flags": out["flags"]})
+    info = {"stars": int(sid.size), "evaluated": out["evaluated"], "bits": qf.BITS,
+            "catalogue_exclude": qf.CATALOGUE_EXCLUDE, "law_exclude": qf.LAW_EXCLUDE, **qf.counts(out["flags"])}
     (ctx.output_dir / "summary.json").write_text(json.dumps(info, indent=1))
     print(json.dumps(info), flush=True)
     return info

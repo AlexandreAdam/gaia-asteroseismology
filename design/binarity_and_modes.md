@@ -104,6 +104,16 @@ their binary label, not their S/N:
   doubles in Gaia's images, as the two scan-angle dippers turned out to be: the dip flag needs a blend guard before
   any of its stars is read as obscured or eclipsed.
 
+## The quality flags (built 2026-12-06)
+
+`stars.quality_flags`, task `quality-flags`, run `dr4-quality-flags-v0` (study 129, `STUDY129_RUN=flags`), registered
+as `dr4_inputs.QUALITY["t1-v0"]`. The bits are no colour (the RVS/XP fit used neither XP nor Gaia's colours),
+σ(A₀) > 1 mag, RUWE > 1.4, two image peaks in > 10 % of transits, and a DR4 resolved pair. The catalogue leaves out the
+first two (26 stars of 714 038; the 11 without colour among them). The law (study 84, `population-fit --quality`, and
+the predictive check) leaves out all five: 18 931 stars (2.7 %) before the resolved pairs, which wait for v0's orbit
+merge. The dip flag's summary (`dip-flags-summary --quality`) keeps each star's flags and counts the unflagged. The
+flags cover T1 outside the held-out sky; the held-out stars need theirs before the unveil.
+
 ## What it could change
 
 - A real deficit makes binarity part of the population model: a component with suppressed amplitude, or a selection

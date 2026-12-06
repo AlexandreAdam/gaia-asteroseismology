@@ -85,10 +85,12 @@ def dip_flags(ctx, clean: str = "", batches: int = 0, thermometer: str = ""):
 
 @task("dip-flags-summary")
 def dip_flags_summary(ctx, from_stage: str = "dip-flags", from_count: int = 0, from_dir: str = "",
-                      hold_out_sky: str = HELD_OUT):
+                      hold_out_sky: str = HELD_OUT, quality: str = ""):
     """The shards into ``dips.npz`` and ``summary.json`` (module docstring); with ``from_dir``, another run's shards;
     the stars of ``hold_out_sky`` dropped (DR4's held-out sky by default, kept from every measurement until the
-    unveil; ``none`` keeps every star: ``held_out_sky.leave_out``)."""
+    unveil; ``none`` keeps every star: ``held_out_sky.leave_out``). ``quality``: a quality-flags file; each star's
+    flags are kept in ``dips.npz`` (``quality``) and the summary counts the clear and candidate stars without a flag for
+    the law (no colour, unconstrained extinction, a blend: study 129 found 37 % of the clear stars blended)."""
     from ..observations.dips import FLAGS
     from ..validation.held_out_sky import leave_out
     from .runner import missing_indices
@@ -109,6 +111,14 @@ def dip_flags_summary(ctx, from_stage: str = "dip-flags", from_count: int = 0, f
     out = {k: v[keep] for k, v in out.items()}
     order = np.argsort(out["source_id"])
     out = {k: v[order] for k, v in out.items()}
+    blend = None
+    if quality:
+        from ..stars.quality_flags import LAW_EXCLUDE, row_of
+        with np.load(_path(ctx, quality)) as f:
+            q = {k: f[k] for k in ("source_id", "flags")}
+        r = row_of(out["source_id"], q["source_id"])
+        out["quality"] = np.where(r >= 0, np.asarray(q["flags"], np.int64)[np.maximum(r, 0)], 0)
+        blend = (out["quality"] & LAW_EXCLUDE) > 0
     ctx.output_dir.mkdir(parents=True, exist_ok=True)
     np.savez(ctx.output_dir / "dips.npz", **out)
     summary = {"stars_read": n_read, "stars": int(out["source_id"].size),
@@ -116,6 +126,10 @@ def dip_flags_summary(ctx, from_stage: str = "dip-flags", from_count: int = 0, f
                "clear": int(np.sum(out["flag"] == FLAGS["clear"])),
                "mirror_candidate": int(np.sum(out["mirror"] == FLAGS["candidate"])),
                "mirror_clear": int(np.sum(out["mirror"] == FLAGS["clear"]))}
+    if blend is not None:
+        summary.update({"clear_unflagged": int(np.sum((out["flag"] == FLAGS["clear"]) & ~blend)),
+                        "candidate_unflagged": int(np.sum((out["flag"] == FLAGS["candidate"]) & ~blend)),
+                        "mirror_clear_unflagged": int(np.sum((out["mirror"] == FLAGS["clear"]) & ~blend))})
     (ctx.output_dir / "summary.json").write_text(json.dumps(summary, indent=1))
     print(json.dumps(summary), flush=True)
     return summary

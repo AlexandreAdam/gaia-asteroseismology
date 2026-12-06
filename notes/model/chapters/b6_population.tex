@@ -165,6 +165,13 @@ not depend on $y$ at given $x$. Neither does the cut on the number of rows, set 
 $\hat s_G$, which depends on $y$ through the amplitude, has no term. The \code{population-fit} task applies the cut and
 the term with \code{-{}-domain t1}.
 
+\paragraph{The quality cut.} Stars whose $(L^{\rm obs},T^{\rm obs})$ cannot be trusted are left out before the fit
+(\code{stars.quality\_flags}, \code{population-fit -{}-quality}). This covers stars whose spectral fit used neither XP nor Gaia's colours, an
+extinction with $\sigma_{A_0}>1$\,mag, and the signs of a blend: RUWE $>1.4$, two peaks in more than 10\,\% of the
+image fits, or a DR4 resolved pair, any of which can add a neighbour's light to $K_s$. The flags use no seismic quantity,
+so the cut does not select on $y$ at given $x$ and needs no term. The fit with the flagged
+stars in is an arm.
+
 \section{The population models}\label{sec:popmodels}
 The per-star stage holds the likelihood and is run once; the population model is chosen afterwards, on the same
 stored output (\code{design/T1\_production\_rehearsal\_and\_dr4\_first\_look.md}, \S2b). A population model

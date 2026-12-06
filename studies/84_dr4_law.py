@@ -32,6 +32,11 @@ thermometer stand-in) to test the run and the result book before DR4's data exis
 their errors, the arms beside the fit, the G bins against the brightest, the held-out stars' log scores for the two
 models.
 
+**The quality flags** (2026-12-06, study 129, ``dr4_inputs.QUALITY``): both runs pass ``--quality``, so the stars with
+no colour, an unconstrained extinction or the signs of a blend (RUWE > 1.4, two image peaks in > 10 % of transits, a DR4
+resolved pair; ~3 % of T1) are left out of the fit and of the predictive check. An arm with them in is the same run
+without ``--quality``. The flags cover T1 outside the held-out sky; before the unveil the held-out stars need theirs.
+
 **v1, the law on the grid pilot** (``DR4_LAW_RUN=v1``, ``dr4-law-v1``; staged 2026-12-04, Alexandre: "it's ok if it
 comes out biased, it's a pilot"): the same stages on study 83's ``dr4-grid-pilot-v0`` (300 stars at S/N 3–10 and ≥ 10,
 the grid under ``t1-dr4``) with the current thermometer's measurements (``dr4_inputs.CURRENT``: v5 since 2026-12-05, R2; it had read v4; its
@@ -64,7 +69,7 @@ NAME_V1 = "dr4-law-v1"
 def _source(name: str) -> dict:
     """A law run's stars and measurements (``dr4_inputs``)."""
     i = dr4_inputs.inputs_of(name)
-    return {"stars": i["stars"], "measurements": i["thermometer"]}
+    return {"stars": i["stars"], "measurements": i["thermometer"], "quality": i["quality"]}
 
 
 SOURCE = _source(NAME)

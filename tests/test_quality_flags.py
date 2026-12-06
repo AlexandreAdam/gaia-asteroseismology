@@ -1,0 +1,94 @@
+"""The per-star quality flags (``stars.quality_flags``, task ``quality-flags``; study 129): each condition sets its bit,
+the catalogue and the law exclude what they should, stars without a row get no bit, and the law's and the dip
+summary's ``--quality`` read the file."""
+import json
+
+import numpy as np
+
+from gaia_asteroseismology.stars import quality_flags as qf
+
+
+def _tables():
+    sid = np.array([10, 20, 30, 40, 50, 60], np.int64)
+    therm = {"source_id": sid, "a0_sd": np.array([0.1, 31.0, 0.1, 0.1, 0.1, 0.1])}
+    labels = {"source_id": sid[::-1], "rvsxp_has_xp": np.array([True, True, True, True, True, False])[::-1],
+              "rvsxp_gaia_colours_used": np.array([True, True, True, True, True, False])[::-1]}
+    gaia = {"source_id": sid[:5], "ruwe": np.array([1.0, 1.0, 3.9, 1.1, 1.0]),
+            "ipd_frac_multi_peak": np.array([0, 0, 0, 76, 0])}
+    multi = {"source_id": np.array([50], np.int64)}
+    return sid, therm, labels, gaia, multi
+
+
+def test_each_condition_sets_its_bit_and_the_exclusions_follow():
+    sid, therm, labels, gaia, multi = _tables()
+    out = qf.quality_flags(sid, therm, labels, gaia, multi)
+    b = {name: 1 << bit for name, bit in qf.BITS.items()}
+    assert out["flags"].tolist() == [0, b["extinction_unconstrained"], b["ruwe"], b["multi_peak"], b["resolved_pair"],
+                                     b["no_colour"]]          # star 60: no astrometry row, so no gaia bit
+    assert out["evaluated"] == ["thermometer", "labels", "gaia", "multiplicity"]
+    c = qf.counts(out["flags"])
+    assert c["catalogue_excluded"] == 2 and c["law_excluded"] == 5
+    q = {"source_id": out["source_id"], "flags": out["flags"]}
+    assert qf.excluded([10, 20, 30, 99], q).tolist() == [False, True, True, False]       # 99: no row, kept
+    assert qf.excluded([20, 30], q, qf.CATALOGUE_EXCLUDE).tolist() == [True, False]
+
+
+def test_without_optional_tables_their_bits_are_not_set():
+    sid, therm, _, _, _ = _tables()
+    out = qf.quality_flags(sid, therm)
+    assert out["evaluated"] == ["thermometer"] and out["flags"].tolist() == [0, 2, 0, 0, 0, 0]
+
+
+def test_the_task_writes_the_flags_and_a_summary(tmp_path):
+    from gaia_asteroseismology.tasks.runner import execute
+    sid, therm, labels, gaia, multi = _tables()
+    proj = tmp_path / "proj"
+    (proj / "rv").mkdir(parents=True)
+    (proj / "orbits").mkdir()
+    np.savez(proj / "ids.npz", source_id=sid)
+    np.savez(proj / "thermometer.npz", **therm)
+    np.savez(proj / "labels.npz", **labels)
+    np.savez(proj / "rv" / "GaiaSourceWithRv.npz", **gaia)
+    np.savez(proj / "orbits" / "NssMultiplicity.npz", **multi)
+    execute("quality-flags", run="q", stage="flags", index=0, count=1, output_root=proj / "run",
+            options={"ids": "ids.npz", "thermometer": "thermometer.npz", "labels": "labels.npz", "rv": "rv",
+                     "orbits": "orbits"})
+    with np.load(proj / "run" / "flags" / "quality.npz") as f:
+        assert f["source_id"].tolist() == sid.tolist() and int(f["flags"][4]) == 1 << qf.BITS["resolved_pair"]
+    s = json.loads((proj / "run" / "flags" / "summary.json").read_text())
+    assert s["law_excluded"] == 5 and s["evaluated"][-1] == "multiplicity"
+
+
+def test_the_law_leaves_out_the_flagged_stars(tmp_path):
+    """``population-fit --quality``'s helper: the stars the file flags for the law."""
+    from types import SimpleNamespace
+
+    from gaia_asteroseismology.tasks.rehearsal import _quality_excluded
+    sid, therm, labels, gaia, multi = _tables()
+    out = qf.quality_flags(sid, therm, labels, gaia, multi)
+    (tmp_path / "run").mkdir()
+    np.savez(tmp_path / "quality.npz", source_id=out["source_id"], flags=out["flags"])
+    ctx = SimpleNamespace(output_root=tmp_path / "run")
+    assert _quality_excluded(ctx, "quality.npz", np.array([10, 30, 60, 70])).tolist() == [False, True, True, False]
+
+
+def test_the_dip_summary_keeps_the_flags_and_counts_the_unflagged(tmp_path):
+    from gaia_asteroseismology.observations.dips import FLAGS
+    from gaia_asteroseismology.tasks import provenance
+    from gaia_asteroseismology.tasks.runner import execute
+    rng = np.random.default_rng(2)
+    sid = rng.integers(1, 2**59, 400, dtype=np.int64) * 8
+    flag = np.where(np.arange(sid.size) % 4 == 0, FLAGS["clear"], 0)
+    stage = tmp_path / "other" / "dip-flags"
+    stage.mkdir(parents=True)
+    np.savez(stage / "dips_0000.npz", source_id=sid, flag=flag, mirror=np.zeros(sid.size, int))
+    provenance.write_marker(stage, 0, run="other", stage="dip-flags", stage_hash="h", code="c", seconds=0.0,
+                            result={})
+    blended = sid[::8]                                     # half the clear stars
+    np.savez(tmp_path / "quality.npz", source_id=blended, flags=np.full(blended.size, 1 << qf.BITS["ruwe"]))
+    execute("dip-flags-summary", run="d", stage="summary", index=0, count=1, output_root=tmp_path / "run",
+            options={"from_dir": "other/dip-flags", "from_count": 1, "hold_out_sky": "none", "quality": "quality.npz"})
+    s = json.loads((tmp_path / "run" / "summary" / "summary.json").read_text())
+    assert s["clear"] == 100 and s["clear_unflagged"] == 50
+    with np.load(tmp_path / "run" / "summary" / "dips.npz") as f:
+        assert "quality" in f.files

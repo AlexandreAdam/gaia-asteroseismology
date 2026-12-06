@@ -43,6 +43,14 @@ Usage (Alexandre; on the laptop, offline):
     gaia-seismo-jobs plan studies/129_binarity_labels.py --machine rusty          # after the check is read
     gaia-seismo-jobs submit dr4-binarity-labels-v0 --context --resources
     python studies/129_binarity_labels.py                                         # the first labels: numbers bnl
+    STUDY129_RUN=flags gaia-seismo-jobs plan studies/129_binarity_labels.py --machine rusty   # the quality flags
+    gaia-seismo-jobs submit dr4-quality-flags-v0 --context --resources
+
+**The quality flags** (``flags_run``, ``dr4-quality-flags-v0``, 2026-12-06; ``stars.quality_flags``): each T1 star's
+bits for no colour (the RVS/XP fit used neither XP nor Gaia's colours), an unconstrained extinction (σ(A₀) > 1 mag), RUWE
+> 1.4, two image peaks in > 10 % of transits and a DR4 resolved pair. The catalogue leaves out the first two; the law
+(study 84, ``--quality``) leaves out all five, and the dip flag's summary counts its stars without them. Run after v0's
+orbit merge (the resolved-pair bit reads its ``NssMultiplicity.npz``; without it that bit is not evaluated).
 
 **First labels** (``first_labels``, 2026-12-06, v0's ``rv-merge``): 714 038 stars; RV scatter over 3 × its errors for
 9.2 %; DR4's ``non_single_star`` for 13.5 %; RUWE > 1.4 or two image peaks in > 10 % of transits for 37 % of study 125's
@@ -101,9 +109,29 @@ def _paths(tables) -> str:
     return ",".join(f"{MIRROR}/{t}" for t in tables)
 
 
-def run(local: bool = False):
-    """The labels (module docstring); ``STUDY129_RUN=check``: one task a stage, two cells each."""
+FLAGS = "dr4-quality-flags-v0"
+LABELS_RVSXP = "dr4-rvsxp-labels-v0/cut/labels.npz"
+
+
+def flags_run(local: bool = False):
+    """The per-star quality flags (``FLAGS``; ``STUDY129_RUN=flags``; Alexandre, 2026-12-06: "build the flags"): one
+    genx task, ``quality-flags``, from v0's ids and merged labels, the RVS/XP labels and thermometer v5. Writes
+    ``flags/quality.npz`` (~10 MB), read by the law (study 84, ``--quality``) and the dip flag's summary."""
     from gaia_asteroseismology.tasks import Run, Stage
+    opts = {"ids": f"{NAME}/ids/ids.npz", "thermometer": dr4_inputs.inputs_of(NAME)["thermometer"],
+            "labels": LABELS_RVSXP, "rv": f"{NAME}/rv-merge", "orbits": f"{NAME}/orbits-merge"}
+    res = {} if local else {"partition": "genx", "cpus_per_task": 1, "mem": "4G", "time": "00:20:00"}
+    return Run(FLAGS, (Stage("flags", "quality-flags", opts, resources=res),),
+               description="Study 129: each T1 star's quality flags (no colour, unconstrained extinction, the signs "
+                           "of a blend) for the law and the dip flag")
+
+
+def run(local: bool = False):
+    """The labels (module docstring); ``STUDY129_RUN=check``: one task a stage, two cells each; ``STUDY129_RUN=flags``:
+    the quality flags (``flags_run``)."""
+    from gaia_asteroseismology.tasks import Run, Stage
+    if os.environ.get("STUDY129_RUN") == "flags":
+        return flags_run(local)
     check = os.environ.get("STUDY129_RUN") == "check"
     name = CHECK if check else NAME
     res = (lambda k: {}) if local else (lambda k: RES[k])

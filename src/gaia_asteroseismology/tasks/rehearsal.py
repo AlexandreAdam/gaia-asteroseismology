@@ -414,11 +414,19 @@ def measurements_of(source_ids, thermometer: dict | None, truth: dict | None) ->
     return meas
 
 
+def _quality_excluded(ctx, quality: str, sid) -> np.ndarray:
+    """The stars a quality-flags file leaves out of the law (``stars.quality_flags.LAW_EXCLUDE``)."""
+    from ..stars.quality_flags import LAW_EXCLUDE, excluded
+    with np.load(_path(ctx, quality)) as f:
+        q = {k: f[k] for k in ("source_id", "flags")}
+    return excluded(sid, q, LAW_EXCLUDE)
+
+
 @task("population-fit")
 def population_fit(ctx, stars: str = "", truth: str = "", survey: str = "", measurements: str = "",
                    domain: str = "", maxiter: int = 3000, max_draws: int = 1024, hold_out: bool = False,
                    model: str = "", no_truth_fit: bool = False, g_bin: str = "", hold_out_share: float = 0.0,
-                   hold_out_sky: str = HELD_OUT, fold: str = "", no_selection_term: bool = False):
+                   hold_out_sky: str = HELD_OUT, fold: str = "", no_selection_term: bool = False, quality: str = ""):
     """The fits of the module docstring. ``g_bin``: "k/n", the fit on the k-th of n equal-count bins in G (1 the
     brightest) of the stars it would otherwise fit (after the hold-out and the domain cut): the S/N-split check,
     each bin's law compared with the others'. Split on G, not on S/N: G depends on the star's luminosity, distance and extinction, not on its
@@ -430,7 +438,9 @@ def population_fit(ctx, stars: str = "", truth: str = "", survey: str = "", meas
     sky (``fold_by_sky``) left out of the fit too, for ``population-predictive --fold k/K`` to score; the test lune is
     then always left out. ``no_selection_term``: the stars inside ``domain``'s cut as always, but the cut's probability
     left out of the fit (the arm that measures what ignoring the selection costs, on the same stars; without
-    ``domain`` the cut itself would go too and the arm would change the sample)."""
+    ``domain`` the cut itself would go too and the arm would change the sample). ``quality``: a quality-flags file
+    (``quality-flags``, ``stars.quality_flags``); the stars it flags for the law (no colour, unconstrained extinction,
+    the signs of a blend) are left out, counted ``quality``; without it they are fitted (the arm)."""
     from ..population_inference import exponent_fit as ef
     from ..star_inference import star_stage as ss
     if not stars or not (truth or measurements):
@@ -470,6 +480,10 @@ def population_fit(ctx, stars: str = "", truth: str = "", survey: str = "", meas
     held = leave_out(sid, hold_out_sky)            # DR4's held-out sky unless taken in (``held_out_sky.leave_out``)
     left_out["held_out"] = left_out.get("held_out", 0) + int(np.sum(usable & held))
     usable &= ~held
+    if quality:                                     # no colour, no extinction, a blend: not in the law
+        flagged = _quality_excluded(ctx, quality, sid)
+        left_out["quality"] = int(np.sum(usable & flagged))
+        usable &= ~flagged
     if fold:                                        # cross-validation: sector k of the sky left out too
         k, n_folds = parse_fold(fold)
         sector = fold_by_sky(sid, n_folds)
@@ -630,7 +644,8 @@ def population_centres(ctx, stars: str = "", fit: str = "", truth: str = "", mea
 @task("population-predictive")
 def population_predictive(ctx, stars: str = "", fit: str = "", truth: str = "", measurements: str = "",
                           model: str = "", max_draws: int = 1024, n_theta: int = 64, seed: int = 0,
-                          hold_out_share: float = 0.0, domain: str = "", fold: str = "", hold_out_sky: str = ""):
+                          hold_out_share: float = 0.0, domain: str = "", fold: str = "", hold_out_sky: str = "",
+                          quality: str = ""):
     """The held-out predictive check (``population_inference.predictive``) of a population fit (``population-fit
     --hold-out``'s ``fit.npz``, and its model ``--model``) on the held-out stars of the stage file S: those the
     truth marks ``held_out``, or, on real data (no truth), every usable star the fit did not use. Each star's log
@@ -642,7 +657,8 @@ def population_predictive(ctx, stars: str = "", fit: str = "", truth: str = "", 
     (``held_out_by_sky``), the unveil (without it, real data's stars in DR4's held-out sky are never scored); with ``fold`` "k/K" the stars scored are sector k of the sky instead (cross-validation, the
     fit run with the same ``--fold``), the test lune excluded. Always (with or without a truth): the
     calibration on the data (``predictive.calibration_pit``), its coverage by G third, ℓ̂ third and informativeness
-    (r < ½, ½–2, > 2 in νmax), under ``calibration`` in ``predictive.json``."""
+    (r < ½, ½–2, > 2 in νmax), under ``calibration`` in ``predictive.json``. ``quality``: the flagged stars left out
+    of the scoring, as ``population-fit --quality`` leaves them out of the fit."""
     from ..population_inference import predictive as pr
     from ..population_inference.exponent_fit import Survey
     from ..population_inference.law_models import MODELS
@@ -683,6 +699,8 @@ def population_predictive(ctx, stars: str = "", fit: str = "", truth: str = "", 
     if th is not None:
         m_index = {int(s): i for i, s in enumerate(th["source_id"])}
         usable &= np.array([int(s) in m_index and th["status"][m_index[int(s)]] == 0 for s in sid], bool)
+    if quality:                                     # the law's quality cut, as the fit's
+        usable &= ~_quality_excluded(ctx, quality, sid)
     if domain and usable.any():                     # inside T1's (ℓ̂, τ̂) box, as the fit's stars
         from ..amortized.domain import DOMAINS
         from ..population_inference.scaling_relations import LOG_TEFF_SUN
