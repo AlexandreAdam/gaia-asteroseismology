@@ -200,13 +200,27 @@ velocity is seen. And DR4's \bqfMassRows{} mass rows (\bqfMassStars{} stars) all
 from isochrones fitted to its luminosity (\bqfMassIso) or from FLAME (\bqfMassFlame), and derive the companion's
 $m_2$ from the orbit. These $M_1$ are not measurements, and they are not independent of our $(L,T_{\rm eff})$.
 
-\paragraph{Which radial velocities to trust.} Depending on a spectrum's S/N, DR4 measures a star's velocity from
-its single transits or, when they are too faint, once on the co-added spectra (DR4's \code{rv\_single\_method\_used}$=2$).
-For the latter the RV scatter, its $\chi^2$ and its amplitude carry no information on binarity, and the velocity
-itself can be poor. The dusty star of \S\ref{sec:drb_blended_star} is one of them. A sixth flag marks these stars
-(\code{dr4-rv-method-v0}, then \code{dr4-quality-flags-v2}): they stay in the catalogue and the law, which use no
-velocity, and leave every RV-based label. The RV-excess shares quoted in \S\ref{sec:drb_blended_star} include them and
-are recomputed on the single-transit velocities once the column is read.
+\paragraph{Which radial velocities to trust.} DR4 measures a star's mean velocity in one of two ways, set by its
+brightness in the RVS band (Sartoretti et al.\ 2026, ``Gaia Data Release 4. Derivation and publication of the RVS
+data products'', arXiv:2612.05093, \S6.2.1). For $G_{\rm RVS}^{\rm ext}\le11$ (the archive's
+\code{external\_apparent\_grvs}, an estimate of $G_{\rm RVS}$ made before the RVS processing) the velocity is the median
+of the velocities measured at each transit (\code{rv\_single\_method\_used}$=1$). For $G_{\rm RVS}^{\rm ext}>11$ a
+single transit's spectrum is too faint for its own velocity, and DR4 combines the transits' cross-correlation
+functions into one velocity (method 2). A third model (method 5) replaces either for stars with a strong
+scan-angle signal: the velocity is then a fitted systemic one and the transit velocities are set invalid. Values 3
+and 4 are not used in DR4. The scatter statistics (the robust RV scatter, its $\chi^2$, its amplitude) are built
+from the transit velocities, and only for method 1 do they describe the velocity DR4 publishes (\S6.1.4). So a
+method-2 star's RV scatter cannot test for a companion. (In DR3 the switch was at $G_{\rm RVS}=12$; Katz et al.\ 2023, A\&A 674, A5.)
+
+In T1: \bnlMethodTwo{} stars (\bnlMethodTwoShare\,\%) have method 2, \bnlMethodFive{} method 5 and \bnlMethodZero{}
+carry a value 0 that the paper does not define. In the measured \code{grvs\_mag} the switch is sharp, as expected from a
+cut on a closely related magnitude: \bnlSwitchBright{} of the \bnlSwitchBrightOf{} stars brighter than 10.9 have method 2,
+\bnlSwitchFaint{} of the \bnlSwitchFaintOf{} fainter than 11.1 have method 1, and $G_{\rm RVS}>11.0$ alone predicts the method for \bnlSwitchPredict\,\% of
+stars. A sixth flag marks the method-2 stars (\code{dr4-rv-method-v0}, then \code{dr4-quality-flags-v2}). They stay in
+the catalogue and the law, which use no velocity, and leave every RV-based label. The RV-excess shares of
+\S\ref{sec:drb_blended_star} use method 1 only, and the flag will leave out methods 0 and 5 as well at its next change.
+\emph{For a paper:} ``we use only radial velocities from single-transit measurements, i.e.\ stars with
+$G_{\rm RVS}^{\rm ext}\le11$ (Sartoretti et al.\ 2026)''.
 
 \paragraph{The science.} The orbits are a label chosen without seismology, and a measurement once our $\nu_{\max}$ is
 in.
@@ -1690,8 +1704,9 @@ below $-40$\,ppt.
 \item \emph{DR4 sees two stars.} Its multiplicity table pairs the star with Gaia DR4 \bnlDustyPair; the image fit found
   two peaks in \bnlDustyMultiPeak\,\% of transits; RUWE is \bnlDustyRuwe{} and the fit's goodness swings with scan
   angle (harmonic amplitude \bnlDustyHarmonic). DR4 gives it no BP$-$RP colour.
-\item \emph{Its RVs show no close orbit:} a robust scatter of \bnlDustyRvScatter\,km\,s$^{-1}$ against errors of
-  \bnlDustyRvError\,km\,s$^{-1}$ over \bnlDustyRvTransits{} transits.
+\item \emph{Its RVs say nothing:} DR4 measured its velocity on the co-added spectrum (RV method
+  \bnlDustyRvMethod; \S\ref{sec:drb_quality_flags}), so its scatter over \bnlDustyRvTransits{} transits cannot test for
+  a close orbit.
 \end{itemize}
 When Gaia scans across the pair the fit of the star's image fails for that transit, and the flux comes out low. A second
 pilot star, Gaia DR4 2065007945079913728, does the same: \gpbTwinDipsNear{} of its \gpbTwinDips{} dips near
@@ -1704,8 +1719,10 @@ are not known.
 \paragraph{Blends among the dip flag's stars.} Study 129 read DR4's image and RV diagnostics for all \bnlStars{} T1 stars
 outside the held-out sky. RUWE above 1.4 marks \bnlRuwe\,\% of them, two image peaks in more than 10\,\% of transits
 \bnlMultiPeak\,\%. Among the dip flag's \bnlClear{} clear stars (\S\ref{sec:drb_dips}) the shares are \bnlClearRuwe\,\%
-and \bnlClearMultiPeak\,\%, and \bnlClearBlend\,\% show one or the other; \bnlClearRvOverThree\,\% have an RV scatter
-over three times its errors, against \bnlRvOverThree\,\% of T1. Over a third of the stars the flag calls clearly
+and \bnlClearMultiPeak\,\%, and \bnlClearBlend\,\% show one or the other. Of those with velocities from single
+transits (DR4's RV method 1; \bnlClearMethodTwo\,\% of the clear stars have only the co-added spectrum's),
+\bnlClearRvOverThree\,\% have an RV scatter over three times its errors, against \bnlRvOverThree\,\% of T1's
+\bnlWithRv{} such stars. Over a third of the stars the flag calls clearly
 one-sided look like close doubles in Gaia's images. The flag needs a blend guard (RUWE, the multi-peak fraction, DR4's
 resolved pairs, the colour-problem flag) before any of its stars is read as eclipsed or obscured.
 

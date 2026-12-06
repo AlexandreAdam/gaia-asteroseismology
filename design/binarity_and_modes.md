@@ -94,13 +94,15 @@ their binary label, not their S/N:
 
 ## First labels (2026-12-06, `dr4-binarity-labels-v0`'s `rv-merge`; the orbit tables rerunning)
 
-- **714 038 T1 stars** outside the held-out sky; 710 080 have an RV scatter from ≥ 5 transits. The robust RV scatter
-  over its mean error has a median of 1.07; 13.4 % exceed 2 and 9.2 % exceed 3; 15.5 % have χ² p < 10⁻⁶.
+- **714 038 T1 stars** outside the held-out sky; 509 084 have an RV scatter from ≥ 5 transits with single-transit
+  velocities (method 1; 201 612 have only the co-added spectrum's, method 2, not used). On those, the robust RV scatter
+  over its mean error has a median of 1.04; 15.0 % exceed 2 and 10.7 % exceed 3; 17.5 % have χ² p < 10⁻⁶. (First
+  read on all methods: 1.07, 13.4 %, 9.2 %, 15.5 %.)
 - **DR4's `non_single_star` is set for 96 731 (13.5 %).** The orbit tables will say how many of those are orbits and
   of which kind.
 - **Blends are rare in T1 but common among the dip flag's clear stars.** RUWE > 1.4: 2.2 % of T1 against 27.7 % of
   the 188 clear stars; two image peaks in > 10 % of transits: 0.9 % against 23.9 %; either, 37 %. RV scatter over 3 × its
-  errors: 18 % of the clear stars against 9.2 % of T1. So over a third of the dip flag's clear stars look like close
+  errors (method 1): 20.6 % of the clear stars against 10.7 % of T1. So over a third of the dip flag's clear stars look like close
   doubles in Gaia's images, as the two scan-angle dippers turned out to be: the dip flag needs a blend guard before
   any of its stars is read as obscured or eclipsed.
 

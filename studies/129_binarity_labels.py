@@ -55,7 +55,7 @@ bits for no colour (the RVS/XP fit used neither XP nor Gaia's colours), an uncon
 orbit merge (the resolved-pair bit reads its ``NssMultiplicity.npz``; without it that bit is not evaluated).
 
 **First labels** (``first_labels``, 2026-12-06, v0's ``rv-merge``): 714 038 stars; RV scatter over 3 × its errors for
-9.2 %; DR4's ``non_single_star`` for 13.5 %; RUWE > 1.4 or two image peaks in > 10 % of transits for 37 % of study 125's
+10.7 % of the 509 084 with single-transit velocities (method 1; 201 612 have method 2, not used); DR4's ``non_single_star`` for 13.5 %; RUWE > 1.4 or two image peaks in > 10 % of transits for 37 % of study 125's
 188 clear dippers against a few per cent of T1: the dip flag needs a blend guard. The two scan-angle dippers are close
 doubles in Gaia's images.
 
@@ -201,7 +201,8 @@ def first_labels(write: bool = True, root=None) -> dict:
     """The first reading of v0's ``rv-merge`` (2026-12-06): the RV scatter over its mean error across T1, DR4's
     ``non_single_star`` share, and the blend indicators (RUWE > 1.4, two image peaks in > 10 % of transits) in T1 against
     study 125's clear dippers; the two scan-angle dippers' image-fit diagnostics and DR4 pairs from the check's
-    ``named`` stage. Numbers ``bnl``."""
+    ``named`` stage. RV-based numbers use single-transit velocities only (DR4's ``rv_single_method_used = 1``, from
+    ``dr4-rv-method-v0``; 2026-12-06). Numbers ``bnl``."""
     import csv
     root = Path(root or support.DATA / "runs")
     r_ = root / NAME / "rv-merge"
@@ -210,7 +211,16 @@ def first_labels(write: bool = True, root=None) -> dict:
     g = dict(np.load(r_ / "GaiaSourceWithRv.npz"))
     nt, sd, me = _num(r["rv_nb_transits"]), _num(r["rv_std_dev_robust"]), _num(r["rv_mean_of_errors_robust"])
     pv = _num(r["rv_chisq_pvalue"])
-    has = np.isfinite(sd) & (nt >= 5)
+    meth_file = root / METHOD / "merge" / "AllSourceRvs.npz"
+    if not meth_file.exists():
+        raise FileNotFoundError(f"{meth_file}: the RV method (dr4-rv-method-v0) is needed; method 2 RVs are not used")
+    m = dict(np.load(meth_file))
+    o = np.argsort(m["source_id"])
+    k = np.clip(np.searchsorted(m["source_id"][o], r["source_id"]), 0, o.size - 1)
+    method = np.where(m["source_id"][o][k] == r["source_id"], _num(m["rv_single_method_used"])[o][k], np.nan)
+    grvs = _num(r["grvs_mag"])
+    single = method == 1                    # RVs from single transits only (Alexandre, 2026-12-06: not method 2)
+    has = np.isfinite(sd) & (nt >= 5) & single
     ratio = sd / me
     ruwe, mp = _num(g["ruwe"]), _num(g["ipd_frac_multi_peak"])
     blend = (ruwe > 1.4) | (mp > 10)
@@ -224,6 +234,19 @@ def first_labels(write: bool = True, root=None) -> dict:
     pct = lambda x: f"{100 * x:.1f}"       # noqa: E731
     nums = {"bnlStars": f"{r['source_id'].size:,}".replace(",", "\\,"),
             "bnlWithRv": f"{int(has.sum()):,}".replace(",", "\\,"),
+            "bnlMethodTwo": f"{int(np.sum(method == 2)):,}".replace(",", "\\,"),
+            "bnlMethodTwoShare": pct(np.mean(method == 2)),
+            "bnlMethodOther": str(int(np.sum(np.isfinite(method) & (method != 1) & (method != 2)))),
+            "bnlMethodFive": str(int(np.sum(method == 5))), "bnlMethodZero": str(int(np.sum(method == 0))),
+            # DR4 switches on external_apparent_grvs <= 11 (Sartoretti et al. 2026, Sect. 6.2.1); in the measured
+            # grvs_mag the switch shows as below
+            "bnlSwitchBright": str(int(np.sum(method[grvs < 10.9] == 2))),
+            "bnlSwitchBrightOf": f"{int(np.sum(grvs < 10.9)):,}".replace(",", "\\,"),
+            "bnlSwitchFaint": str(int(np.sum(method[grvs > 11.1] == 1))),
+            "bnlSwitchFaintOf": f"{int(np.sum(grvs > 11.1)):,}".replace(",", "\\,"),
+            "bnlSwitchPredict": pct(np.mean((grvs[np.isin(method, [1, 2]) & np.isfinite(grvs)] > 11.0)
+                                            == (method[np.isin(method, [1, 2]) & np.isfinite(grvs)] == 2))),
+            "bnlClearMethodTwo": pct(np.mean(method[cr] == 2)),
             "bnlRvRatioMedian": f"{np.nanmedian(ratio[has]):.2f}",
             "bnlRvOverTwo": pct(np.mean(ratio[has] > 2)), "bnlRvOverThree": pct(np.mean(ratio[has] > 3)),
             "bnlRvChiTiny": pct(np.nanmean(pv[has] < 1e-6)),
@@ -247,7 +270,8 @@ def first_labels(write: bool = True, root=None) -> dict:
                          f"bnl{tag}Harmonic": f"{_num(gs['ipd_gof_harmonic_amplitude'])[i]:.2f}",
                          f"bnl{tag}RvScatter": f"{_num(rs['rv_std_dev_robust'])[j]:.1f}",
                          f"bnl{tag}RvError": f"{_num(rs['rv_mean_of_errors_robust'])[j]:.1f}",
-                         f"bnl{tag}RvTransits": f"{_num(rs['rv_nb_transits'])[j]:.0f}"})
+                         f"bnl{tag}RvTransits": f"{_num(rs['rv_nb_transits'])[j]:.0f}",
+                         f"bnl{tag}RvMethod": f"{_num(rs['rv_single_method_used'])[j]:.0f}"})
         pair = np.flatnonzero(ms["source_id"] == NAMED[0])
         nums["bnlDustyPair"] = str(ms["related_sources"][pair[0]]).strip("[]") if pair.size else "none"
         nums["bnlDustyBpRp"] = "none" if not np.isfinite(_num(gs["bp_rp"])[int(np.flatnonzero(gs["source_id"] == NAMED[0])[0])]) else "given"
