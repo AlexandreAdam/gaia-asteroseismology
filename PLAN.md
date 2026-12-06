@@ -1442,6 +1442,16 @@ design document. Every remedy counts only if its rows of study 07 return to the 
       method (`dr4-rv-method-v0`; RV labels on single-transit velocities, G_RVS^ext ≤ 11); the DR4 book's "Quality
       flags, binaries and blends". Left: the resolved pairs' neighbours (separation, ΔG) before any pair leaves the law;
       the flag's RV bit to cover methods 0 and 5; the 48 grid-pilot stars outside v5's T1 list.
+    - [ ] (a2) Orbit sanity and tidal labels (added 2026-12-06; your call: "add the ellipsoidal check"). For every DR4
+      orbit star: (i) R/a from R (L, Teff) and a (P, the DR4 mass or 1.3 M☉ assumed); R/a > 1 marks the orbit
+      unphysical and keeps it out of the labels (pilot star 6714776820035269888: P = 1.57 d, R ≈ 100 R☉ inside
+      a ≈ 6 R☉, an LPV's RV jitter read as an SB1); (ii) the ellipsoidal check: Gaia G/BP/RP power at 2/P_orb after the
+      slow trend is removed, its percentile in the periodogram and its amplitude, with Gaia's window aliases of 2/P_orb
+      listed; detected in all three bands → label "tidally distorted", the class where suppressed modes are expected.
+      Prototype on pilot star 4513840379929705600 (P = 25.14 d, R/a ≈ 0.5, near Roche-lobe filling): 2/P_orb in the
+      top 0.2 % in G, BP and RP, ≈ 13 ppt peak to peak; no power at 1/P_orb, so its pilot ν_max on the orbital
+      frequency (0.46 µHz) was a coincidence of a fit that never converged, not the orbit fitted. Then the
+      ellipsoidal amplitude against (R/a)³ as a check of the R and the masses.
     - [ ] (b) The sample and its controls; the epoch RVs (the table's path on the mirror from Alexandre).
     - [ ] (c) The NPE stage on the sample (`pilot-select --source-ids`), the grid on a share.
     - [ ] (d) The RV analysis and Q1–Q3; the DR4 book's chapter; Kepler calibration if a deficit is found.
