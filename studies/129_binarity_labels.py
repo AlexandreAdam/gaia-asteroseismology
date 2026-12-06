@@ -101,7 +101,8 @@ RES = {"ids": {"partition": "genx", "cpus_per_task": 1, "mem": "4G", "time": "00
        "match": {"partition": "genx", "cpus_per_task": 1, "mem": "8G", "time": "06:00:00"},   # generous: unmeasured
        "merge": {"partition": "genx", "cpus_per_task": 1, "mem": "8G", "time": "00:30:00"},
        "orbits-merge": {"partition": "genx", "cpus_per_task": 1, "mem": "32G", "time": "01:00:00"},   # v0's ran out
-       # of memory at 8 GB (2026-12-06): DR4's orbit `correlations` text, ~2 900 characters a row, over ~60 000 orbits
+       # of memory at 8 GB, then twice at 32 GB (2026-12-06): fixed-width text as wide as its longest cell; the merge now
+       # streams column by column and stores oversize text ragged (gaia_mirror.text_column)
        "named": {"partition": "genx", "cpus_per_task": 1, "mem": "8G", "time": "01:00:00"}}
 
 

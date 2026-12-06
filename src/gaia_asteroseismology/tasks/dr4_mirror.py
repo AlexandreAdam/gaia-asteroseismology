@@ -653,6 +653,39 @@ def _concat_filled(parts: list) -> dict:
             for k in sorted(set().union(*[set(p) for p in parts]))}
 
 
+RAGGED_BYTES = 512 * 2**20       # a text column larger than this at fixed width is stored ragged (gaia_mirror.text_column)
+
+
+def _member_dtype(npz, key: str):
+    """An ``.npz`` array's shape and dtype from its header, without reading the data."""
+    with npz.zip.open(key + ".npy") as fp:
+        version = np.lib.format.read_magic(fp)
+        read = np.lib.format.read_array_header_1_0 if version == (1, 0) else np.lib.format.read_array_header_2_0
+        shape, _, dtype = read(fp)
+    return shape, dtype
+
+
+def _text_bytes(blocks: list) -> int:
+    """The bytes a column of ``blocks`` (rows, npz, key or None) takes at fixed width if it is text, else 0."""
+    kinds = [_member_dtype(f, k) for _, f, k in blocks if k]
+    if not any(d.kind in "US" for _, d in kinds):
+        return 0
+    width = max([d.itemsize // 4 if d.kind == "U" else d.itemsize if d.kind == "S" else 32 for _, d in kinds] + [3])
+    return 4 * width * sum(n for n, _, _ in blocks)
+
+
+def _ragged_text(blocks: list) -> tuple[np.ndarray, np.ndarray]:
+    """A text column of ``blocks`` (rows, npz, key or None) as UTF-8 bytes and offsets, one block in memory at a
+    time; a block without the column gives "nan" cells (as ``_concat_column``)."""
+    chunks, lengths = [], []
+    for n, f, k in blocks:
+        cells = [c.encode("utf-8") for c in _concat_column([(n, f[k] if k else None)]).astype(str).tolist()]
+        chunks.append(b"".join(cells))
+        lengths.append(np.fromiter((len(c) for c in cells), np.int64, len(cells)))
+    offsets = np.concatenate([[0], np.cumsum(np.concatenate(lengths))]).astype(np.int64)
+    return np.frombuffer(b"".join(chunks), np.uint8), offsets
+
+
 def _concat_column(blocks: list) -> np.ndarray:
     """One column of ``_concat_filled``: ``blocks`` of (rows, values or None for a block without the column)."""
     cols = []
@@ -830,14 +863,24 @@ def mirror_match_merge(ctx, from_stage: str = "", from_count: int = 0):
         info = {}
         for name in sorted(tables):
             rows = [len(f[f"{name}__source_id"]) if f"{name}__source_id" in f.files else 0 for f in shards]
-            used = [(f, n) for f, n in zip(shards, rows) if n]           # empty blocks skipped (``_concat_filled``)
+            used = [(f, n) for f, n in zip(shards, rows, strict=True) if n]           # empty blocks skipped (``_concat_filled``)
             path = ctx.output_dir / f"{name}.npz"
             part = path.with_name(path.stem + ".part.npz")
             sid = np.zeros(0, np.int64)
             with zipfile.ZipFile(part, "w", zipfile.ZIP_STORED, allowZip64=True) as z:
+                ragged = []
                 for col in (sorted(tables[name]) if used else []):
                     key = f"{name}__{col}"
-                    v = _concat_column([(n, f[key] if key in f.files else None) for f, n in used])
+                    blocks = [(n, f, key if key in f.files else None) for f, n in used]
+                    if _text_bytes(blocks) > RAGGED_BYTES:   # stored ragged, one shard at a time (gaia_mirror)
+                        ragged.append(col)
+                        data, offsets = _ragged_text(blocks)
+                        for suffix, arr in (("__utf8", data), ("__offsets", offsets)):
+                            with z.open(col + suffix + ".npy", "w", force_zip64=True) as out:
+                                np.lib.format.write_array(out, arr, allow_pickle=False)
+                        del data, offsets
+                        continue
+                    v = _concat_column([(n, f[k] if k else None) for n, f, k in blocks])
                     if col == "source_id":
                         sid = np.asarray(v, np.int64)
                     with z.open(col + ".npy", "w", force_zip64=True) as out:
@@ -845,6 +888,9 @@ def mirror_match_merge(ctx, from_stage: str = "", from_count: int = 0):
                     del v
             part.replace(path)
             info[name] = {"rows": int(sid.size), "stars": int(np.unique(sid).size)}
+            if ragged:
+                info[name]["ragged"] = ragged
+            print(json.dumps({name: info[name]}), flush=True)
     finally:
         for f in shards:
             f.close()

@@ -44,6 +44,14 @@ built without zstd (rusty's, 2026-12-03); the data are read by ``parquet_reader`
 
 Directories are listed once each (``files``, ``regions``, ``region_files``), never recursively (ceph's metadata load).
 
+**Long text in merged tables** (``text_column``; 2026-12-06): a fixed-width text array is as wide as its longest cell,
+4 bytes a character on every row, so a few long cells (DR4's orbit ``correlations``, ``related_sources``) made one
+column tens of GB. A merged table stores such a column ragged, as its cells' UTF-8 bytes and their offsets,
+
+    ``<col>__utf8``: the bytes, concatenated,     ``<col>__offsets``: o₀ = 0, …, o_n,     cell i = bytes[o_i : o_{i+1}],
+
+and ``text_column`` reads either form.
+
 Symbols
 -------
 ==================  ==========  ===============================================================
@@ -54,6 +62,7 @@ code                math        meaning
 ``shift``           s           bits of source_id below the pixel index at ``level``
 —                   h₈          a source's level-8 nested HEALPix pixel
 —                   min_f, …    a file's least and greatest source_id (its footer's statistics)
+—                   o_i         a ragged text column's offset of cell i in its bytes
 ==================  ==========  ===============================================================
 
 Reference: the model and the code (notes/model), Chapter B1, "Light curves, sources and files"; Gaia DR3's
@@ -504,3 +513,16 @@ def read_region(tables, region: str, columns, ids=None, aliases=None, plan=None)
         keep = np.asarray(merged.pop("in_gaia_source")).astype(bool)
         merged = take(merged, keep)
     return merged
+
+
+def text_column(arrays, name: str) -> np.ndarray:
+    """Column ``name`` of a merged table (an ``np.load`` result or a dict), whether stored plainly or ragged (module
+    docstring: ``<name>__utf8`` and ``<name>__offsets``)."""
+    keys = arrays.files if hasattr(arrays, "files") else list(arrays)
+    if name in keys:
+        return np.asarray(arrays[name])
+    if f"{name}__utf8" not in keys:
+        raise KeyError(name)
+    data = np.asarray(arrays[f"{name}__utf8"], np.uint8).tobytes()
+    o = np.asarray(arrays[f"{name}__offsets"], np.int64)
+    return np.array([data[a:b].decode("utf-8") for a, b in zip(o[:-1], o[1:], strict=True)], dtype=str)

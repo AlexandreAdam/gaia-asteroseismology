@@ -793,3 +793,33 @@ def test_labels_cut_keeps_our_stars_and_the_label_columns(tmp_path):
     info = get_task("labels-cut").function(_ctx(tmp_path, "cut3"), table=str(tmp_path / "dr3.parquet"),
                                            ids="m/precut.npz", columns="rvsxp_teff")
     assert info["key"] == "dr3_source_id" and info["stars"] == 3
+
+
+def test_the_merge_stores_an_oversize_text_column_ragged(tmp_path, monkeypatch):
+    """A text column wider than ``RAGGED_BYTES`` at fixed width is stored as UTF-8 bytes and offsets (DR4's orbit
+    ``correlations``: out of memory at 32 GB, 2026-12-06); ``gaia_mirror.text_column`` reads it back, a shard without
+    the column gives "nan" cells, short columns stay plain."""
+    import json
+
+    from gaia_asteroseismology.observations import gaia_mirror as gm
+    from gaia_asteroseismology.tasks import dr4_mirror
+    from gaia_asteroseismology.tasks.runner import execute
+    monkeypatch.setattr(dr4_mirror, "RAGGED_BYTES", 1000)
+    stage = tmp_path / "run" / "orbits"
+    stage.mkdir(parents=True)
+    cells = [["a", "é" * 300, "b"], ["cc"], ["d", "e"]]
+    for i, c in enumerate(cells):
+        arrays = {"T__source_id": np.arange(len(c)) + 10 * i, "T__name": np.array([f"s{i}"] * len(c))}
+        if i != 1:
+            arrays["T__corr"] = np.array(c)
+        np.savez(stage / f"match_{i:04d}.npz", **arrays)
+        (stage / f"summary_{i:04d}.json").write_text("{}")
+    execute("mirror-match-merge", run="r", stage="merge", index=0, count=1, output_root=tmp_path / "run",
+            options={"from_stage": "orbits", "from_count": 3})
+    with np.load(tmp_path / "run" / "merge" / "T.npz") as f:
+        assert "corr" not in f.files and "corr__utf8" in f.files and "name" in f.files
+        assert gm.text_column(f, "corr").tolist() == ["a", "é" * 300, "b", "nan", "d", "e"]
+        assert gm.text_column(f, "name").tolist() == ["s0"] * 3 + ["s1"] + ["s2"] * 2
+        assert f["source_id"].tolist() == [0, 1, 2, 10, 20, 21]
+    s = json.loads((tmp_path / "run" / "merge" / "summary.json").read_text())
+    assert s["T"] == {"rows": 6, "stars": 6, "ragged": ["corr"]}
