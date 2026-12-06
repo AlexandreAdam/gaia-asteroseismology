@@ -48,6 +48,7 @@ QUALITY = {                            # the per-star quality flags (stars.quali
     "t1-v0": ref("dr4-quality-flags-v0", "flags/quality.npz"),   # no colour, A0 unconstrained, blends (2026-12-06);
                                                                   # ran before the orbit merge: no resolved pairs
     "t1-v1": ref("dr4-quality-flags-v1", "flags/quality.npz"),   # v0 with DR4's resolved pairs (2026-12-06)
+    "t1-v2": ref("dr4-quality-flags-v2", "flags/quality.npz"),   # v1 with DR4's RV method (2026-12-06)
 }
 PRIORS = ("t1-v1", "t1-dr4")           # names in stars.seismic_prior
 
@@ -58,7 +59,7 @@ CURRENT = {                            # what a new run reads (2026-12-05)
     "clean": CLEAN["npe-pilot-v0"],
     "head": HEADS["dr4-v0-unguided"],
     "prior": "t1-dr4",
-    "quality": QUALITY["t1-v1"],                     # the law leaves out stars flagged for it (2026-12-06)
+    "quality": QUALITY["t1-v2"],                     # the law leaves out stars flagged for it (2026-12-06)
 }
 
 RUNS = {                               # the sets frozen with runs already planned or made (never edited)

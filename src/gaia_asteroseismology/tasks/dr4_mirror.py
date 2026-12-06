@@ -773,13 +773,14 @@ def t1_ids(ctx, thermometer: str = "", hold_out_sky: str = ""):
 
 @task("quality-flags")
 def quality_flags_task(ctx, thermometer: str = "", labels: str = "", rv: str = "", orbits: str = "",
-                       ids: str = ""):
+                       ids: str = "", rv_method: str = ""):
     """Each star's quality flags (module docstring; ``stars.quality_flags``): ``ids`` the stars (an ``.npz`` with
     source_id, ``t1-ids``'s), the thermometer (σ(A₀)), the RVS/XP labels (``labels-cut``'s file), the RV run's merged
     ``GaiaSourceWithRv.npz`` (RUWE, the image fit) under ``rv``, and ``NssMultiplicity.npz`` under ``orbits``. Without
     ``orbits`` the resolved-pair bit is not evaluated; with it, the file must exist (2026-12-06: v0 ran while the orbit
-    merge was still running and silently left the bit out). Writes ``quality.npz`` (source_id, flags) and
-    ``summary.json``."""
+    merge was still running and silently left the bit out). ``rv_method``: an ``.npz`` with AllSourceRvs's source_id
+    and rv_single_method_used (the RV-method bit; required to exist when given). Writes ``quality.npz`` (source_id,
+    flags) and ``summary.json``."""
     from ..stars import quality_flags as qf
     if not ids or not thermometer:
         raise ValueError("quality-flags needs --ids and --thermometer")
@@ -796,11 +797,15 @@ def quality_flags_task(ctx, thermometer: str = "", labels: str = "", rv: str = "
         if not _path(ctx, str(Path(orbits) / "NssMultiplicity.npz")).exists():
             raise FileNotFoundError(f"quality-flags: no NssMultiplicity.npz under {orbits} (is the orbit merge done?)")
         multi = load(str(Path(orbits) / "NssMultiplicity.npz"), ["source_id"])
-    out = qf.quality_flags(sid, therm, lab, gaia, multi)
+    rvs = load(rv_method, ["source_id", "rv_single_method_used"]) if rv_method else None
+    if rvs is not None and "rv_single_method_used" not in rvs:
+        raise KeyError(f"quality-flags: {rv_method} has no rv_single_method_used")
+    out = qf.quality_flags(sid, therm, lab, gaia, multi, rvs)
     ctx.output_dir.mkdir(parents=True, exist_ok=True)
     _save(ctx.output_dir / "quality.npz", {"source_id": out["source_id"], "flags": out["flags"]})
     info = {"stars": int(sid.size), "evaluated": out["evaluated"], "bits": qf.BITS,
-            "catalogue_exclude": qf.CATALOGUE_EXCLUDE, "law_exclude": qf.LAW_EXCLUDE, **qf.counts(out["flags"])}
+            "catalogue_exclude": qf.CATALOGUE_EXCLUDE, "law_exclude": qf.LAW_EXCLUDE, "rv_exclude": qf.RV_EXCLUDE,
+            **qf.counts(out["flags"])}
     (ctx.output_dir / "summary.json").write_text(json.dumps(info, indent=1))
     print(json.dumps(info), flush=True)
     return info

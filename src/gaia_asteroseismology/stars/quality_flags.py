@@ -17,9 +17,17 @@ and the parallax. Two kinds of star break this.
   contaminates L (2MASS's K_s, ~2" resolution) needs its separation and magnitude, not read yet; until then RUWE and
   the double peaks catch the close blends (the dusty star had both).
 
+A third kind breaks the radial velocities, not (ℓ̂, τ̂):
+
+* **RVs from the combined spectrum** (DR4's ``rv_single_method_used = 2``): for faint RVS spectra DR4 measures one
+  velocity on the co-added spectra, not one per transit, so the RV scatter, its χ² and amplitude say nothing about
+  binarity, and the velocity itself can be poor (Alexandre, 2026-12-06: "we can't rely on the RVs … don't use method
+  2"). Such a star stays in the catalogue and the law; every RV-based label leaves it out (``RV_EXCLUDE``).
+
 Each star gets an integer of bits ``BITS``:
 
-    flags = Σ_b 2^b [condition b],     catalogue: flags & CATALOGUE_EXCLUDE = 0,     law: flags & LAW_EXCLUDE = 0.
+    flags = Σ_b 2^b [condition b],     catalogue: flags & CATALOGUE_EXCLUDE = 0,     law: flags & LAW_EXCLUDE = 0,
+    RV labels: flags & RV_EXCLUDE = 0.
 
 A star without a row in a source table gets none of that table's bits (``evaluated`` says which tables were read).
 
@@ -32,6 +40,7 @@ code                math        meaning
 ``A0_SD_MAX``       —           the thermometer's σ(A₀) above which A₀ is unconstrained [mag]
 ``RUWE_MAX``        —           the astrometric fit's renormalised unit weight error above which a star is suspect
 ``MULTI_PEAK_MAX``  —           the share of image fits with two peaks above which a star is suspect [per cent]
+``RV_EXCLUDE``      —           the bits that make a star's RVs unusable for RV-based labels
 ==================  ==========  ===============================================================
 
 Reference: the lab notebook (notes/lab_notebook), Chapter A34, "The fit: temperature and extinction together"; the
@@ -41,12 +50,14 @@ from __future__ import annotations
 
 import numpy as np
 
-BITS = {"no_colour": 0, "extinction_unconstrained": 1, "ruwe": 2, "multi_peak": 3, "resolved_pair": 4}
+BITS = {"no_colour": 0, "extinction_unconstrained": 1, "ruwe": 2, "multi_peak": 3, "resolved_pair": 4,
+        "rv_method_2": 5}
 A0_SD_MAX = 1.0
 RUWE_MAX = 1.4
 MULTI_PEAK_MAX = 10.0
 CATALOGUE_EXCLUDE = (1 << BITS["no_colour"]) | (1 << BITS["extinction_unconstrained"])
 LAW_EXCLUDE = CATALOGUE_EXCLUDE | (1 << BITS["ruwe"]) | (1 << BITS["multi_peak"])   # not resolved_pair: module docstring
+RV_EXCLUDE = 1 << BITS["rv_method_2"]
 
 
 def _as_float(a) -> np.ndarray:
@@ -77,11 +88,11 @@ def row_of(source_id, table_ids) -> np.ndarray:
 
 
 def quality_flags(source_id, thermometer: dict, labels: dict | None = None, gaia: dict | None = None,
-                  multiplicity: dict | None = None) -> dict:
+                  multiplicity: dict | None = None, rvs: dict | None = None) -> dict:
     """The flags of ``source_id`` (module docstring). ``thermometer``: source_id and a0_sd; ``labels``: the RVS/XP
     labels (source_id, rvsxp_has_xp, rvsxp_gaia_colours_used); ``gaia``: source_id, ruwe, ipd_frac_multi_peak
-    (``GaiaSourceWithRv``); ``multiplicity``: DR4's ``NssMultiplicity`` (source_id). Returns source_id, flags and
-    ``evaluated`` (the tables read)."""
+    (``GaiaSourceWithRv``); ``multiplicity``: DR4's ``NssMultiplicity`` (source_id); ``rvs``: ``AllSourceRvs``'s
+    source_id and rv_single_method_used. Returns source_id, flags and ``evaluated`` (the tables read)."""
     sid = np.asarray(source_id, np.int64)
     flags = np.zeros(sid.size, np.int64)
     evaluated = ["thermometer"]
@@ -108,6 +119,11 @@ def quality_flags(source_id, thermometer: dict, labels: dict | None = None, gaia
     if multiplicity is not None:
         evaluated.append("multiplicity")
         setbit("resolved_pair", np.isin(sid, np.asarray(multiplicity["source_id"], np.int64)))
+    if rvs is not None:
+        evaluated.append("rvs")
+        r = row_of(sid, rvs["source_id"])
+        method = np.where(r >= 0, _as_float(rvs["rv_single_method_used"])[np.maximum(r, 0)], np.nan)
+        setbit("rv_method_2", method == 2)
     return {"source_id": sid, "flags": flags, "evaluated": evaluated}
 
 
@@ -117,6 +133,7 @@ def counts(flags) -> dict:
     out = {name: int(np.sum((flags >> b) & 1)) for name, b in BITS.items()}
     out["catalogue_excluded"] = int(np.sum((flags & CATALOGUE_EXCLUDE) > 0))
     out["law_excluded"] = int(np.sum((flags & LAW_EXCLUDE) > 0))
+    out["rv_excluded"] = int(np.sum((flags & RV_EXCLUDE) > 0))
     return out
 
 

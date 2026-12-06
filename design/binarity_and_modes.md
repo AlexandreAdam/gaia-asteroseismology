@@ -115,6 +115,15 @@ the predictive check) leaves out the first four (resolved pairs only if their ph
 merge. The dip flag's summary (`dip-flags-summary --quality`) keeps each star's flags and counts the unflagged. The
 flags cover T1 outside the held-out sky; the held-out stars need theirs before the unveil.
 
+## RVs from the co-added spectrum (2026-12-06)
+
+Alexandre: depending on S/N, DR4 measures the velocity per transit or on the co-added spectra, and the latter (DR4's
+`rv_single_method_used = 2`) cannot be relied on. For such a star the RV scatter, its χ² and amplitude say nothing about
+binarity. v0's `rv` stage did not read the column (only the two named stars have every column: the dusty star is method
+2, its twin method 1). `dr4-rv-method-v0` reads it for T1; the quality flags' bit `rv_method_2` (`RV_EXCLUDE`) then
+leaves those stars out of every RV-based label: the RV-excess share above (`bnl` numbers, to recompute on method 1), the
+step-2 sample's RV criteria and the epoch-RV fetch. DR4's orbit solutions stand on their own fits and are kept.
+
 ## The orbit tables (2026-12-06, v0's `orbits-merge`)
 
 For T1 outside the held-out sky (714 038 stars): 65 917 orbit solutions on 60 154 stars (8.4 %); 53 694 mass rows on
@@ -129,7 +138,7 @@ DR4's LPV table (20 %); 390 743 stars with RV-variability statistics; 72 eclipsi
   AstroSpectroSB1 27 475, Orbital 19 724, SB1 12 329, OrbitalPoorlyConstrained 5 414, OrbitalAlternative 403,
   SB1ScanAngleK1 344 (+16 K12), Pulsation 187 (+2), EclipsingBinary 18, EclipsingSpectroSB1 5; no SB2 solution for any T1
   star (a giant outshines its companion). Every mass row assumes M1 (ASTROSPECTROSB1_M1 24 433, ORBITAL_M1 15 224, SB1_M1
-  7 803, ORBITAL_SB1_M1 3 970, ORBITAL_LIA_M1 2 256, eclipsing 7), with M1 from isochrones in luminosity (IsocLum…, 49 542)
+  7 803, ORBITAL_SB1_M1 3 970, ORBITAL_LIA_M1 2 256, eclipsing 7), with M1 from isochrones in luminosity (IsocLum…, 45 617)
   or FLAME (7 716). Periods: median 980 d (quartiles 467–1 660 d). So DR4 gives no dynamical giant masses; the reverse is
   open: **our seismic M1 with DR4's mass functions (and inclinations, for the 27 475 astrometric + SB1 orbits) gives the
   companions' masses** for tens of thousands of binaries, and R/a for Q1. DR4's 189 "Pulsation" solutions (RV variation

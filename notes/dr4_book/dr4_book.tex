@@ -158,6 +158,112 @@ final & held out: the lune, \drbHeldLon$^\circ$ (\drbLuneStars), and the bulge w
 \bottomrule
 \end{tabular}
 \end{table}
+\section{Quality flags, binaries and blends (study 129, 2026-12-06)}\label{sec:drb_quality_flags}
+Study 129 read DR4's image diagnostics, radial velocities and binary tables for all \bqfStars{} T1 stars outside the
+held-out sky (\code{dr4-binarity-labels-v0}) and set five flags on each star (a sixth, for the radial velocities, below) (\code{stars.quality\_flags},
+\code{dr4-quality-flags-v1}). Two say that a star's $(\hat\ell,\hat\tau)$ cannot be trusted; three are the signs of a
+blend. The flags use no seismic quantity, so a cut on them does not select on $\nu_{\max}$ or $\Delta\nu$.
+
+\paragraph{The flags.}
+\begin{center}\small
+\begin{tabular}{p{2.1cm}p{5.4cm}rp{2.4cm}}
+\toprule
+flag & condition & stars & effect \\
+\midrule
+no colour & the RVS/XP fit used neither XP spectra nor Gaia's colours & \bqfNoColour & out of the catalogue \\
+extinction & thermometer $\sigma(A_0)>1$\,mag (includes the above) & \bqfExtinction & out of the catalogue \\
+RUWE & the astrometric fit's RUWE $>1.4$ & \bqfRuwe{} (\bqfRuweShare\,\%) & out of the law \\
+two peaks & two image peaks in $>10$\,\% of transits & \bqfMultiPeak{} (\bqfMultiPeakShare\,\%) & out of the law \\
+resolved pair & in DR4's multiplicity table & \bqfPair{} (\bqfPairShare\,\%) & recorded only \\
+\midrule
+\multicolumn{2}{l}{out of the catalogue} & \bqfCatalogue & \\
+\multicolumn{2}{l}{out of the law (by default; with them in: an arm)} & \bqfLaw{} (\bqfLawShare\,\%) & \\
+\bottomrule
+\end{tabular}
+\end{center}
+A star without colour has $T_{\rm eff}$ from the RVS spectrum alone and an unconstrained $E(B-V)$, so $\hat\ell$ and
+$\hat\tau$ are guesses: such a star cannot enter a catalogue of $(L,T_{\rm eff},\nu_{\max})$. Its light curve can still be
+fitted, and its $\nu_{\max}$ is kept as a measurement without a place on the H--R diagram. The law (study 84,
+\code{population-fit --quality}) and the dip flag's summary read the same file.
+
+\paragraph{What DR4's binary tables hold for T1.} \bqfOrbits{} orbit solutions on \bqfOrbitStars{} stars
+(\bqfOrbitShare\,\%): \bqfAstroSpectro{} astrometric orbits with a spectroscopic one (AstroSpectroSB1), \bqfOrbital{}
+astrometric orbits and \bqfOrbitalWeak{} poorly constrained or alternative ones, \bqfSbOne{} single-lined spectroscopic
+orbits and \bqfSbScan{} with a scan-angle term, \bqfEclipsing{} eclipsing (\bqfEclipsingRv{} with velocities), and
+\bqfPulsation{} solutions DR4 itself reads as pulsation. Periods: median \bqfPeriodMedian\,d, quartiles
+\bqfPeriodLo--\bqfPeriodHi\,d. Besides: \bqfAccelerations{} astrometric accelerations, \bqfNonLinear{} non-linear RV
+trends, \bqfRvsOrbits{} RVS-only orbits, and \bqfLpv{} stars (\bqfLpvShare\,\%) in DR4's long-period-variable table,
+\bqfLpvRv{} of them with an RV frequency.
+
+\emph{There is no double-lined (SB2) orbit among them} (\bqfSbTwo): a giant outshines its companion, so only its own
+velocity is seen. And DR4's \bqfMassRows{} mass rows (\bqfMassStars{} stars) all \emph{assume} the giant's mass $M_1$:
+from isochrones fitted to its luminosity (\bqfMassIso) or from FLAME (\bqfMassFlame), and derive the companion's
+$m_2$ from the orbit. These $M_1$ are not measurements, and they are not independent of our $(L,T_{\rm eff})$.
+
+\paragraph{Which radial velocities to trust.} Depending on a spectrum's S/N, DR4 measures a star's velocity from
+its single transits or, when they are too faint, once on the co-added spectra (DR4's \code{rv\_single\_method\_used}$=2$).
+For the latter the RV scatter, its $\chi^2$ and its amplitude carry no information on binarity, and the velocity
+itself can be poor. The dusty star of \S\ref{sec:drb_blended_star} is one of them. A sixth flag marks these stars
+(\code{dr4-rv-method-v0}, then \code{dr4-quality-flags-v2}): they stay in the catalogue and the law, which use no
+velocity, and leave every RV-based label. The RV-excess shares quoted in \S\ref{sec:drb_blended_star} include them and
+are recomputed on the single-transit velocities once the column is read.
+
+\paragraph{The science.} The orbits are a label chosen without seismology, and a measurement once our $\nu_{\max}$ is
+in.
+\begin{itemize}
+\item \emph{Companions' masses.} An SB1 orbit gives the mass function
+  $f(M)=(m_2\sin i)^3/(M_1+m_2)^2$. With $M_1$ from asteroseismology, not isochrones, $m_2\sin i$ follows, and with the
+  inclination of the \bqfAstroSpectro{} astrometric + spectroscopic orbits, $m_2$ itself. That is a catalogue of
+  companion masses around red giants, tens of thousands strong, on a giant mass that DR4 could not measure.
+\item \emph{Tides and missing modes} (the design note's Q1). The giant's radius from $L$ and $T_{\rm eff}$, the orbit's
+  size from $P$ and $M_1+m_2$, so $R/a$ for every orbit. At fixed $(L, T_{\rm eff}, [{\rm M/H}], G)$, do giants with
+  large $R/a$ or short periods have weaker modes than matched single stars? The sample is chosen by label, not S/N,
+  so it keeps the stars whose modes are missing.
+\item \emph{Long secondary periods} (Q2). DR4's LPV table gives a photometric and, for \bqfLpvRv{} stars, an RV
+  frequency. An RV period equal to the photometric one points to a companion in a dusty cloud; twice it points to an
+  ellipsoidal binary. Our LSP fits can be checked star by star against both, and DR4's \bqfPulsation{} ``pulsation''
+  orbits are the stars where DR4's own RV variation looks like an LSP.
+\item \emph{The binary share against luminosity.} If binarity follows $L$ or mass, the law inherits it through the
+  selection; the labels let the population model carry a binary component instead of guessing.
+\end{itemize}
+DR4's orbits cannot calibrate the $\nu_{\max}$ scaling: that needs dynamical giant masses (double-lined eclipsing
+binaries), so Kepler's eclipsing giants (study 127's calibration set) remain the calibrators.
+
+\paragraph{What to do with the potential blends.} A neighbour's light inside Gaia's window or 2MASS's beam does three
+things. It raises the luminosity: up to $\log 2=0.3$\,dex for an equal pair, more than the law's $\nu_{\max}$
+resolution at fixed $L$. It mixes the colour and the spectrum, so $T_{\rm eff}$ and $A_0$ move. And it dilutes the
+oscillation's amplitude by the giant's share of the flux, while leaving $\nu_{\max}$ itself alone. When Gaia's image fit
+fails at some scan angles it also adds one-transit flux losses (\S\ref{sec:drb_blended_star}). The three signs do not
+mean the same thing:
+\begin{itemize}
+\item \emph{Two image peaks} is the cleanest: Gaia saw two sources in the window. Only \bqfMultiPeakMotion\,\% of these
+  stars have a DR4 orbit, acceleration or RV trend.
+\item \emph{RUWE} is ambiguous: it rises for a blend, and for a binary whose photocentre moves along its orbit even if
+  the companion is dark. \bqfRuweMotion\,\% of the high-RUWE stars have a DR4 orbital solution; the other \bqfRuweNoMotion{}
+  have none, so blend or unsolved orbit.
+\item \emph{A resolved pair} is often harmless. DR4 lists \bqfPairOne{} stars with one related source and \bqfPairMore{}
+  with two or more, but only \bqfPairBlendSign\,\% of them show either of the other signs. A neighbour several
+  arcseconds away and a few magnitudes fainter changes nothing.
+\end{itemize}
+So the plan:
+\begin{enumerate}
+\item \emph{Cut by default, model as an arm.} The law leaves out RUWE $>1.4$ and two peaks (\bqfLawShare\,\%) and is
+  refitted with them in; a difference beyond its error is a blend bias, measured, not assumed away. Because the
+  flags follow crowding, the law is also compared by sky density (the density terciles of \S\ref{sec:drb_crowding}).
+\item \emph{Resolved pairs by their light, not their listing.} A neighbour leaves the law only if it can change the
+  photometry: within about 4$''$ (2MASS's beam for $K_s$) and with $\Delta G<2.5$ (more than a tenth of the flux). That
+  needs the related sources' positions and $G$: a small \code{mirror-match} of the pairs' ids, to plan.
+\item \emph{Do not lose the binaries to the RUWE cut.} A star whose RUWE is explained by a DR4 orbit, with a single image
+  peak, is a binary, not a blend. It can stay in the law (an option to test), and it is the binary study's sample
+  either way.
+\item \emph{Model rather than cut, later.} The flux share as a nuisance, $L_{\rm obs}=L(1+f)$ with the amplitude diluted
+  by $1/(1+f)$, $f\ge0$ with a prior from the flags, and the scan-angle blend columns already in the likelihood. A blend
+  component in the population model (T1.13's contamination) would then replace the hard cut.
+\item \emph{Guard the dip flag.} Over a third of its clear stars look blended (\S\ref{sec:drb_blended_star}): no dip is
+  read as an eclipse or obscuration while the star carries a blend sign or DR4's colour-problem flag.
+\item \emph{The held-out sky} needs its flags before the unveil; the same task runs on its stars then.
+\end{enumerate}
+
 \part{D1: instrument, thermometer, pilot}
 \chapter{The instrument}
 The jitter (an excess white noise by G and colour), the outliers and the drift, fitted on the quiet stars' epochs and

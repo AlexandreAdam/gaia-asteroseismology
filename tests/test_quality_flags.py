@@ -33,6 +33,19 @@ def test_each_condition_sets_its_bit_and_the_exclusions_follow():
     assert qf.excluded([20, 30], q, qf.CATALOGUE_EXCLUDE).tolist() == [True, False]
 
 
+def test_rvs_from_the_combined_spectrum_are_flagged_for_rv_labels_only():
+    """DR4's rv_single_method_used = 2 (Alexandre, 2026-12-06): the RV-method bit, in RV_EXCLUDE, not in the catalogue's
+    or the law's exclusions."""
+    sid, therm, _, _, _ = _tables()
+    rvs = {"source_id": sid[:4], "rv_single_method_used": np.array([1, 2, 2, 1])}
+    out = qf.quality_flags(sid, therm, rvs=rvs)
+    b = 1 << qf.BITS["rv_method_2"]
+    assert out["evaluated"] == ["thermometer", "rvs"] and ((out["flags"] & b) > 0).tolist() == [0, 1, 1, 0, 0, 0]
+    q = {"source_id": out["source_id"], "flags": out["flags"]}
+    assert qf.excluded([20, 30], q, qf.RV_EXCLUDE).tolist() == [True, True]
+    assert qf.excluded([30], q).tolist() == [False] and qf.counts(out["flags"])["rv_excluded"] == 2
+
+
 def test_without_optional_tables_their_bits_are_not_set():
     sid, therm, _, _, _ = _tables()
     out = qf.quality_flags(sid, therm)
@@ -50,13 +63,15 @@ def test_the_task_writes_the_flags_and_a_summary(tmp_path):
     np.savez(proj / "labels.npz", **labels)
     np.savez(proj / "rv" / "GaiaSourceWithRv.npz", **gaia)
     np.savez(proj / "orbits" / "NssMultiplicity.npz", **multi)
+    np.savez(proj / "method.npz", source_id=sid, rv_single_method_used=np.array([1, 1, 1, 1, 2, 1]))
     execute("quality-flags", run="q", stage="flags", index=0, count=1, output_root=proj / "run",
             options={"ids": "ids.npz", "thermometer": "thermometer.npz", "labels": "labels.npz", "rv": "rv",
-                     "orbits": "orbits"})
+                     "orbits": "orbits", "rv_method": "method.npz"})
     with np.load(proj / "run" / "flags" / "quality.npz") as f:
-        assert f["source_id"].tolist() == sid.tolist() and int(f["flags"][4]) == 1 << qf.BITS["resolved_pair"]
+        assert f["source_id"].tolist() == sid.tolist()
+        assert int(f["flags"][4]) == (1 << qf.BITS["resolved_pair"]) | (1 << qf.BITS["rv_method_2"])
     s = json.loads((proj / "run" / "flags" / "summary.json").read_text())
-    assert s["law_excluded"] == 4 and s["evaluated"][-1] == "multiplicity"
+    assert s["law_excluded"] == 4 and s["rv_excluded"] == 1 and s["evaluated"][-1] == "rvs"
 
 
 
