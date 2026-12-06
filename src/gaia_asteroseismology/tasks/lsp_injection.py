@@ -49,7 +49,7 @@ import time
 
 import numpy as np
 
-from ..stars.seismic_prior import T1_V1
+from ..stars.seismic_prior import seismic_prior
 from .registry import task
 from .template_injection import MASKED, MICROHERTZ_PER_DAY, _path, floats, load_input
 
@@ -135,7 +135,7 @@ def model_hold(model: str) -> dict:
     return h
 
 
-def starts_and_bounds(model: str, y, sig, n_starts: int):
+def starts_and_bounds(model: str, y, sig, n_starts: int, prior):
     """The ν_c grid (Q = 10, the excess rms), times the LSP's starting periods for ``lsp``; the bounds (the LSP's
     the model's prior)."""
     from .template_injection import starts_and_bounds as base
@@ -143,25 +143,26 @@ def starts_and_bounds(model: str, y, sig, n_starts: int):
     if model == "template":
         return starts, bounds
     if model in BACKGROUND_MODELS:                    # the LSP's starts, the background at model N's medians
-        lsp_starts, lsp_bounds = starts_and_bounds("lsp", y, sig, n_starts)
+        lsp_starts, lsp_bounds = starts_and_bounds("lsp", y, sig, n_starts, prior)
         return [list(p) + list(BG_STARTS) for p in lsp_starts], lsp_bounds + [BG_BOUNDS, BG_BOUNDS]
     lo_a = -4.0
     out = []
     for p in starts:
         for period in LSP_STARTS:
             out.append(list(p) + [max(p[2] - 0.3, lo_a + 0.1), np.log10(1 / period), np.log10(5.0)])
-    bounds = bounds + [(lo_a, np.log10(0.5)), T1_V1.lsp_log_frequency_range,
-                       tuple(np.log10(T1_V1.lsp_q_core))]
+    bounds = bounds + [(lo_a, np.log10(0.5)), prior.lsp_log_frequency_range,
+                       tuple(np.log10(prior.lsp_q_core))]
     return out, bounds
 
 
 @task("lsp-injection")
 def lsp_injection(ctx, mocks_file: str = "", sets: str = "b70,ecl0,b45,b20,bulge,lmc",
                   sigmas: str = "0.001,0.004,0.016", realizations: int = 5, n_starts: int = 12, seed: int = 78,
-                  limit: int = 0, models: str = "template,lsp"):
+                  limit: int = 0, models: str = "template,lsp", prior: str = ""):
     """This index's share of the mocks (module docstring); ``limit`` > 0 fits only the first ``limit`` (tests);
     ``models`` the fitted models, in order (``ALL_MODELS``; lsp_bg also starts from lsp's optimum when lsp precedes
     it)."""
+    sp = seismic_prior(prior)
     run_models = tuple(m for m in models.split(",") if m)
     if not run_models or any(m not in ALL_MODELS for m in run_models):
         raise ValueError(f"models {models!r}: from {ALL_MODELS}")
@@ -206,7 +207,7 @@ def lsp_injection(ctx, mocks_file: str = "", sets: str = "b70,ecl0,b45,b20,bulge
             key = (set_name, k == 0, k == 2, m)
             if key not in fits:
                 fits[key] = model_fit(t, m)
-            starts, bounds = starts_and_bounds(m, y, sig, n_starts)
+            starts, bounds = starts_and_bounds(m, y, sig, n_starts, sp)
             q = found.get("template")
             if m == "lsp" and q is not None and np.all(np.isfinite(q)):     # also from the template's optimum with a
                 starts = starts + [list(q) + [-3.9, np.log10(1 / period), np.log10(5.0)]   # faint LSP: never worse

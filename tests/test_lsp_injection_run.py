@@ -84,7 +84,7 @@ def test_the_free_background_model_fits_and_stores_its_amplitudes(tmp_path):
     path = tiny_input(tmp_path / "mocks.npz")
     execute("lsp-injection", run="r", stage="fits", index=0, count=1, output_root=tmp_path / "run",
             options={"mocks_file": str(path), "models": "lsp,lsp_bg,lsp_bgk", "sigmas": "0.004", "realizations": 1,
-                     "n_starts": 2, "limit": 2})
+                     "n_starts": 2, "limit": 2, "prior": "t1-v1"})
     z = np.load(tmp_path / "run" / "fits" / "rows_000.npz")
     assert z["kind"].size == 2 and np.all(np.isfinite(z["lsp_nll"]))
     for m in ("lsp_bg", "lsp_bgk"):                           # Harvey's background and Karoff's
@@ -103,7 +103,7 @@ def test_a_task_stopped_after_one_mock_resumes_from_its_partial_file(tmp_path, m
     fitted, the final file is the same as an uninterrupted run's, and the summary can take a partial shard."""
     from gaia_asteroseismology.tasks.runner import execute
     path = tiny_input(tmp_path / "mocks.npz")
-    opts = {"mocks_file": str(path), "models": "template,lsp", "sigmas": "0.004", "realizations": 1, "n_starts": 2,
+    opts = {"prior": "t1-v1", "mocks_file": str(path), "models": "template,lsp", "sigmas": "0.004", "realizations": 1, "n_starts": 2,
             "limit": 2}
     execute("lsp-injection", run="r", stage="whole", index=0, count=1, output_root=tmp_path / "run", options=opts)
     real, calls = li.make_mock, []

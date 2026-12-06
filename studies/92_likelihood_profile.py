@@ -50,7 +50,7 @@ V0 = "likelihood-profile-v0"
 STRATA, EPOCHS = "0,0.1,0.3,1,3,1e9", "0,55,95,1e9"
 CELLS = {0: 1, 7: 1, 14: 2}                       # study 84's four stars
 CELL_COUNTS = ",".join(str(CELLS.get(k, 0)) for k in range(15))
-PROFILE = {"strata": STRATA, "stratum_counts": CELL_COUNTS, "epoch_strata": EPOCHS, "n_draw": 6000, "seed": 55,
+PROFILE = {"prior": "t1-v1", "strata": STRATA, "stratum_counts": CELL_COUNTS, "epoch_strata": EPOCHS, "n_draw": 6000, "seed": 55,
            "lsp": True, "batch": 16384, "repeats": 3, "ns_iterations": 3, "max_minutes": 50.0}
 LOCAL = {**PROFILE, "n_draw": 600, "stratum_counts": "1," + ",".join(["0"] * 14), "batch": 64, "repeats": 1,
          "ns_iterations": 1, "ns_live": 40, "arms": "baseline,newton0,float32"}

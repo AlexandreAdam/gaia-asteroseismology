@@ -14,7 +14,7 @@ from gaia_asteroseismology.tasks import Run, Stage, run_index
 
 pytest.importorskip("jax")
 STUDIES = Path(__file__).resolve().parents[1] / "studies"
-TINY = {"source_run": "m10-heldout-v0", "steps": 12, "batch": 4, "n_workers": 0, "head_width": 16, "head_blocks": 1,
+TINY = {"prior": "t1-v1", "source_run": "m10-heldout-v0", "steps": 12, "batch": 4, "n_workers": 0, "head_width": 16, "head_blocks": 1,
         "encoder_width": 16, "encoder_depth": 1, "encoder_heads": 2, "summary": 8, "checkpoint_every": 6,
         "validation_batches": 1, "warmup": 2}
 

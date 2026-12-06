@@ -110,7 +110,20 @@ The project's rules (CLAUDE.md) apply:
      **Results change** at the next grid or NPE-IS run: a cell gains, against the old log-normal, about
      ½ ((ln Â − ln 0.01) / ln 10)² nats less a constant, so cells whose Â is far from 1 % (faint stars fitted at small
      amplitudes) gain most. Golden numbers (studies 01–06) do not use the grid and are unchanged.
-   - Left for decision 3's rewrite: the defaults still pick t1-v1 when a reader is given no version.
+   - The rewrite, decision 3 (2026-12-06): `seismic_prior(name)` has no default and an empty name raises ("every run
+     names its prior"). Every task that builds the prior takes `--prior` and builds from the version (`from_seismic`):
+     `star-stage`, `train-posterior`, `training-set`, `grid-refine`, `production-is`, `gold-reference`,
+     `likelihood-profile`, `injection-coverage`, `sbc-coverage`, `evaluator-benchmark`, `lsp-injection`,
+     `exact-chains`, `probe-head`, `posterior-check`, `detected-weights`, `checkpoint-weights`, `drift-information`
+     (template); `star-checks` takes the stage file's recorded prior (or `--prior`, checked against it). The grid
+     studies' shared selections (`select_star`, `selection_pool`, `selection_index`, `select_stratified`) and the
+     one-mode helpers take the version. The studies name what each run used: t1-v1 for every run that named none
+     (28–104 and the m10 sets; study 83's bright run, npe-pilot-v0 and the campaign's stars; 115's em-rehearsal), the
+     version recorded for the rest (83's v1 NPE pilot and grid pilot, 119, 126, 127: t1-dr4). Study 115's em-dr4-v0
+     names t1-dr4 against a t1-v1 head, so `load_head` refuses it: superseded by em-dr4-v1 (the other session).
+     No result changes. The classes' defaults (`TemplatePrior()`, `LSPPrior()`, `GridPriors()`) stay `T1_V1`'s
+     fields, for the library and its tests; `star_stage.X_RANGE`, `U_RANGE` (t1-v1's stage support) remain for the
+     tests and the grid studies' u range, the same in both versions.
 5. **R5.** Its last step is a cluster run: re-clean the quiet stars and refit the instrument. It is planned for
    Alexandre to submit.
 

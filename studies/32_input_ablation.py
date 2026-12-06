@@ -50,14 +50,14 @@ NAME = "input-ablation-v0"
 ARMS = {"raw": ("raw", 0), "raw-skip": ("raw", 32), "mix": ("mixture", 0), "mix-skip": ("mixture", 32)}
 SEEDS = 2
 STEPS = 50_000
-MODEL = {"source_run": "m10-heldout-v0", "steps": STEPS, "batch": 256, "n_workers": 12, "sde": "cosine",
+MODEL = {"prior": "t1-v1", "source_run": "m10-heldout-v0", "steps": STEPS, "batch": 256, "n_workers": 12, "sde": "cosine",
          "parameterization": "score", "checkpoint_every": 10_000, "max_minutes": 170.0, "validation_batches": 8,
          "no_posthoc": True}
-TINY = {"source_run": "m10-heldout-v0", "steps": 12, "batch": 4, "n_workers": 0, "head_width": 16, "head_blocks": 1,
+TINY = {"prior": "t1-v1", "source_run": "m10-heldout-v0", "steps": 12, "batch": 4, "n_workers": 0, "head_width": 16, "head_blocks": 1,
         "encoder_width": 16, "encoder_depth": 1, "encoder_heads": 2, "summary": 8, "checkpoint_every": 6,
         "validation_batches": 1, "warmup": 2, "no_posthoc": True}
-CHECK = {"source_run": "m10-heldout-v0", "n_stars": 256, "n_draws": 128, "chunk": 32, "steps": 128}
-TINY_CHECK = {"source_run": "m10-heldout-v0", "n_stars": 4, "n_draws": 8, "chunk": 4, "steps": 4}
+CHECK = {"prior": "t1-v1", "source_run": "m10-heldout-v0", "n_stars": 256, "n_draws": 128, "chunk": 32, "steps": 128}
+TINY_CHECK = {"prior": "t1-v1", "source_run": "m10-heldout-v0", "n_stars": 4, "n_draws": 8, "chunk": 4, "steps": 4}
 # Training: ~0.074 s a step with the loader keeping up (the smoke run), ~1 h for 5 × 10⁴ steps; 3 h is the cap.
 TRAIN_GPU = {"partition": "gpu", "constraint": "a100-80gb", "gres": "gpu:1", "cpus_per_task": 13, "mem": "24G",
              "time": "03:00:00", "environment": {"XLA_PYTHON_CLIENT_PREALLOCATE": "false"}}

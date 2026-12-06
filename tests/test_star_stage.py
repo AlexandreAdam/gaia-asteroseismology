@@ -10,7 +10,7 @@ from gaia_asteroseismology.star_inference import star_stage as ss
 from gaia_asteroseismology.star_inference.instrument_fit import NPIX, InstrumentFit
 from gaia_asteroseismology.tasks import Run, Stage, run_index
 
-TINY = {"max_cells": 150, "max_minutes": 0.15, "lsp_points": 8, "lsp_bands": 2, "n_q": 2, "n_s": 2, "chunk": 512}
+TINY = {"prior": "t1-v1", "max_cells": 150, "max_minutes": 0.15, "lsp_points": 8, "lsp_bands": 2, "n_q": 2, "n_s": 2, "chunk": 512}
 
 
 @pytest.fixture(scope="module")

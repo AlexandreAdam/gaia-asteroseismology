@@ -9,7 +9,7 @@ import pytest
 
 from gaia_asteroseismology.tasks.production_arms import HEAD_NAMES
 
-IS = {"method": "npe-is", "head": "/fake/model.eqx", "batch": 3, "head_draws": 64, "is_draws": 128, "chunk": 1024}
+IS = {"prior": "t1-v1", "method": "npe-is", "head": "/fake/model.eqx", "batch": 3, "head_draws": 64, "is_draws": 128, "chunk": 1024}
 
 
 @pytest.fixture(scope="module")
@@ -115,7 +115,7 @@ def test_npe_is_refuses_what_it_cannot_run(survey, tmp_path, monkeypatch):
     path, _ = survey
     with pytest.raises(ValueError, match="--head"):
         execute("star-stage", run="r", stage="stars", index=0, count=1, output_root=tmp_path / "a",
-                options={"lightcurves": str(path), "method": "npe-is"})
+                options={"lightcurves": str(path), "method": "npe-is", "prior": "t1-v1"})
     real = tmp_path / "real.h5"
     real.write_bytes(path.read_bytes())
     with h5py.File(real, "a") as f:

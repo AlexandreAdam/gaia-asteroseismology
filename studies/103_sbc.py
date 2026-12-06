@@ -58,7 +58,7 @@ sys.path.insert(0, str(Path(__file__).parent))
 NAME = "sbc-v0"
 MOCKS = "template-injection-v0/input/mocks.npz"            # study 77's input on ceph (its epoch sets)
 TASKS = 10
-SBC = {"mocks_file": MOCKS, "n_mocks": 300, "sigma": 0.004, "seed": 103, "max_cells": 5000}
+SBC = {"prior": "t1-v1", "mocks_file": MOCKS, "n_mocks": 300, "sigma": 0.004, "seed": 103, "max_cells": 5000}
 GPU = {"partition": "gpu", "constraint": "a100-80gb", "gres": "gpu:1", "cpus_per_task": 1, "mem": "16G",
        "time": "02:00:00", "environment": {"XLA_PYTHON_CLIENT_PREALLOCATE": "false"}}
 GENX = {"partition": "genx", "cpus_per_task": 1, "mem": "4G", "time": "00:10:00"}

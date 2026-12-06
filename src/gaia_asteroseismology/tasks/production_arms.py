@@ -40,7 +40,7 @@ import time
 
 import numpy as np
 
-from ..stars.seismic_prior import T1_V1
+from ..stars.seismic_prior import seismic_prior
 from .grid_refinement import (
     FLOW_ARMS,
     FLOW_BATCH,
@@ -136,7 +136,7 @@ def production_is(ctx, head: str = "", strata: str = "0,0.1,0.3,1,3,1e9", stratu
                   hybrid_cells: str = "", hybrid_draws: int = 16384, smc_particles: str = "", smc_steps: int = 256,
                   smc_checkpoints: int = 8, smc_mh: int = 2,
                   temper_seed: int = FLOW_BATCH, pop_pilot: str = "0,0", flow_steps: int = 0, kernel_head: str = "",
-                  donors: str = "", donor_kind: str = ""):
+                  donors: str = "", donor_kind: str = "", prior: str = ""):
     """Star ``ctx.index`` of the gold selection (or ``indices[ctx.index]``) through production's route (module
     docstring). ``head``: the one model's G-band head (``train-posterior --template --lsp --g-only``, a portable
     ``model.eqx``; relative to the project's results folder). The selection's options and ``offsets_*``, ``refits``,
@@ -187,8 +187,9 @@ def production_is(ctx, head: str = "", strata: str = "0,0.1,0.3,1,3,1e9", stratu
     counts = tuple(int(v) for v in stratum_counts.split(",")) if stratum_counts.strip() else 12
     epochs = [float(v) for v in epoch_strata.split(",")] if epoch_strata.strip() else None
     donors = project_path(ctx, donors)
+    sp = seismic_prior(prior)
     snr, theta, star, stratum, token = select_stratified(ctx.index, edges, counts, n_draw, seed, epochs, lsp, donors,
-                                                         donor_kind)
+                                                         donor_kind, prior=prior)
     path = Path(head) if Path(head).is_absolute() else Path(ctx.output_root).parent / head
     model, _ = load_portable(path)
     two_d = tuple(model.space.names) == ("frequency", "dnu_factor")
@@ -218,9 +219,9 @@ def production_is(ctx, head: str = "", strata: str = "0,0.1,0.3,1,3,1e9", stratu
     dens = population_densities(theta, [float(v) for v in offsets_x.split(",")],
                                 [float(v) for v in offsets_d.split(",")])
     densities = [lp for *_, lp in dens]
-    priors = GridPriors(n_q=n_q, n_s=n_s, refits=refits)
-    xr = tuple(float(v) for v in x_range.split(",")) if x_range else T1_V1.core_x
-    box = it.Box.of(xr, U_RANGE, priors.q_range, LSPPrior().box())
+    priors = GridPriors.from_seismic(sp, n_q=n_q, n_s=n_s, refits=refits)
+    xr = tuple(float(v) for v in x_range.split(",")) if x_range else sp.core_x
+    box = it.Box.of(xr, U_RANGE, priors.q_range, LSPPrior.from_seismic(sp).box())
     ev = CellEvaluator(star, priors, chunk=chunk, lsp_model=True)
     ks = [int(v) for v in is_draws.split(",") if v.strip()]
     print(f"star {ctx.index} (stratum {stratum}){' with its LSP' if lsp else ''}: S/N {snr:.2f}, {len(star.y)} G rows, "

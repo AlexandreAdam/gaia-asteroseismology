@@ -118,16 +118,13 @@ def initial_weights(model, source, checkpoint: int | None = None):
     return loaded
 
 
-def template_prior(template: bool, lsp: bool, prior: str = ""):
-    """The training prior of a run: the one-mode slice, or the template (with its LSP) of the ``stars.seismic_prior``
-    version ``prior`` ("": ``TemplatePrior()``'s defaults, which are ``t1-v1``'s)."""
+def template_prior(template: bool, lsp: bool, prior: str):
+    """The training prior of a run: the one-mode slice, or the template (with its LSP), of the ``stars.seismic_prior``
+    version ``prior`` (required: every run names its prior, 2026-12-05; runs before named none and drew ``t1-v1``)."""
     from ..simulation.template_prior import TemplatePrior
     from ..stars.seismic_prior import seismic_prior
-    if not template:
-        if prior:
-            raise ValueError("--prior is built for the template")
-        return TemplatePrior(shape_range=(0.0, 0.0))
-    return TemplatePrior.from_seismic(seismic_prior(prior), lsp) if prior else TemplatePrior(lsp=lsp)
+    sp = seismic_prior(prior)
+    return TemplatePrior.from_seismic(sp, lsp) if template else TemplatePrior.from_seismic(sp, shape_range=(0.0, 0.0))
 
 
 @task("train-posterior")

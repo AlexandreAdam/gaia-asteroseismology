@@ -100,8 +100,8 @@ def loguniform_pick(snr, candidates, k: int) -> np.ndarray:
 
 def probe_stars(n_probe: int = N_PROBE, n_chain: int = N_CHAIN, snr_min: float = SNR_MIN,
                 n_candidates: int = N_CANDIDATES, n_positions: int = N_POSITIONS, seed: int = SEED,
-                split_seed: int = 2026, floor: float = OUTLIER_FLOOR):
-    """The probe stars (module docstring): tokens, the exact likelihood's ``StarData``, A/σ̃ and the prior, the first
+                split_seed: int = 2026, floor: float = OUTLIER_FLOOR, *, prior: str):
+    """The probe stars (module docstring), drawn from the one-mode slice of version ``prior``'s training prior: tokens, the exact likelihood's ``StarData``, A/σ̃ and the prior, the first
     ``n_chain`` those that get chains."""
     from ..amortized.domain import T1_BOX as T1  # the simulated box (2026-12-02)
     from ..amortized.domain import in_domain, observables
@@ -111,7 +111,8 @@ def probe_stars(n_probe: int = N_PROBE, n_chain: int = N_CHAIN, snr_min: float =
     from ..star_inference.evidence_pipeline import star_data
     from ..star_inference.instrument_model import likelihood_instrument
     library = build_epoch_library(n_positions, np.random.default_rng(seed), split_seed=split_seed)
-    prior = TemplatePrior(shape_range=(0.0, 0.0))
+    from ..stars.seismic_prior import seismic_prior
+    prior = TemplatePrior.from_seismic(seismic_prior(prior), shape_range=(0.0, 0.0))
     tokens, lcf, _ = draw_stars(n_candidates, stream_rng(seed, "validation", 0), library=library, split="validation",
                                 prior=prior)
     snr = np.array([t.theta[0] / np.median(t.values[:, 1]) for t in tokens])
@@ -216,17 +217,18 @@ def summarize(m: dict) -> dict:
 @task("exact-chains")
 def exact_chains(ctx, n_probe: int = N_PROBE, n_chain: int = N_CHAIN, snr_min: float = SNR_MIN,
                  n_candidates: int = N_CANDIDATES, n_positions: int = N_POSITIONS, seed: int = SEED,
-                 n_walkers: int = 32, n_steps: int = 1000, n_burn: int = 200):
-    """Probe star ``index``'s exact chain (module docstring)."""
+                 n_walkers: int = 32, n_steps: int = 1000, n_burn: int = 200, prior: str = ""):
+    """Probe star ``index``'s exact chain (module docstring); ``prior``: the seismic prior's version, required."""
     from ..amortized.parameters import ONE_MODE, ParameterSpace
-    tokens, data, snr, prior = probe_stars(n_probe, n_chain, snr_min, n_candidates, n_positions, seed)
+    prior_name = prior
+    tokens, data, snr, prior = probe_stars(n_probe, n_chain, snr_min, n_candidates, n_positions, seed, prior=prior_name)
     space = ParameterSpace.from_prior(ONE_MODE, prior)
     out = chain_of(space, tokens[ctx.index], data[ctx.index], prior, np.random.default_rng(seed + ctx.index),
                    n_walkers, n_steps, n_burn)
     out["snr"] = float(snr[ctx.index])
     ctx.output_dir.mkdir(parents=True, exist_ok=True)
     settings = {"n_probe": n_probe, "n_chain": n_chain, "snr_min": snr_min, "n_candidates": n_candidates,
-                "n_positions": n_positions, "seed": seed}
+                "n_positions": n_positions, "seed": seed, "prior": prior_name}
     (ctx.output_dir / "probe.json").write_text(json.dumps(settings))       # the stars, for the training's probe
     np.savez(ctx.output_dir / f"chain_{ctx.index:02d}.npz", **{k: np.asarray(v) for k, v in out.items()})
     return {"star": ctx.index, "snr": out["snr"], "tau": out["tau"], "delta": out["delta"],
@@ -238,7 +240,7 @@ def probe_head(ctx, source_run: str = "", model_stage: str = "train", model_inde
                sigma_rels: str = "0", solvers: str = "rk4:512,heun:32", chains_run: str = "",
                chains_stage: str = "chains", n_probe: int = N_PROBE, n_chain: int = N_CHAIN,
                snr_min: float = SNR_MIN, n_candidates: int = N_CANDIDATES, n_positions: int = N_POSITIONS,
-               seed: int = SEED, n_head: int = 256):
+               seed: int = SEED, n_head: int = 256, prior: str = ""):
     """Model ``index`` of at_steps × sigma_rels on every probe star under every solver (module docstring)."""
     import jax
 
@@ -255,7 +257,7 @@ def probe_head(ctx, source_run: str = "", model_stage: str = "train", model_inde
     else:
         by_step = {s: n for n, s, _ in ck.checkpoints(path)}
         model, _, _ = ck.load_model(path, by_step[step])
-    tokens, data, snr, prior = probe_stars(n_probe, n_chain, snr_min, n_candidates, n_positions, seed)
+    tokens, data, snr, prior = probe_stars(n_probe, n_chain, snr_min, n_candidates, n_positions, seed, prior=prior)
     chains = load_chains(ctx.output_root.parent / (chains_run or ctx.output_root.name) / chains_stage, n_chain)
     out = {"snr": snr, "step": step, "sigma_rel": sigma, "solvers": np.array(solvers.split(",")),
            "profile_error": info.get("profile_error", 0.0)}
@@ -280,6 +282,7 @@ def probe_during_training(chains_dir):
     import jax
     settings = json.loads((Path(chains_dir) / "probe.json").read_text())
     n_chain, seed = settings["n_chain"], settings["seed"]
+    settings.setdefault("prior", "t1-v1")            # chains made before 2026-12-05 recorded none: they drew t1-v1's
     tokens, data, snr, prior = probe_stars(**{**settings, "n_probe": n_chain})
     chains = load_chains(chains_dir, n_chain)
 

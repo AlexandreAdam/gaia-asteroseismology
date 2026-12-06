@@ -70,14 +70,16 @@ def benchmark_cells(theta, n_cells: int, half_width: float, seed: int):
 @task("evaluator-benchmark")
 def evaluator_benchmark(ctx, star: int = 3, n_stars: int = 64, nodes: str = "7x9,5x5",
                         chunks: str = "16384,4096,1024,256", rows: int = 65536, half_width: float = 0.15,
-                        refits: int = 1, max_minutes: float = 40.0, seed: int = 47):
+                        refits: int = 1, max_minutes: float = 40.0, seed: int = 47, prior: str = ""):
     """Time the cell evaluator on one star by node count and batch size (module docstring)."""
     import jax
 
     from ..star_inference.grid_evaluator import CellEvaluator, GridPriors
     from .grid_refinement import select_star
     t_start = time.monotonic()
-    snr, theta, data = select_star(star, n_stars)
+    from ..stars.seismic_prior import seismic_prior
+    sp = seismic_prior(prior)
+    snr, theta, data = select_star(star, n_stars, prior=prior)
     device = jax.devices()[0]
     cores = _cores()
     out = {"star": star, "snr": snr, "theta": theta.tolist(), "rows_per_star": int(len(data.y)), "rows": rows,
@@ -92,7 +94,7 @@ def evaluator_benchmark(ctx, star: int = 3, n_stars: int = 64, nodes: str = "7x9
             if time.monotonic() - t_start > 60 * max_minutes:
                 print(f"budget spent: arm {node} chunk {chunk} not run", flush=True)
                 continue
-            ev = CellEvaluator(data, GridPriors(n_q=n_q, n_s=n_s, refits=refits), chunk=chunk)
+            ev = CellEvaluator(data, GridPriors.from_seismic(sp, n_q=n_q, n_s=n_s, refits=refits), chunk=chunk)
             t0 = time.monotonic()
             ev(*first)
             t1 = time.monotonic()

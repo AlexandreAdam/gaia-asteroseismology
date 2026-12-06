@@ -70,7 +70,7 @@ N_TASKS = 200
 MODELS = ("lsp", "lsp_bg", "lsp_bgk")
 BACKGROUNDS = {"lsp_bg": "Harvey", "lsp_bgk": "Karoff"}
 FITS_SETS = ("b70", "ecl0", "b45", "b20", "bulge", "lmc")     # lsp-injection's sets, in its order (the seeds)
-FITS = {"mocks_file": REMOTE_INPUT, "models": ",".join(MODELS), "sigmas": "0.004", "realizations": 1, "n_starts": 12,
+FITS = {"prior": "t1-v1", "mocks_file": REMOTE_INPUT, "models": ",".join(MODELS), "sigmas": "0.004", "realizations": 1, "n_starts": 12,
         "seed": 98}
 CPU_ENV = {"JAX_PLATFORMS": "cpu", "OPENBLAS_NUM_THREADS": "1", "MKL_NUM_THREADS": "1"}
 FITS_CPU = {"partition": "genx", "cpus_per_task": 1, "mem": "4G", "time": "03:00:00", "environment": CPU_ENV}

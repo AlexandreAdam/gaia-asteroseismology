@@ -26,7 +26,7 @@ from __future__ import annotations
 NAME = "gold-hybrid-v0"
 HEAD = "template-head-lsp-gband-v0/train/model_00.eqx"
 N_STARS = 130
-SELECTION = {"strata": "0,0.1,0.3,1,3,1e9", "stratum_counts": ",".join(["8"] * 10 + ["10"] * 5),
+SELECTION = {"prior": "t1-v1", "strata": "0,0.1,0.3,1,3,1e9", "stratum_counts": ",".join(["8"] * 10 + ["10"] * 5),
              "epoch_strata": "0,55,95,1e9", "n_draw": 6000, "seed": 55}          # study 89's
 ARMS = {**SELECTION, "head": HEAD, "head_draws": 512, "head_steps": 128, "is_draws": "16384", "hybrid_cells": "300,3000",
         "hybrid_draws": 16384}

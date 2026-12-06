@@ -63,7 +63,7 @@ STRATA = "0,0.1,0.3,1,3,1e9"
 EPOCHS = "0,55,95,1e9"
 CELL_COUNTS = ",".join(["8"] * 10 + ["10"] * 5)
 N_STARS = sum(int(v) for v in CELL_COUNTS.split(","))
-SELECTION = {"strata": STRATA, "stratum_counts": CELL_COUNTS, "epoch_strata": EPOCHS, "n_draw": 8000, "seed": 55}
+SELECTION = {"prior": "t1-v1", "strata": STRATA, "stratum_counts": CELL_COUNTS, "epoch_strata": EPOCHS, "n_draw": 8000, "seed": 55}
 REFERENCE = {**SELECTION, "runs": 2, "n_live": 1000, "delete": 0.5, "inner_steps": 20, "alpha": 0.1}
 ARMS = {**SELECTION, "head": HEAD, "head_draws": 512, "head_steps": 128, "flow_steps": 128, "is_draws": "4096,16384",
         "flow_draws": "4096,16384", "flow_forms": "none,tmpd,mix"}
@@ -144,7 +144,7 @@ def cells(donors=None, n_draw: int = 8000) -> dict:
     need = [int(v) for v in CELL_COUNTS.split(",")]
     out = {}
     for kind in NAMES:
-        _, _, snr, ok, g = selection_pool(n_draw, 55, False, donors, kind)
+        _, _, snr, ok, g = selection_pool(n_draw, 55, False, donors, kind, prior="t1-v1")
         grid = np.zeros((3, 5), int)
         for e in range(3):
             for k in range(5):

@@ -47,7 +47,7 @@ def run(local: bool = False) -> Run:
     for k, split in enumerate(("validation", "test")):
         stages.append(Stage(f"{split}-one-mode", "training-set",
                             {"n_stars": n_stars, "seed": SEED + 101 + k, "split": split, "library_stage": "library",
-                             "preset": "calibrated", "one_mode": True},
+                             "preset": "calibrated", "one_mode": True, "prior": "t1-v1"},
                             count=count, resources=cpu, depends_on=("library",)))
     return Run(NAME, tuple(stages), description="M10.4i: the one-mode held-out sets under the calibrated instrument")
 

@@ -42,7 +42,7 @@ EPOCHS = "0,55,95,1e9"
 V2_COUNTS = ",".join(["8"] * 10 + ["10"] * 5)                          # gold-v2's selection (study 70)
 UNFINISHED = (36, 77, 81, 83, 84, 85, 86, 89, *range(92, 130))          # gold-v2's stars without a finished reference
 SINGLE_RUN = (36, 77, 81, 83, 84, 86, 89, 92, 93, 94, 95)               # of these, those with one run done
-REFERENCE = {"strata": STRATA, "stratum_counts": V2_COUNTS, "epoch_strata": EPOCHS, "n_draw": 6000, "seed": 55,
+REFERENCE = {"prior": "t1-v1", "strata": STRATA, "stratum_counts": V2_COUNTS, "epoch_strata": EPOCHS, "n_draw": 6000, "seed": 55,
              "runs": 2, "n_live": 1000, "delete": 0.5, "inner_steps": 20, "alpha": 0.1,
              "reuse_run": "gold-v2,gold-v1", "reuse_strata": f"{STRATA}/{STRATA}",
              "reuse_counts": f"{V2_COUNTS}/{V1_COUNTS}", "reuse_epoch_strata": f"{EPOCHS}/",

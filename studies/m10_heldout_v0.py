@@ -45,7 +45,7 @@ def run(local: bool = False) -> Run:
                                            ("test", False)]):
         stages.append(Stage(f"{split}-{'one-mode' if one_mode else 'template'}", "training-set",
                             {"n_stars": n_stars, "seed": SEED + 1 + k, "split": split, "library_stage": "library",
-                             "preset": "default", "one_mode": one_mode},
+                             "preset": "default", "one_mode": one_mode, "prior": "t1-v1"},
                             count=count, resources=cpu, depends_on=("library",)))
     return Run(NAME, tuple(stages), description="M10.3 v0: the epoch library and the held-out sets (validation, test)")
 

@@ -51,9 +51,9 @@ from gaia_asteroseismology.tasks import Run, Stage
 
 NAME = "grid-refinement-v0"
 N_STARS = 64
-GRID = {"n_stars": N_STARS, "max_cells": 20_000, "grid_minutes": 60.0, "reference_cells": 200_000,
+GRID = {"prior": "t1-v1", "n_stars": N_STARS, "max_cells": 20_000, "grid_minutes": 60.0, "reference_cells": 200_000,
         "reference_minutes": 90.0}
-LOCAL = {"stars": "6", "n_stars": N_STARS, "n_q": 1, "n_s": 2, "refits": 0, "max_cells": 3000, "reference_cells": 6000,
+LOCAL = {"prior": "t1-v1", "stars": "6", "n_stars": N_STARS, "n_q": 1, "n_s": 2, "refits": 0, "max_cells": 3000, "reference_cells": 6000,
          "reference_minutes": 3.0}
 # One star: the grid (≤ 2 × 10⁴ cells or 60 min) and the reference (≤ 90 min), budgets kept by prediction; the cell
 # evaluator on one A100, one CPU.
@@ -251,7 +251,7 @@ def coarse_check(support):
     path.parent.mkdir(exist_ok=True)
     out = dict(np.load(path)) if path.exists() else {}
     for k in COARSE_STARS:
-        snr, th, star = select_star(k, 64)
+        snr, th, star = select_star(k, 64, prior="t1-v1")
         out[f"snr_{k}"], out[f"theta_{k}"] = snr, th
         for name, f in (("proxy", ProxyLikelihood(star, th)), ("real", CellEvaluator(star))):
             if f"{name}_{k}" in out:
@@ -507,7 +507,7 @@ def local_figures(support, rerun_toys: bool = True):
         if any(f"theta_{k}" not in d for k in COARSE_STARS):                # the stars' truth, if not saved
             from gaia_asteroseismology.tasks.grid_refinement import select_star
             for k in COARSE_STARS:
-                d[f"snr_{k}"], d[f"theta_{k}"] = select_star(k, 64)[:2]
+                d[f"snr_{k}"], d[f"theta_{k}"] = select_star(k, 64, prior="t1-v1")[:2]
             np.savez(path, **d)
         if all(f"real_{k}" in d for k in COARSE_STARS):
             fig_coarse(d, support.FIGURES / "ar03_coarse.pdf")

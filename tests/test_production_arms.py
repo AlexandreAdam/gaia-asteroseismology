@@ -9,13 +9,13 @@ import pytest
 
 from gaia_asteroseismology.tasks.production_arms import HEAD_NAMES, g_rows, z_of_draws
 
-TINY = {"strata": "0,0.1,0.3,1,3,1e9", "stratum_counts": "1,1,1,1,1", "n_draw": 600, "refits": 0,
+TINY = {"prior": "t1-v1", "strata": "0,0.1,0.3,1,3,1e9", "stratum_counts": "1,1,1,1,1", "n_draw": 600, "refits": 0,
         "offsets_x": "0,0.1", "offsets_d": "0", "chunk": 1024, "head_draws": 64, "is_draws": "128", "lsp": True}
 
 
 def _star(index=0):
     from gaia_asteroseismology.tasks.grid_refinement import select_stratified
-    return select_stratified(index, [0, 0.1, 0.3, 1, 3, 1e9], (1, 1, 1, 1, 1), 600, 55, None, True)
+    return select_stratified(index, [0, 0.1, 0.3, 1, 3, 1e9], (1, 1, 1, 1, 1), 600, 55, None, True, prior="t1-v1")
 
 
 def test_the_head_reads_the_star_s_g_rows_alone():

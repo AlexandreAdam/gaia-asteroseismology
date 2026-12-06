@@ -93,8 +93,8 @@ PRESET = "calibrated_v2"
 SIGMA_ZERO = 1.2e-4             # the diffusion's smallest noise: λ up to 9.0 (study 62: 10⁻⁵, λ up to 11.5)
 STEPS, CHECKPOINT_EVERY, SNAPSHOT_EVERY = 500_000, 50_000, 12_500
 N_WORKERS = 24     # v1's 12 kept the GPU waiting 45 % of the time (module docstring, "The loaders")
-MODEL = {"template": True, "lsp": True, "g_only": True}
-MODEL_SET = {"lsp": True, "g_only": True}               # training-set's options (the template is its default)
+MODEL = {"prior": "t1-v1", "template": True, "lsp": True, "g_only": True}
+MODEL_SET = {"lsp": True, "g_only": True, "prior": "t1-v1"}               # training-set's options (the template is its default)
 TRAIN = {**MODEL, "source_run": SOURCE, "library_stage": "library", "validation_stage": "validation", "preset": PRESET,
          "steps": STEPS, "checkpoint_every": CHECKPOINT_EVERY, "snapshot_every": SNAPSHOT_EVERY, "domain": "t1-box",
          "max_minutes": 1380.0, "partial_ok": True, "periodogram": 8, "sigma_zero": SIGMA_ZERO,

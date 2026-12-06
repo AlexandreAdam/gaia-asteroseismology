@@ -37,9 +37,9 @@ from gaia_asteroseismology.tasks import Run, Stage
 NAME = "e4-loader-smoke"
 WORKERS = (2, 4, 8)
 STEPS = 3000
-MODEL = {"source_run": "m10-heldout-v0", "steps": STEPS, "batch": 256, "sde": "cosine", "parameterization": "score",
+MODEL = {"prior": "t1-v1", "source_run": "m10-heldout-v0", "steps": STEPS, "batch": 256, "sde": "cosine", "parameterization": "score",
          "checkpoint_every": 1000, "max_minutes": 45.0, "validation_batches": 8, "no_posthoc": True}
-TINY = {"source_run": "m10-heldout-v0", "steps": 12, "batch": 4, "head_width": 16, "head_blocks": 1,
+TINY = {"prior": "t1-v1", "source_run": "m10-heldout-v0", "steps": 12, "batch": 4, "head_width": 16, "head_blocks": 1,
         "encoder_width": 16, "encoder_depth": 1, "encoder_heads": 2, "summary": 8, "checkpoint_every": 6,
         "validation_batches": 1, "warmup": 2, "no_posthoc": True}
 

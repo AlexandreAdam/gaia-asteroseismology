@@ -124,7 +124,7 @@ def test_old_stored_sets_read_as_without_an_lsp(tmp_path):
     from gaia_asteroseismology.tasks import Run, Stage, run_index
     run = Run("old", (Stage("lib", "epoch-library", {"n_positions": 50, "seed": 1}),
                       Stage("set", "training-set", {"n_stars": 4, "seed": 2, "split": "validation",
-                                                    "library_stage": "lib"}, depends_on=("lib",))))
+                                                    "library_stage": "lib", "prior": "t1-v1"}, depends_on=("lib",))))
     for stage in run.stages:
         run_index(run, stage.name, 0, tmp_path / "old", force=True)
     shard = tmp_path / "old" / "set" / "shard_0000"

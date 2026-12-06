@@ -47,9 +47,9 @@ NAME = "template-head-v0"
 STEPS, CHECKPOINT_EVERY = 4_000_000, 100_000
 N_POSITIONS, N_SHARDS, N_PER_SHARD, SEED = 100_000, 10, 10_000, 2026        # as m10-heldout-v2
 SNAPSHOT_EVERY = 25_000         # 2.5 % of 10⁶: the averaging width can be swept at study 59's export (as study 39's)
-TRAIN = {"template": True, "library_stage": "library", "validation_stage": "validation-template", "steps": STEPS,
+TRAIN = {"prior": "t1-v1", "template": True, "library_stage": "library", "validation_stage": "validation-template", "steps": STEPS,
          "checkpoint_every": CHECKPOINT_EVERY, "snapshot_every": SNAPSHOT_EVERY, "domain": "t1-box", "max_minutes": 2820.0}
-TINY_TRAIN = {"template": True, "library_stage": "library", "validation_stage": "validation-template", "steps": 8,
+TINY_TRAIN = {"prior": "t1-v1", "template": True, "library_stage": "library", "validation_stage": "validation-template", "steps": 8,
               "checkpoint_every": 4, "batch": 4, "n_workers": 0, "head_width": 16, "head_blocks": 1,
               "encoder_width": 16, "encoder_depth": 1, "encoder_heads": 2, "summary": 8, "warmup": 2, "domain": "t1-box",
               "validation_batches": 1}
@@ -66,7 +66,7 @@ def run(local: bool = False) -> Run:
         Stage("library", "epoch-library", {"n_positions": n_positions, "seed": SEED}, resources=res(LIBRARY)),
         Stage("validation-template", "training-set",
               {"n_stars": n_stars, "seed": SEED + 101, "split": "validation", "library_stage": "library",
-               "preset": "calibrated", "one_mode": False},
+               "preset": "calibrated", "one_mode": False, "prior": "t1-v1"},
               count=count, resources=res(SET), depends_on=("library",)),
         Stage("train", "train-posterior", {**(TINY_TRAIN if local else TRAIN), "partial_ok": True},
               resources=res(TRAIN_GPU), depends_on=("library", "validation-template")),

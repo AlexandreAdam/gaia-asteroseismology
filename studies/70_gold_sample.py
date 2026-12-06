@@ -78,14 +78,14 @@ EPOCHS = "0,55,95,1e9"                                              # G epochs: 
 CELL_COUNTS = ",".join(["8"] * 10 + ["10"] * 5)                     # (epoch stratum, S/N stratum), e-major
 N_STARS = sum(int(v) for v in CELL_COUNTS.split(","))
 DRAWS = "256,1024,4096,16384"
-SELECTION = {"strata": STRATA, "stratum_counts": CELL_COUNTS, "epoch_strata": EPOCHS, "n_draw": 6000, "seed": 55}
+SELECTION = {"prior": "t1-v1", "strata": STRATA, "stratum_counts": CELL_COUNTS, "epoch_strata": EPOCHS, "n_draw": 6000, "seed": 55}
 REFERENCE = {**SELECTION, "runs": 2, "n_live": 1000, "delete": 0.5, "inner_steps": 20, "alpha": 0.1, "reuse_run": REUSE,
              "reuse_strata": STRATA, "reuse_counts": COUNTS}
 ARMS = {**SELECTION, "arms": "grid,cap5k,settled", "max_cells": 20_000, "grid_minutes": 10.0, "no_reference": True,
         "chunk": 16384, "head": HEAD, "head_draws": 512, "head_steps": 32, "is_draws": DRAWS, "pop_draws": DRAWS,
         "pop_pilot": "0,0", "hybrid_cells": "300,1000,3000", "hybrid_draws": 4096, "flow_draws": DRAWS,
         "flow_forms": "none,tmpd", "temper_particles": 1024}
-LOCAL_SELECTION = {"strata": STRATA, "stratum_counts": ",".join(["1"] * 15), "epoch_strata": EPOCHS, "n_draw": 600,
+LOCAL_SELECTION = {"prior": "t1-v1", "strata": STRATA, "stratum_counts": ",".join(["1"] * 15), "epoch_strata": EPOCHS, "n_draw": 600,
                    "seed": 55}
 LOCAL_REFERENCE = {**LOCAL_SELECTION, "runs": 2, "n_live": 200, "delete": 0.5, "inner_steps": 20, "refits": 0,
                    "offsets_x": "0,0.1", "offsets_d": "0"}
@@ -151,13 +151,13 @@ def v2_pool() -> list[int]:
     """The pool index of each of v2's stars."""
     from gaia_asteroseismology.tasks.grid_refinement import selection_index
     snr_edges, ep_edges, cells = _cells()
-    return [selection_index(i, snr_edges, cells, epoch_edges=ep_edges)[0] for i in range(sum(cells))]
+    return [selection_index(i, snr_edges, cells, epoch_edges=ep_edges, prior="t1-v1")[0] for i in range(sum(cells))]
 
 
 def v2_index_of(v1: int, counts=COUNTS) -> int | None:
     """v1's gold star ``v1`` as a v2 index (same pool star), or None."""
     from gaia_asteroseismology.tasks.grid_refinement import selection_index
-    q = selection_index(v1, [float(x) for x in STRATA.split(",")], [int(x) for x in counts.split(",")])[0]
+    q = selection_index(v1, [float(x) for x in STRATA.split(",")], [int(x) for x in counts.split(",")], prior="t1-v1")[0]
     pool = v2_pool()
     return pool.index(q) if q in pool else None
 
@@ -200,7 +200,7 @@ def gold_properties(rows, n_draw: int = 6000, seed: int = 55, strata: str = STRA
     from gaia_asteroseismology.amortized.domain import observables
     from gaia_asteroseismology.tasks.grid_refinement import selection_pool
     snr_edges, ep_edges, cells = _cells()
-    tokens, _, snr, ok, g = selection_pool(n_draw, seed)
+    tokens, _, snr, ok, g = selection_pool(n_draw, seed, prior="t1-v1")
     obs = observables(tokens)
     pool = v2_pool()
     props = [{"ell": float(np.log10(obs["L"][pool[int(r["star"])]])),
@@ -610,9 +610,9 @@ def design(write_numbers: bool = True) -> dict:
     ep_edges = [float(x) for x in EPOCHS.split(",")]
     v1_counts = [int(x) for x in COUNTS.split(",")]
     v2_counts = [int(x) for x in CELL_COUNTS.split(",")]
-    _, _, snr, ok, g = selection_pool(6000, 55)
-    v1 = np.array([selection_index(i, snr_edges, v1_counts)[0] for i in range(sum(v1_counts))])
-    v2 = np.array([selection_index(i, snr_edges, v2_counts, epoch_edges=ep_edges)[0] for i in range(sum(v2_counts))])
+    _, _, snr, ok, g = selection_pool(6000, 55, prior="t1-v1")
+    v1 = np.array([selection_index(i, snr_edges, v1_counts, prior="t1-v1")[0] for i in range(sum(v1_counts))])
+    v2 = np.array([selection_index(i, snr_edges, v2_counts, epoch_edges=ep_edges, prior="t1-v1")[0] for i in range(sum(v2_counts))])
     e_of = np.digitize(g, ep_edges[1:-1])                        # 0 sparse, 1 typical, 2 rich
     s_of = np.digitize(snr, snr_edges[1:-1])
     epoch_names, snr_names = ("Sparse", "Typical", "Rich"), ("Faint", "Low", "Mid", "High", "Bright")

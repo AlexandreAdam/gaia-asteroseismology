@@ -155,7 +155,7 @@ def cell_weights(shares=None, n_draw: int = 6000, seed: int = 55) -> np.ndarray:
     """T1's weight of each of the 15 cells: the S/N shares (study 71's corrected ``shares``, else the pool's) times each
     S/N stratum's split over the epoch strata in the pool (study 70's v2 analysis)."""
     from gaia_asteroseismology.tasks.grid_refinement import selection_pool
-    _, _, snr, ok, g = selection_pool(n_draw, seed)
+    _, _, snr, ok, g = selection_pool(n_draw, seed, prior="t1-v1")
     count = np.array([[np.sum(ok & (g >= EPOCH_EDGES[e]) & (g < EPOCH_EDGES[e + 1]) & (snr >= SNR_EDGES[k])
                               & (snr < SNR_EDGES[k + 1])) for k in range(5)] for e in range(3)], float)
     if shares is None:
@@ -1393,7 +1393,7 @@ def method_draws(index: int, k: int = 2048, steps: int = 128, grid_cells: int = 
     )
     from gaia_asteroseismology.tasks.production_arms import HEAD_NAMES, g_rows, z_of_draws
     snr, theta, star, _, token = select_stratified(index, list(SNR_EDGES), V2_COUNTS, 6000, 55, list(EPOCH_EDGES),
-                                                   False)
+                                                   False, prior="t1-v1")
     model, _ = load_portable(support.DATA / "runs" / "template-head-lsp-gband-v0" / "train" / "model_00.eqx")
     batch = pack([g_rows(token)])
     enc = model.encoder.encode(batch)[0]

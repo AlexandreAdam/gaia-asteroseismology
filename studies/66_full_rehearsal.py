@@ -59,7 +59,7 @@ sys.path.insert(0, str(Path(__file__).parent))
 NAME = "full-rehearsal-v0"
 N_STARS, N_SHARDS = 400, 100
 SURVEY = {"n_stars": N_STARS, "seed": 66, "jitter": 1e-3, "lsp_fraction": 0.4}
-STAGE = {"lightcurves": f"{NAME}/survey/lightcurves.h5", "instrument": f"{NAME}/survey/instrument.npz",
+STAGE = {"prior": "t1-v1", "lightcurves": f"{NAME}/survey/lightcurves.h5", "instrument": f"{NAME}/survey/instrument.npz",
          "lsp_bands": 8, "max_minutes": 15.0, "task_minutes": 230.0}
 FIT = {"stars": f"{NAME}/merge/stars.h5", "truth": f"{NAME}/survey/truth.npz", "survey": f"{NAME}/survey/survey.json",
        "hold_out_sky": "none"}                                  # the whole simulated sky (T1.28 R1)

@@ -85,7 +85,7 @@ def likelihood_profile(ctx, strata: str = "0,0.1,0.3,1,3,1e9", stratum_counts: s
                        n_draw: int = 6000, seed: int = 55, lsp: bool = False, batch: int = 16384, repeats: int = 3,
                        jitter: float = 0.1, ns_iterations: int = 3, ns_live: int = 1000, ns_batches: str = "1",
                        models: str = "template,lsp",
-                       arms: str = ",".join(a for a, _ in ARMS), max_minutes: float = 50.0):
+                       arms: str = ",".join(a for a, _ in ARMS), max_minutes: float = 50.0, prior: str = ""):
     """Time the pointwise likelihood of star ``ctx.index`` by arm and batch size, then a few nested-sampling steps
     (module docstring). ``lsp``: the star from the pool drawn with an LSP (as
     ``gold-reference --lsp``). ``models``: "template" (θ's four columns), "lsp" (seven), or both. ``ns_live``: the sampler's live
@@ -100,14 +100,15 @@ def likelihood_profile(ctx, strata: str = "0,0.1,0.3,1,3,1e9", stratum_counts: s
     from ..star_inference import grid_evaluator as ge
     from ..star_inference.lsp_marginal import LSPPrior
     from ..star_inference.star_stage import U_RANGE
-    from ..stars.seismic_prior import T1_V1
+    from ..stars.seismic_prior import seismic_prior
     from ..stars.solar_like import large_separation
     from .grid_refinement import WIDTH_D, WIDTH_X, population_densities, select_stratified
     t_start = time.monotonic()
     counts = tuple(int(v) for v in stratum_counts.split(","))
     edges = [float(v) for v in strata.split(",")]
     epochs = [float(v) for v in epoch_strata.split(",")] if epoch_strata.strip() else None
-    snr, theta, star, stratum, tok = select_stratified(ctx.index, edges, counts, n_draw, seed, epochs, lsp)
+    sp = seismic_prior(prior)
+    snr, theta, star, stratum, tok = select_stratified(ctx.index, edges, counts, n_draw, seed, epochs, lsp, prior=prior)
     device = jax.devices()[0]
     out = {"index": ctx.index, "stratum": stratum, "snr": float(snr), "rows": int(len(star.y)),
            "outliers": bool(star.has_outliers), "theta": np.asarray(tok.theta, float).tolist(), "device": str(device),
@@ -137,7 +138,7 @@ def likelihood_profile(ctx, strata: str = "0,0.1,0.3,1,3,1e9", stratum_counts: s
                 continue
             if name == "no_em" and not star.has_outliers:
                 continue                                              # the same program as the baseline
-            priors = ge.GridPriors(newton_steps=opts.get("newton_steps", 6), refits=opts.get("refits", 1))
+            priors = ge.GridPriors.from_seismic(sp, newton_steps=opts.get("newton_steps", 6), refits=opts.get("refits", 1))
             ev = ge.CellEvaluator(star, priors, lsp_model=with_lsp)
             if "outliers" in opts:
                 ev.outliers = opts["outliers"]
@@ -179,11 +180,11 @@ def likelihood_profile(ctx, strata: str = "0,0.1,0.3,1,3,1e9", stratum_counts: s
             save()
 
         if ns_iterations > 0 and not late():                          # the sampler itself, the reference's settings
-            ev = ge.CellEvaluator(star, ge.GridPriors(), lsp_model=with_lsp)
+            ev = ge.CellEvaluator(star, ge.GridPriors.from_seismic(sp), lsp_model=with_lsp)
             dens = population_densities(theta, [0.0], [0.0])
             x_true = float(np.log10(theta[1]))
             d_true = float(np.log10(theta[4] * large_separation(theta[1])))
-            box = it.Box.of(T1_V1.core_x, U_RANGE, ge.GridPriors().q_range)
+            box = it.Box.of(sp.core_x, U_RANGE, tuple(sp.q_core))
             for n_runs in (int(v) for v in ns_batches.split(",")):     # runs stepped together: one batch a step
                 if late():
                     print(f"budget spent: {model} NS with {n_runs} runs not run", flush=True)
@@ -193,7 +194,7 @@ def likelihood_profile(ctx, strata: str = "0,0.1,0.3,1,3,1e9", stratum_counts: s
                                   [jax.random.PRNGKey(1000 * ctx.index + r) for r in range(n_runs)],
                                   [np.random.default_rng(1000 * ctx.index + r) for r in range(n_runs)],
                                   n_live=ns_live, max_iterations=ns_iterations,
-                                  lsp_box=LSPPrior().box() if with_lsp else None)
+                                  lsp_box=LSPPrior.from_seismic(sp).box() if with_lsp else None)
                 secs = list(res[0].step_seconds)
                 calls = [int(sum(r.step_calls[i] for r in res)) for i in range(len(secs))]
                 steady = (sum(calls[1:]) / sum(secs[1:])) if len(secs) > 1 else None

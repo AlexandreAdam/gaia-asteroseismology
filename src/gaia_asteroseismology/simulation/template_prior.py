@@ -145,9 +145,10 @@ class TemplatePrior:
     lsp_period_clip: tuple = T1_V1.lsp_period_clip
 
     @classmethod
-    def from_seismic(cls, prior, lsp: bool = False) -> TemplatePrior:
-        """The training prior of a ``stars.seismic_prior.SeismicPrior`` version (T1's one definition)."""
-        return cls(amplitude_range=tuple(prior.amplitude_core), period_range=tuple(prior.period_core),
+    def from_seismic(cls, prior, lsp: bool = False, **overrides) -> TemplatePrior:
+        """The training prior of a ``stars.seismic_prior.SeismicPrior`` version (T1's one definition); ``overrides``:
+        fields that are not the version's (``shape_range``, ``edges``: the one-mode slice, the box's edges)."""
+        return cls(**overrides, amplitude_range=tuple(prior.amplitude_core), period_range=tuple(prior.period_core),
                    q_range=tuple(prior.q_core), orders_range=tuple(prior.orders_core),
                    amplitude_cap=prior.amplitude_cap, lsp=lsp, lsp_sigma_range=tuple(prior.lsp_sigma_core),
                    lsp_period_range=tuple(prior.lsp_period_core), lsp_q_range=tuple(prior.lsp_q_core),

@@ -41,7 +41,7 @@ sys.path.insert(0, str(Path(__file__).parent))
 NAME = "production-is-pilot"
 HEAD = "template-head-lsp-gband-v0/train/model_00.eqx"
 STARS = (0, 74)
-SELECTION = {"strata": "0,0.1,0.3,1,3,1e9", "stratum_counts": ",".join(["8"] * 10 + ["10"] * 5),
+SELECTION = {"prior": "t1-v1", "strata": "0,0.1,0.3,1,3,1e9", "stratum_counts": ",".join(["8"] * 10 + ["10"] * 5),
              "epoch_strata": "0,55,95,1e9", "n_draw": 6000, "seed": 55}
 ARM = {**SELECTION, "head": HEAD, "indices": ",".join(str(i) for i in STARS), "head_draws": 512,
        "is_draws": "1024,4096,16384"}

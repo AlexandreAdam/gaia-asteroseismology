@@ -43,7 +43,7 @@ import time
 import numpy as np
 
 from ..star_inference.star_stage import COARSE_CELLS, U_RANGE
-from ..stars.seismic_prior import T1_V1
+from ..stars.seismic_prior import seismic_prior
 from .registry import task
 
 WIDTH_X, WIDTH_D = 0.05, 0.02
@@ -58,11 +58,12 @@ def _library():
     return build_epoch_library(300, np.random.default_rng(5), split_seed=2026)
 
 
-def select_star(i: int, n_stars: int, snr_lo: float = 0.05, snr_hi: float = 30.0, n_draw: int = 3000):
+def select_star(i: int, n_stars: int, snr_lo: float = 0.05, snr_hi: float = 30.0, n_draw: int = 3000, *, prior: str):
     """Star i of the selection: the first eight are lab notebook A40's (400 validation draws of seed 5, in T1's
     domain, nearest to S/N 0.3 … 30 log-spaced); the others are ``n_stars`` − 8 more (``n_draw`` draws of seed 6, in
     T1's domain, nearest to S/N ``snr_lo`` … ``snr_hi`` log-spaced, each star once). G band only, the outlier
-    mixture of the reference likelihood. Returns (S/N, θ (7,), StarData)."""
+    mixture of the reference likelihood; drawn from the training prior of version ``prior``. Returns (S/N, θ (7,),
+    StarData)."""
     from ..amortized.domain import T1_BOX as T1  # the simulated box (2026-12-02)
     from ..amortized.domain import in_domain, observables
     from ..amortized.stream import challenge_config, draw_stars, stream_rng
@@ -72,7 +73,7 @@ def select_star(i: int, n_stars: int, snr_lo: float = 0.05, snr_hi: float = 30.0
     a40 = i < A40_STARS
     n, seed = (400, 5) if a40 else (n_draw, 6)
     tokens, lcf, _ = draw_stars(n, stream_rng(seed, "validation", 0), library=_library(), split="validation",
-                                prior=TemplatePrior())
+                                prior=TemplatePrior.from_seismic(seismic_prior(prior)))
     snr = np.array([t.theta[0] / np.median(t.values[:, 1]) for t in tokens])
     ok = np.flatnonzero(in_domain(observables(tokens), T1))
     targets = np.geomspace(0.3, 30, A40_STARS) if a40 else np.geomspace(snr_lo, snr_hi, n_stars - A40_STARS)
@@ -118,7 +119,8 @@ def stratum_slot(i: int, per_stratum) -> tuple[int, int]:
 
 
 @functools.lru_cache(maxsize=4)
-def selection_pool(n_draw: int = 6000, seed: int = 55, lsp: bool = False, donors: str = "", donor_kind: str = ""):
+def selection_pool(n_draw: int = 6000, seed: int = 55, lsp: bool = False, donors: str = "", donor_kind: str = "", *,
+                   prior: str):
     """The stratified selections' pool: ``n_draw`` validation draws of ``seed`` (the training prior, the small epoch
     library's validation positions), each star's S/N (A / median σ over its rows), whether it is in T1's domain, and its
     number of G epochs. ``lsp``: every star drawn with a long secondary period from the training prior's
@@ -126,16 +128,17 @@ def selection_pool(n_draw: int = 6000, seed: int = 55, lsp: bool = False, donors
     cells). ``donors``, ``donor_kind``: the out-of-distribution pool (study 104): each star's signal a Kepler giant's
     (``simulation.donor_signals``: its light curve, "kepler", or its model N, "N", at the amplitude the training prior
     draws), the rows Kepler cannot give dropped (``donor_rows``); ``donors`` the donors' file (absolute). Computed once
-    per process."""
+    per process. ``prior``: the training prior's version (``stars.seismic_prior``)."""
     from ..amortized.domain import T1_BOX as T1  # the simulated box (2026-12-02)
     from ..amortized.domain import in_domain, observables
     from ..amortized.stream import draw_stars, stream_rng
     from ..simulation.template_prior import TemplatePrior
+    base = TemplatePrior.from_seismic(seismic_prior(prior), lsp)
     if donors:
-        tokens, lcf = donor_pool(n_draw, seed, donors, donor_kind)
+        tokens, lcf = donor_pool(n_draw, seed, donors, donor_kind, base)
     else:
         tokens, lcf, _ = draw_stars(n_draw, stream_rng(seed, "validation", 0), library=_library(), split="validation",
-                                    prior=TemplatePrior(lsp=lsp))
+                                    prior=base)
     snr = np.array([t.theta[0] / np.median(t.values[:, 1]) for t in tokens])
     ok = in_domain(observables(tokens), T1)
     g_epochs = np.array([int(np.sum(t.values[:, 2] > 0.5)) for t in tokens])
@@ -156,15 +159,16 @@ def donor_rows(rows: dict) -> dict:
     return {k: np.asarray(v)[keep] for k, v in rows.items()}
 
 
-def donor_pool(n_draw: int, seed: int, donors: str, donor_kind: str):
+def donor_pool(n_draw: int, seed: int, donors: str, donor_kind: str, base):
     """The out-of-distribution pool's tokens and light-curve file (``selection_pool``): the gold pool's draws (same
-    library, split and seed) with each star's signal a donor's, its missing rows dropped before tokens are made."""
+    library, split and seed) with each star's signal a donor's, its missing rows dropped before tokens are made; ``base``
+    the training prior the donors' amplitudes are drawn from."""
     import dataclasses
 
     from ..amortized.stream import challenge_config, draw_tokens, stream_rng
     from ..simulation.donor_signals import DonorPrior, Donors
     from ..validation.self_challenge import draw_challenge
-    prior = DonorPrior(Donors.from_npz(donors), donor_kind)
+    prior = DonorPrior(Donors.from_npz(donors), donor_kind, base)
     challenge = draw_challenge(challenge_config(n_draw, library=_library(), split="validation", prior=prior),
                                stream_rng(seed, "validation", 0))
     challenge = dataclasses.replace(challenge, rows=donor_rows(challenge.rows))
@@ -172,14 +176,14 @@ def donor_pool(n_draw: int, seed: int, donors: str, donor_kind: str):
 
 
 def selection_index(i: int, edges, per_stratum, n_draw: int = 6000, seed: int = 55, epoch_edges=None,
-                    lsp: bool = False, donors: str = "", donor_kind: str = ""):
+                    lsp: bool = False, donors: str = "", donor_kind: str = "", *, prior: str):
     """(the pool index q, the cell k, the position j) of star i of a stratified selection: cell k and position j from
     ``stratum_slot``; without ``epoch_edges`` the cells are the S/N strata of ``edges``; with them (study 70 v2, lab
     notebook A62: the sampling decides what a star can tell), the cells are (epoch stratum e, S/N stratum), e-major,
     k = e × (len(edges) − 1) + the S/N stratum, the epochs counted in G. The j-th star of the cell in draw order.
     ``lsp``: the pool of stars with an LSP (``selection_pool``), the cell's stars picked so that their LSPs follow
     OGLE's giants, one in six adversarial (``lsp_order``) instead of in draw order."""
-    tokens, _, snr, ok, g = selection_pool(n_draw, seed, lsp, donors, donor_kind)
+    tokens, _, snr, ok, g = selection_pool(n_draw, seed, lsp, donors, donor_kind, prior=prior)
     k, j = stratum_slot(i, per_stratum)
     n_snr = len(edges) - 1
     e, ks = divmod(k, n_snr) if epoch_edges is not None else (0, k)
@@ -238,7 +242,7 @@ def lsp_order(log_ratio, n: int) -> list[int]:
 
 
 def select_stratified(i: int, edges, per_stratum, n_draw: int = 6000, seed: int = 55, epoch_edges=None,
-                      lsp: bool = False, donors: str = "", donor_kind: str = ""):
+                      lsp: bool = False, donors: str = "", donor_kind: str = "", *, prior: str):
     """Star i of a stratified selection (T1.15 (b); ``selection_index``): S/N strata of ``edges``, and with
     ``epoch_edges`` also strata of the number of G epochs; ``per_stratum`` a count for every cell, or one per cell; the
     j-th star of its cell among ``n_draw`` validation draws of ``seed`` kept in T1's domain, in draw order (so a cell's
@@ -247,8 +251,8 @@ def select_stratified(i: int, edges, per_stratum, n_draw: int = 6000, seed: int 
     from ..amortized.stream import challenge_config
     from ..star_inference.evidence_pipeline import star_data
     from ..star_inference.instrument_model import likelihood_instrument
-    tokens, lcf, snr, _, _ = selection_pool(n_draw, seed, lsp, donors, donor_kind)
-    q, k, _ = selection_index(i, edges, per_stratum, n_draw, seed, epoch_edges, lsp, donors, donor_kind)
+    tokens, lcf, snr, _, _ = selection_pool(n_draw, seed, lsp, donors, donor_kind, prior=prior)
+    q, k, _ = selection_index(i, edges, per_stratum, n_draw, seed, epoch_edges, lsp, donors, donor_kind, prior=prior)
     inst = likelihood_instrument(challenge_config(1).outlier_rate)
     star = star_data(lcf.lightcurves[q], lcf.sources[q], instrument=inst, bands=("G",))
     return float(snr[q]), np.asarray(tokens[q].theta, float), star, int(k), tokens[q]
@@ -317,7 +321,7 @@ def _inject_lsp(star, theta, spec, seed):
     return dataclasses.replace(star, y=star.y + draw), {"sigma": sigma, "period": period, "quality": quality}
 
 
-def _lsp_branch(star, priors, chunk, g_a, kw, n_points, dens, out, rows, one, seeds, baseline, bands=1, x_range=T1_V1.core_x,
+def _lsp_branch(star, priors, chunk, g_a, kw, n_points, dens, out, rows, one, seeds, baseline, bands=1, x_range=None,
                 tie=5.0, merge=1.0):
     """The star's model with its LSP (T1.13; ``grid_refine``'s docstring): ``star_stage.lsp_grid`` (the references among
     ``bands`` bands of x, those within ``tie`` nats kept unless their LSP is within ``merge`` nats of a kept
@@ -359,7 +363,7 @@ def _lsp_branch(star, priors, chunk, g_a, kw, n_points, dens, out, rows, one, se
 
 def _random_arms(ctx, star, token, priors, chunk, head, head_draws, head_steps, is_draws, hybrid_cells, hybrid_draws,
                  baseline, budget, seed, dens, out, rows, head_widths="", width_draws=4096, pop_draws="",
-                 pop_pilot="0,0", theta=None, x_range=T1_V1.core_x, guided_draws="", guided_form="noised", flow_draws="",
+                 pop_pilot="0,0", theta=None, x_range=None, guided_draws="", guided_form="noised", flow_draws="",
                  flow_forms=FLOW_FORMS, temper_particles=0, temper_seed=FLOW_BATCH):
     """T1.15 (c)'s importance-sampling and hybrid arms (``grid_refine``'s docstring)."""
     from pathlib import Path
@@ -526,7 +530,7 @@ def grid_refine(ctx, stars: str = "", n_stars: int = 64, snr_lo: float = 0.05, s
                 pop_pilot: str = "0,0", lsp_bands: int = 1, lsp_tie: float = 5.0, lsp_merge: float = 1.0,
                 x_range: str = "", guided_draws: str = "", guided_form: str = "noised", flow_draws: str = "",
                 flow_forms: str = FLOW_FORMS, temper_particles: int = 0, temper_seed: int = FLOW_BATCH,
-                stratum_counts: str = ""):
+                stratum_counts: str = "", prior: str = ""):
     """Refine star i (``stars``: the star numbers by index, comma-separated; default: the index) with the grid's
     arms (``arms``, comma-separated names of ``ARMS``: the defaults, a 5000-cell cap, the settled rule; each with
     ``max_cells`` and ``grid_minutes``) and the reference (module docstring). With ``strata`` (S/N edges,
@@ -542,7 +546,7 @@ def grid_refine(ctx, stars: str = "", n_stars: int = 64, snr_lo: float = 0.05, s
     diagnostic; ``lsp_bands`` > 1: the reference chosen among the best cells of that many bands of x, the one the LSP
     explains best, and those within ``lsp_tie`` nats of it kept as a mixture, ``star_stage.lsp_grid``, T1.13 (f), except
     one whose LSP is within ``lsp_merge`` nats of a kept one's, both ways; 0: none merged).
-    ``x_range``: "lo,hi" of x, "stage" for the per-star stage's (``star_stage.X_RANGE``), "" for the studies' own (t1-v1's core of ν_c, ``SeismicPrior.core_x``). With ``head`` (a template head's
+    ``x_range``: "lo,hi" of x, "stage" for the per-star stage's (the version's ``stage_x``), "" for the studies' own (the version's core of ν_c, ``SeismicPrior.core_x``). ``prior``: the seismic prior's version, required (the stars' training prior, the grid's interim priors). With ``head`` (a template head's
     portable file, ``train-posterior --template``'s ``model_00.eqx``; stratified stars only), T1.15 (c)'s random arms
     (``amortized.importance_terms``): ``head_draws`` draws from the head (Heun, ``head_steps``), then for each K of
     ``is_draws`` an arm ``is<K>`` (importance sampling with the head's kernels as proposal), and for each C of
@@ -583,18 +587,18 @@ def grid_refine(ctx, stars: str = "", n_stars: int = 64, snr_lo: float = 0.05, s
         counts = tuple(int(v) for v in stratum_counts.split(",")) if stratum_counts.strip() else per_stratum
         epochs = [float(v) for v in epoch_strata.split(",")] if epoch_strata.strip() else None
         snr, theta, star, stratum, token = select_stratified(number, [float(v) for v in strata.split(",")],
-                                                             counts, n_draw, seed, epochs)
+                                                             counts, n_draw, seed, epochs, prior=prior)
     else:
-        snr, theta, star = select_star(number, n_stars, snr_lo, snr_hi, n_draw)
+        snr, theta, star = select_star(number, n_stars, snr_lo, snr_hi, n_draw, prior=prior)
         token = None
     injected = None
     if spec:
         star, injected = _inject_lsp(star, theta, [float(v) for v in spec.split(",")], seed + 1000 + number)
-    from ..star_inference import star_stage as ss
-    xr = ss.X_RANGE if x_range == "stage" else tuple(float(v) for v in x_range.split(",")) if x_range else T1_V1.core_x
+    sp = seismic_prior(prior)
+    xr = sp.stage_x if x_range == "stage" else tuple(float(v) for v in x_range.split(",")) if x_range else sp.core_x
     seeds = ag.periodogram_seeds(star.t, star.y, xr, n_seeds=5)
     baseline = float(np.ptp(star.t))
-    priors = GridPriors(n_q=n_q, n_s=n_s, refits=refits)
+    priors = GridPriors.from_seismic(sp, n_q=n_q, n_s=n_s, refits=refits)
     dens = population_densities(theta, [float(v) for v in offsets_x.split(",")],
                                 [float(v) for v in offsets_d.split(",")])
     out, rows = {}, {}

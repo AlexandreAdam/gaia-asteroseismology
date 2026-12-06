@@ -61,7 +61,7 @@ BIG = {"font.size": 16, "axes.labelsize": 18, "xtick.labelsize": 14, "ytick.labe
 def run(local: bool = False) -> Run:
     stages = []
     for name, (opts, res) in ARMS.items():
-        config = {"star": STAR, "nodes": NODES, "max_minutes": 40.0, **(LOCAL if local else opts)}
+        config = {"star": STAR, "nodes": NODES, "max_minutes": 40.0, "prior": "t1-v1", **(LOCAL if local else opts)}
         stages.append(Stage(name, "evaluator-benchmark", config, resources={} if local else res))
     stages.append(Stage("summary", "benchmark-summary", {"from_stages": ",".join(ARMS)},
                         resources={} if local else SUMMARY, depends_on=tuple(ARMS)))

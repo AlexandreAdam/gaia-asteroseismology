@@ -42,7 +42,7 @@ import time
 
 import numpy as np
 
-from ..stars.seismic_prior import T1_V1
+from ..stars.seismic_prior import seismic_prior
 from .grid_refinement import (
     WIDTH_D,
     WIDTH_X,
@@ -65,7 +65,7 @@ def gold_reference(ctx, strata: str = GOLD_STRATA, stratum_counts: str = GOLD_CO
                    runs: int = 2, n_live: int = 1000, delete: float = 0.5, inner_steps: int = 20, alpha: float = 0.1,
                    max_iterations: int = 5000, x_range: str = "", reuse_run: str = "", epoch_strata: str = "",
                    reuse_strata: str = "", reuse_counts: str = "", reuse_epoch_strata: str = "", lsp: bool = False,
-                   indices: str = "", first_run: int = 0, donors: str = "", donor_kind: str = ""):
+                   indices: str = "", first_run: int = 0, donors: str = "", donor_kind: str = "", prior: str = ""):
     """Star ``ctx.index`` of the stratified selection to its gold reference terms (module docstring): ``runs``
     nested-sampling runs of ``n_live`` live points, ``delete`` of them replaced per step by ``inner_steps`` slice moves,
     the prior the population densities' mixture with ``alpha`` of the box (``nested_reference``); the likelihood the
@@ -80,7 +80,7 @@ def gold_reference(ctx, strata: str = GOLD_STRATA, stratum_counts: str = GOLD_CO
     are independent of its earlier ones (run r of star i is seeded by 1000 i + first_run + r). ``lsp``:
     the one model's stars and reference (study 70 v3): the star from the pool drawn with an LSP
     (``selection_pool(lsp=True)``), its terms integrating the LSP's three parameters jointly with the template's over the
-    per-star stage's interim prior (``nested_runs(lsp_box=LSPPrior().box())``). ``indices``: "i0,i1,...", task k computing
+    per-star stage's interim prior (``nested_runs(lsp_box=LSPPrior.from_seismic(sp).box())``, ``prior`` the version). ``indices``: "i0,i1,...", task k computing
     star i_k of the selection (its files, seeds and row as star i_k's), so that a run computes only the stars an earlier
     one left unfinished (gold-v3). ``donors``, ``donor_kind``: the out-of-distribution gold sample (study 104): the
     pool's signals a Kepler giant's (``selection_pool``), ``donors`` the donors' file relative to the project's folder."""
@@ -99,9 +99,10 @@ def gold_reference(ctx, strata: str = GOLD_STRATA, stratum_counts: str = GOLD_CO
     epochs = [float(v) for v in epoch_strata.split(",")] if epoch_strata.strip() else None
     from ..star_inference.lsp_marginal import LSPPrior
     donors = project_path(ctx, donors)
+    sp = seismic_prior(prior)
     snr, theta, star, stratum, tok = select_stratified(ctx.index, edges, counts, n_draw, seed, epochs, lsp, donors,
-                                                       donor_kind)
-    lsp_box = LSPPrior().box() if lsp else None
+                                                       donor_kind, prior=prior)
+    lsp_box = LSPPrior.from_seismic(sp).box() if lsp else None
     j = ctx.index - int(np.sum(counts[:stratum]))
     lsp_info = ({"lsp_role": lsp_role(j), "lsp_ratio": float(tok.theta[7] / tok.theta[0]),
                  "lsp_period": float(1.0 / tok.theta[8]), "lsp_quality": float(tok.theta[9])} if lsp else {})
@@ -110,8 +111,8 @@ def gold_reference(ctx, strata: str = GOLD_STRATA, stratum_counts: str = GOLD_CO
     dens = population_densities(theta, ox, od)
     x_true, d_true = float(np.log10(theta[1])), float(np.log10(theta[4] * large_separation(theta[1])))
     centres = np.array([[x_true + a, d_true + b] for a, b, _ in dens])
-    priors = GridPriors(n_q=n_q, n_s=n_s, refits=refits)
-    xr = tuple(float(v) for v in x_range.split(",")) if x_range else T1_V1.core_x
+    priors = GridPriors.from_seismic(sp, n_q=n_q, n_s=n_s, refits=refits)
+    xr = tuple(float(v) for v in x_range.split(",")) if x_range else sp.core_x
     box = it.Box.of(xr, U_RANGE, priors.q_range)
     ev = CellEvaluator(star, priors, chunk=chunk, lsp_model=lsp)      # with the LSP: θ's seven columns
     print(f"star {ctx.index} (stratum {stratum}, position {j}){' with its LSP' if lsp else ''}: S/N {snr:.2f}, "
@@ -132,14 +133,14 @@ def gold_reference(ctx, strata: str = GOLD_STRATA, stratum_counts: str = GOLD_CO
     ctx.output_dir.mkdir(parents=True, exist_ok=True)
     final = ctx.output_dir / f"star_{ctx.index:03d}.npz"
     if reuse_run and reuse_strata:                       # by identity: the star's index in each earlier run's selection
-        q, _, _ = selection_index(ctx.index, edges, counts, n_draw, seed, epochs, lsp, donors, donor_kind)
+        q, _, _ = selection_index(ctx.index, edges, counts, n_draw, seed, epochs, lsp, donors, donor_kind, prior=prior)
         names = reuse_run.split(",")
         parts = [v.split("/") if v else [""] * len(names) for v in (reuse_strata, reuse_counts, reuse_epoch_strata)]
         if any(len(v) != len(names) for v in parts):
             raise ValueError(f"reuse_run names {len(names)} runs: give each its strata, counts and epoch strata ('/')")
         for name, r_strata, r_counts, r_epochs in zip(names, *parts, strict=True):
             old_dir = ctx.output_dir.parent.parent / name / ctx.output_dir.name
-            old_index = _index_in_selection(q, r_strata, r_counts, r_epochs, n_draw, seed)
+            old_index = _index_in_selection(q, r_strata, r_counts, r_epochs, n_draw, seed, prior)
             if old_index is None:
                 continue
             reused = _reuse_identity(old_dir, old_index, ctx.output_dir, ctx.index, same, runs, theta)
@@ -217,13 +218,14 @@ def _matches(a: dict, b: dict) -> bool:
     return norm(a) == norm(b)
 
 
-def _index_in_selection(q: int, strata: str, counts: str, epoch_strata: str, n_draw: int, seed: int) -> int | None:
+def _index_in_selection(q: int, strata: str, counts: str, epoch_strata: str, n_draw: int, seed: int,
+                        prior: str) -> int | None:
     """The index of pool star ``q`` in a selection (its strata and counts), or None if that selection lacks it."""
     edges = [float(v) for v in strata.split(",")]
     c = tuple(int(v) for v in counts.split(","))
     epochs = [float(v) for v in epoch_strata.split(",")] if epoch_strata.strip() else None
     for i in range(int(sum(c))):
-        if selection_index(i, edges, c, n_draw, seed, epochs)[0] == q:
+        if selection_index(i, edges, c, n_draw, seed, epochs, prior=prior)[0] == q:
             return i
     return None
 

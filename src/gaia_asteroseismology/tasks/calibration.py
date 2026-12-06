@@ -34,8 +34,10 @@ SETS = {"template": 0, "population": 1}
 
 @task("drift-information")
 def drift_information_task(ctx, kind: str = "population", n_stars: int = 200, n_positions: int = 2000, seed: int = 28,
-                           ratio_scatter: float = 0.15):
-    """Each star's information on the drift against its quiet twin, for index i (module docstring)."""
+                           ratio_scatter: float = 0.15, prior: str = ""):
+    """Each star's information on the drift against its quiet twin, for index i (module docstring); ``prior``: the
+    seismic prior's version, required for ``kind`` "template"."""
+    prior_name = prior
     from ..amortized.stream import stream_rng
     from ..simulation.epoch_library import build_epoch_library
     from ..simulation.template_prior import TemplatePrior
@@ -43,7 +45,8 @@ def drift_information_task(ctx, kind: str = "population", n_stars: int = 200, n_
     if kind not in SETS:
         raise ValueError(f"kind {kind!r}: one of {sorted(SETS)}")
     library = build_epoch_library(n_positions, np.random.default_rng(seed), split_seed=2026)
-    prior = TemplatePrior() if kind == "template" else None
+    from ..stars.seismic_prior import seismic_prior
+    prior = TemplatePrior.from_seismic(seismic_prior(prior_name)) if kind == "template" else None
     stars = draw(n_stars, library, stream_rng(seed, "train", SETS[kind], ctx.index), prior=prior)
     out = measure(stars, seed=seed, ratio_scatter=ratio_scatter)
     ctx.output_dir.mkdir(parents=True, exist_ok=True)

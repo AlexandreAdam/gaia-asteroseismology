@@ -56,7 +56,7 @@ from gaia_asteroseismology.tasks import Run, Stage
 
 NAME = "detected-weights-v1"             # v0: the summaries only; v1: the same stars, keeping the samples
 N_STARS = 24
-OPTIONS = {"source_run": "input-ablation-v0", "model_stage": "raw", "model_index": 0, "n_stars": N_STARS,
+OPTIONS = {"prior": "t1-v1", "source_run": "input-ablation-v0", "model_stage": "raw", "model_index": 0, "n_stars": N_STARS,
            "n_candidates": 1500, "n_head": 256, "n_walkers": 32, "n_steps": 400, "n_burn": 150, "steps": 128,
            "keep_samples": 2000}
 TINY = {**OPTIONS, "n_stars": 2, "n_candidates": 120, "n_positions": 200, "n_head": 64, "n_walkers": 8, "n_steps": 6,
@@ -234,7 +234,7 @@ def outlier_star(chain_file=None) -> dict:
     from gaia_asteroseismology.simulation.template_prior import TemplatePrior
     from gaia_asteroseismology.tasks.detected_weights import detected_stars
     o = OPTIONS
-    tokens, data, _, _ = detected_stars(o["n_stars"], o["n_candidates"], 35, 2000)
+    tokens, data, _, _ = detected_stars(o["n_stars"], o["n_candidates"], 35, 2000, prior="t1-v1")
     tok, sd = tokens[OUTLIER_STAR], data[OUTLIER_STAR]
     gauss = dataclasses.replace(sd, instrument=dataclasses.replace(sd.instrument, outlier_dof=float("inf")))
     truth = np.asarray(tok.theta, float)[None]

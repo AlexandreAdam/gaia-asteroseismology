@@ -43,7 +43,7 @@ NAME = "gold-lsp-pilot"
 STRATA, EPOCHS = "0,0.1,0.3,1,3,1e9", "0,55,95,1e9"
 CELLS = {0: 1, 7: 1, 14: 2}            # sparse faint, typical mid (physical); rich bright (physical, adversarial)
 CELL_COUNTS = ",".join(str(CELLS.get(k, 0)) for k in range(15))
-REFERENCE = {"strata": STRATA, "stratum_counts": CELL_COUNTS, "epoch_strata": EPOCHS, "n_draw": 6000, "seed": 55,
+REFERENCE = {"prior": "t1-v1", "strata": STRATA, "stratum_counts": CELL_COUNTS, "epoch_strata": EPOCHS, "n_draw": 6000, "seed": 55,
              "runs": 2, "n_live": 1000, "delete": 0.5, "inner_steps": 20, "alpha": 0.1, "lsp": True}
 LOCAL = {**REFERENCE, "n_draw": 600, "stratum_counts": "1," + ",".join(["0"] * 14), "runs": 1, "n_live": 60,
          "inner_steps": 5, "max_iterations": 40, "refits": 0, "offsets_x": "0,0.1", "offsets_d": "0", "chunk": 1024}

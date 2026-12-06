@@ -42,7 +42,7 @@ CHECKED = ("amplitude", "frequency", "linewidth")
 
 
 def validation_stars(n_stars: int, seed: int, library=None, preset: str = "calibrated",
-                     floor: float = OUTLIER_FLOOR):
+                     floor: float = OUTLIER_FLOOR, *, prior: str):
     """n one-mode validation stars: their tokens, their ``StarData`` (the exact likelihood's), and per star the number
     of outlier rows, rows and A/σ̃."""
     from ..amortized.stream import challenge_config, draw_stars, stream_rng
@@ -51,7 +51,8 @@ def validation_stars(n_stars: int, seed: int, library=None, preset: str = "calib
     from ..star_inference.evidence_pipeline import star_data
     from ..star_inference.instrument_model import likelihood_instrument
     lib = read_epoch_library(library) if library is not None else None
-    prior = TemplatePrior(shape_range=(0.0, 0.0))
+    from ..stars.seismic_prior import seismic_prior
+    prior = TemplatePrior.from_seismic(seismic_prior(prior), shape_range=(0.0, 0.0))   # the version's one-mode slice
     tokens, lcf, challenge = draw_stars(n_stars, stream_rng(seed, "validation", 0), library=lib, split="validation",
                                         prior=prior, preset=preset)
     rate = challenge_config(1, preset=preset).outlier_rate
@@ -67,8 +68,9 @@ def validation_stars(n_stars: int, seed: int, library=None, preset: str = "calib
 @task("posterior-check")
 def posterior_check(ctx, model_stage: str = "model", source_run: str = "", library_stage: str = "library",
                     n_stars: int = 256, n_draws: int = 128, chunk: int = 32, steps: int = 128, seed: int = 32,
-                    preset: str = "calibrated", floor: float = OUTLIER_FLOOR):
-    """Check model i of ``model_stage`` against the exact likelihood (module docstring)."""
+                    preset: str = "calibrated", floor: float = OUTLIER_FLOOR, prior: str = ""):
+    """Check model i of ``model_stage`` against the exact likelihood (module docstring); ``prior``: the seismic prior's
+    version the model was trained under, required."""
     import jax
 
     from ..amortized.checkpoints import load_portable
@@ -78,7 +80,8 @@ def posterior_check(ctx, model_stage: str = "model", source_run: str = "", libra
     root = ctx.output_root.parent / source_run if source_run else ctx.output_root
     library = root / library_stage / LIBRARY
     model, _ = load_portable(ctx.stage_dir(model_stage) / f"model_{ctx.index:02d}.eqx")
-    tokens, data, info = validation_stars(n_stars, seed, library if library.exists() else None, preset, floor)
+    tokens, data, info = validation_stars(n_stars, seed, library if library.exists() else None, preset, floor,
+                                          prior=prior)
     eff, khat, ranks = [], [], []
     for start in range(0, len(tokens), chunk):
         t, d = tokens[start:start + chunk], data[start:start + chunk]

@@ -57,11 +57,11 @@ PER_STRATUM = 3
 N_STARS = 5 * PER_STRATUM
 CONDITIONS = {"none": "none", "medium": "2,400,5", "strong": "8,1500,5"}
 STARS = ",".join(str(k * 12 + j) for k in range(5) for j in range(PER_STRATUM))   # study 55's numbering, as study 56
-OPTIONS = {"strata": STRATA, "per_stratum": 12, "stars": STARS, "n_draw": 6000, "seed": 55, "arms": "grid",
+OPTIONS = {"prior": "t1-v1", "strata": STRATA, "per_stratum": 12, "stars": STARS, "n_draw": 6000, "seed": 55, "arms": "grid",
            "max_cells": 20_000, "grid_minutes": 10.0, "no_reference": True, "chunk": 16384, "lsp_branch": True,
            "inject_lsp": "/".join(CONDITIONS.values()), "lsp_points": 256, "lsp_bands": 8, "lsp_tie": 5.0, "lsp_merge": 1.0,
            "x_range": "stage"}
-LOCAL = {"strata": STRATA, "per_stratum": 1, "stars": "4", "n_draw": 600, "seed": 55, "arms": "grid", "n_q": 1,
+LOCAL = {"prior": "t1-v1", "strata": STRATA, "per_stratum": 1, "stars": "4", "n_draw": 600, "seed": 55, "arms": "grid", "n_q": 1,
          "n_s": 2, "refits": 0, "max_cells": 300, "no_reference": True, "offsets_x": "0", "offsets_d": "0",
          "chunk": 1024, "lsp_branch": True, "inject_lsp": "none/8,1500,5", "lsp_points": 32, "lsp_bands": 3,
          "x_range": "stage"}

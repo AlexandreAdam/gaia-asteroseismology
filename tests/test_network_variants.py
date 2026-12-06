@@ -161,7 +161,7 @@ def test_a_two_d_head_runs_production_s_flow_arms_with_a_kernel_head(tiny_run, t
         ctx = TaskContext("head", f"pair-{parameters or 'seven'}", 0, 1, root)
         train_posterior(ctx, **dict(s62.TINY_TRAIN), parameters=parameters)
         heads[parameters] = str(ctx.output_dir / "model_00.eqx")
-    tiny = {"strata": "0,0.1,0.3,1,3,1e9", "stratum_counts": "1,1,1,1,1", "n_draw": 600, "refits": 0,
+    tiny = {"prior": "t1-v1", "strata": "0,0.1,0.3,1,3,1e9", "stratum_counts": "1,1,1,1,1", "n_draw": 600, "refits": 0,
             "offsets_x": "0,0.1", "offsets_d": "0", "chunk": 1024, "head_draws": 64, "is_draws": "", "lsp": True}
     ctx = TaskContext("gold", "two-d", 0, 1, tmp_path)
     with pytest.raises(ValueError, match="kernel-head"):

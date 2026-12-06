@@ -35,7 +35,10 @@ unguided fit's. Two runs:
                     Submitted after ``rehearsal-v1-law``.
   em-dr4-v0         on the network's pilot (study 83, ``dr4-npe-pilot-v0``: ≤ 900 DR4 stars, unguided NPE-IS and rung
                     1), the fit as study 84's (T1's domain, the held-out sky out): a stratified pilot, so the law is a
-                    check of the loop, not the result. Submitted after ``dr4-npe-pilot-v0``.
+                    check of the loop, not the result. **Superseded, not to be run** (2026-12-05): its head
+                    (study 95's ``pop-seven-d``) and base were made under t1-v1 while it names t1-dr4, so star-stage's
+                    ``load_head`` refuses it; em-dr4-v1 (network-dr4-v1, trained under t1-dr4, a t1-dr4 base) replaces
+                    it.
 
 Usage (Alexandre; on the laptop, offline):
 
@@ -83,7 +86,7 @@ def genx(mem: str, time: str) -> dict:
 # made it
 _EM_DR4 = dr4_inputs.inputs_of("em-dr4-v0")
 RUNS = {
-    "rehearsal": {"name": "em-rehearsal-v0", "base": "rehearsal-v1-law/merge1/stars.h5",
+    "rehearsal": {"name": "em-rehearsal-v0", "prior": "t1-v1", "base": "rehearsal-v1-law/merge1/stars.h5",
                   "lightcurves": "rehearsal-v1-law/select/pilot.h5",
                   "instrument": "rehearsal-v1-law/instrument/instrument.npz",
                   "thermometer": "rehearsal-v1-law/survey/thermometer.npz",
@@ -93,7 +96,7 @@ RUNS = {
                   "centres": {"measurements": "rehearsal-v1-law/survey/thermometer.npz"},
                   "fit0": "rehearsal-v1-law/fit/fit.npz", "tasks": 20, "hours": 2.0, "fit_hours": 4.0,
                   "task_minutes": 110.0},
-    "dr4": {"name": "em-dr4-v0", "base": _EM_DR4["stars"],
+    "dr4": {"name": "em-dr4-v0", "prior": _EM_DR4["prior"], "base": _EM_DR4["stars"],
             "lightcurves": "dr4-npe-pilot-v0/pilot/pilot.h5",
             "instrument": _EM_DR4["instrument"],
             "thermometer": _EM_DR4["thermometer"],
@@ -121,7 +124,7 @@ def run(local: bool = False, which: str | None = None):
                             resources=res(gpu(r["fit_hours"], "64G"))))
         fit_prev, after_fit = f"{name}/fit-0/fit.npz", ("fit-0",)
     for k in range(1, ROUNDS + 1):
-        stage = {**NPE, "lightcurves": r["lightcurves"], "instrument": r["instrument"],
+        stage = {**NPE, "prior": r["prior"], "lightcurves": r["lightcurves"], "instrument": r["instrument"],
                  "thermometer": r["thermometer"], "population": f"{name}/centres-{k}/centres.npz",
                  "task_minutes": r["task_minutes"]}
         stages += [

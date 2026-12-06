@@ -61,8 +61,9 @@ def _path(ctx, p: str) -> Path:
 @task("star-checks")
 def star_checks(ctx, stars: str = "", lightcurves: str = "", instrument: str = "", n_q: int = 9, n_s: int = 7,
                 n_draws: int = 4, n_rep: int = 200, seed: int = 0, blend_prior: str = "", thermometer: str = "",
-                hold_out_sky: str = HELD_OUT, skip_dip_reading: bool = False):
-    """The checks of the module docstring for this index's slice of the stage's stars."""
+                hold_out_sky: str = HELD_OUT, skip_dip_reading: bool = False, prior: str = ""):
+    """The checks of the module docstring for this index's slice of the stage's stars. ``prior``: the seismic prior's
+    version, by default the one the stage recorded (``attrs["prior"]``); a stage file without one needs it named."""
     from ..observations.common_dips import in_common_windows
     from ..observations.hdf5_files import read_lightcurves
     from ..population_inference.exponent_fit import pieces_from_cells
@@ -93,7 +94,11 @@ def star_checks(ctx, stars: str = "", lightcurves: str = "", instrument: str = "
         with np.load(_path(ctx, thermometer)) as f:
             thermo = {int(s): (float(e), float(t)) for s, e, t in zip(f["source_id"], f["ell"], f["tau"], strict=True)}
     lsp = bool(attrs.get("lsp", True))
-    priors = GridPriors(n_q=n_q, n_s=n_s)
+    from ..stars.seismic_prior import seismic_prior
+    recorded = str(attrs.get("prior", ""))
+    if prior and recorded and prior != recorded:
+        raise ValueError(f"the stage ran under prior {recorded!r}, not {prior!r}")
+    priors = GridPriors.from_seismic(seismic_prior(prior or recorded), n_q=n_q, n_s=n_s)
     base = likelihood_instrument()
     sid_all = np.asarray(st["source_id"], np.int64)
     out = {k: np.full(mine.size, np.nan) for k in COLUMNS}

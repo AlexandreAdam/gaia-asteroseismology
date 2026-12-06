@@ -45,7 +45,7 @@ NAME = "template-head-lsp-gband-v0"
 STEPS, CHECKPOINT_EVERY = 4_000_000, 100_000
 N_POSITIONS, N_SHARDS, N_PER_SHARD, SEED = 100_000, 10, 10_000, 2026        # as m10-heldout-v2 and study 58
 SNAPSHOT_EVERY = 25_000
-MODEL = {"template": True, "lsp": True, "g_only": True}
+MODEL = {"prior": "t1-v1", "template": True, "lsp": True, "g_only": True}
 TRAIN = {**MODEL, "library_stage": "library", "validation_stage": "validation-lsp", "steps": STEPS,
          "checkpoint_every": CHECKPOINT_EVERY, "snapshot_every": SNAPSHOT_EVERY, "domain": "t1-box", "max_minutes": 2820.0}
 TINY_TRAIN = {**MODEL, "library_stage": "library", "validation_stage": "validation-lsp", "steps": 8,
@@ -65,7 +65,7 @@ def run(local: bool = False) -> Run:
         Stage("library", "epoch-library", {"n_positions": n_positions, "seed": SEED}, resources=res(LIBRARY)),
         Stage("validation-lsp", "training-set",
               {"n_stars": n_stars, "seed": SEED + 101, "split": "validation", "library_stage": "library",
-               "preset": "calibrated", "lsp": True, "g_only": True},
+               "preset": "calibrated", "lsp": True, "g_only": True, "prior": "t1-v1"},
               count=count, resources=res(SET), depends_on=("library",)),
         Stage("train", "train-posterior", {**(TINY_TRAIN if local else TRAIN), "partial_ok": True},
               resources=res(TRAIN_GPU), depends_on=("library", "validation-lsp")),

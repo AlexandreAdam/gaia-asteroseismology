@@ -163,7 +163,7 @@ def run(local: bool = False, root: str = ""):
     project folder holding ``<run>/input/mocks.npz``)."""
     from gaia_asteroseismology.tasks import Run, Stage
     count = 2 if local else N_TASKS
-    fits = {"mocks_file": f"{root}/{REMOTE_INPUT}" if root else REMOTE_INPUT}
+    fits = {"mocks_file": f"{root}/{REMOTE_INPUT}" if root else REMOTE_INPUT, "prior": "t1-v1"}
     if local:
         fits.update({"limit": 2, "realizations": 1, "n_starts": 2, "sets": "b70"})
     return Run(NAME, (

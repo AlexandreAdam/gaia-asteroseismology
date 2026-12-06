@@ -28,7 +28,7 @@ NAME = "route-curves-v0"
 V2_COUNTS = (8,) * 10 + (10,) * 5
 SUBSET = tuple(sum(V2_COUNTS[:k]) for k in range(15))                          # the first star of each cell
 COUNTS = ",".join(str(c) for c in V2_COUNTS)
-SELECTION = {"strata": "0,0.1,0.3,1,3,1e9", "stratum_counts": COUNTS, "epoch_strata": "0,55,95,1e9", "n_draw": 6000,
+SELECTION = {"prior": "t1-v1", "strata": "0,0.1,0.3,1,3,1e9", "stratum_counts": COUNTS, "epoch_strata": "0,55,95,1e9", "n_draw": 6000,
              "seed": 55}
 CAPS = {1000: 1, 2000: 1, 5000: 2, 20000: 3}                                   # cells: hours
 LIVE = {100: 1, 250: 2, 500: 3}                                                # live points: hours

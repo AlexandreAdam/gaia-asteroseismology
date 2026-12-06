@@ -177,7 +177,7 @@ def _fake_nested(calls, fail_on=None):
     return fake
 
 
-GOLD_TINY = {"stratum_counts": "1,1,1,1,1", "n_draw": 600, "refits": 0, "offsets_x": "0,0.1", "offsets_d": "0",
+GOLD_TINY = {"prior": "t1-v1", "stratum_counts": "1,1,1,1,1", "n_draw": 600, "refits": 0, "offsets_x": "0,0.1", "offsets_d": "0",
              "chunk": 1024}
 
 
@@ -229,14 +229,14 @@ def test_the_epoch_selection_fills_its_cells_and_finds_old_stars_by_identity():
     from gaia_asteroseismology.tasks.gold_reference import _index_in_selection
     from gaia_asteroseismology.tasks.grid_refinement import selection_index, selection_pool
     edges, epochs = [0, 0.1, 0.3, 1, 3, 1e9], [0, 55, 95, 1e9]
-    _, _, snr, ok, g = selection_pool(600, 55)
+    _, _, snr, ok, g = selection_pool(600, 55, prior="t1-v1")
     for i in range(15):
-        q, k, j = selection_index(i, edges, 1, 600, 55, epochs)
+        q, k, j = selection_index(i, edges, 1, 600, 55, epochs, prior="t1-v1")
         e, s = divmod(k, 5)
         assert (k, j) == (i, 0) and ok[q] and epochs[e] <= g[q] < epochs[e + 1] and edges[s] <= snr[q] < edges[s + 1]
-    q, _, _ = selection_index(3, edges, 1, 600, 55, epochs)
-    old = _index_in_selection(q, "0,0.1,0.3,1,3,1e9", "4,4,4,4,4", "", 600, 55)
-    assert old is None or selection_index(old, edges, (4, 4, 4, 4, 4), 600, 55)[0] == q
+    q, _, _ = selection_index(3, edges, 1, 600, 55, epochs, prior="t1-v1")
+    old = _index_in_selection(q, "0,0.1,0.3,1,3,1e9", "4,4,4,4,4", "", 600, 55, "t1-v1")
+    assert old is None or selection_index(old, edges, (4, 4, 4, 4, 4), 600, 55, prior="t1-v1")[0] == q
 
 
 def test_v2_reuses_v1_stars_and_runs_by_identity(tmp_path, monkeypatch):
@@ -252,8 +252,8 @@ def test_v2_reuses_v1_stars_and_runs_by_identity(tmp_path, monkeypatch):
     v2 = {**GOLD_TINY, "stratum_counts": ",".join(["1"] * 15), "epoch_strata": epochs}
     pairs = []
     for i in range(15):                                         # v2 stars that v1's selection also holds
-        q, _, _ = selection_index(i, edges, 1, 600, 55, [0, 55, 95, 1e9])
-        o = _index_in_selection(q, "0,0.1,0.3,1,3,1e9", "6,6,6,6,6", "", 600, 55)
+        q, _, _ = selection_index(i, edges, 1, 600, 55, [0, 55, 95, 1e9], prior="t1-v1")
+        o = _index_in_selection(q, "0,0.1,0.3,1,3,1e9", "6,6,6,6,6", "", 600, 55, "t1-v1")
         if o is not None:
             pairs.append((i, o))
     assert len(pairs) >= 2

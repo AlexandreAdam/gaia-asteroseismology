@@ -112,9 +112,10 @@ def test_the_dr4_prior_moves_the_core_of_nu_c():
     m, h = prior.coordinates()["frequency"]
     assert 10 ** (m + h) == pytest.approx(2.0)                                     # the core's top at 2 d⁻¹
     assert 0.12 < np.mean(nu > 0.5) < 0.22                                         # ~0.6 of its 3.3 dex above the old edge
-    assert template_prior(True, True).period_range == (2.0, 1000.0)
-    with pytest.raises(ValueError, match="template"):
-        template_prior(False, False, "t1-dr4")
+    assert template_prior(True, True, "t1-v1").period_range == (2.0, 1000.0)
+    assert template_prior(False, False, "t1-dr4").shape_range == (0.0, 0.0)      # the one-mode slice of the version
+    with pytest.raises(ValueError, match="names its prior"):                     # every run names its prior
+        template_prior(True, True, "")
 
 
 def test_the_scan_floor_draws_its_mixture():

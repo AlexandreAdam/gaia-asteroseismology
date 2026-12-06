@@ -102,7 +102,7 @@ def test_a_t1_held_out_set_of_the_v2_stream(tmp_path):
     from gaia_asteroseismology.tasks import Run, Stage, run_index
     run = Run("heldout-v2-test", (
         Stage("library", "epoch-library", {"n_positions": 200, "seed": 0}),
-        Stage("set", "training-set", {"n_stars": 40, "seed": 3, "split": "validation", "library_stage": "library",
+        Stage("set", "training-set", {"prior": "t1-v1", "n_stars": 40, "seed": 3, "split": "validation", "library_stage": "library",
                                       "preset": "calibrated_v2", "lsp": True, "g_only": True, "domain": "t1"},
               depends_on=("library",)),
     ))

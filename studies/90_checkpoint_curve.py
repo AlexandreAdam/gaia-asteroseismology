@@ -37,7 +37,7 @@ STEPS = (500_000, 1_000_000, 2_000_000, 3_000_000, 4_000_000)
 SAMPLER_STEPS, STEP_CURVE = 128, (32, 64, 256)       # the integration: the checkpoints' setting, and the curve at the last
 V2_COUNTS = (8,) * 10 + (10,) * 5
 SUBSET = tuple(sum(V2_COUNTS[:k]) + j for k in range(15) for j in range(2))       # the first two stars of each cell
-SELECTION = {"strata": "0,0.1,0.3,1,3,1e9", "stratum_counts": ",".join(str(c) for c in V2_COUNTS),
+SELECTION = {"prior": "t1-v1", "strata": "0,0.1,0.3,1,3,1e9", "stratum_counts": ",".join(str(c) for c in V2_COUNTS),
              "epoch_strata": "0,55,95,1e9", "n_draw": 6000, "seed": 55}
 GENX = {"partition": "genx", "cpus_per_task": 1, "mem": "8G", "time": "00:15:00"}
 GPU = {"partition": "gpu", "constraint": "a100-80gb", "gres": "gpu:1", "cpus_per_task": 1, "mem": "16G",

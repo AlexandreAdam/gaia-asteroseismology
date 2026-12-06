@@ -222,7 +222,7 @@ def run(local: bool = False):
     hand to ``kepler-luminous-v0/input/lightcurves.h5`` under the project's results folder), then the merge."""
     from gaia_asteroseismology.tasks import Run, Stage
     n = 2 if local else 50
-    stars = {"lightcurves": "kepler-luminous-v0/input/lightcurves.h5", "lsp_bands": 8, "max_minutes": 15.0,
+    stars = {"prior": "t1-v1", "lightcurves": "kepler-luminous-v0/input/lightcurves.h5", "lsp_bands": 8, "max_minutes": 15.0,
              "task_minutes": 230.0}
     if local:
         stars = {**stars, "lsp_bands": 1, "max_minutes": 0.5, "task_minutes": 0.0, "max_cells": 300, "n_q": 3,

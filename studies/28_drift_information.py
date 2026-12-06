@@ -58,7 +58,7 @@ BIG = {"font.size": 18, "axes.labelsize": 20, "axes.titlesize": 20, "xtick.label
 def run(local: bool = False) -> Run:
     counts = {k: 2 for k in COUNTS} if local else COUNTS
     size = {"n_stars": 3, "n_positions": 200} if local else {"n_stars": N_STARS, "n_positions": N_POSITIONS}
-    stages = [Stage(kind, "drift-information", {"kind": kind, "seed": SEED, "ratio_scatter": RATIO_SCATTER, **size},
+    stages = [Stage(kind, "drift-information", {"kind": kind, "seed": SEED, "ratio_scatter": RATIO_SCATTER, "prior": "t1-v1", **size},
                     count=n, resources={} if local else CPU) for kind, n in counts.items()]
     stages.append(Stage("summary", "drift-information-summary",
                         {"stages": ",".join(counts), "counts": ",".join(str(n) for n in counts.values())},

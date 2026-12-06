@@ -59,11 +59,11 @@ WIDTHS = "0.02,0.03,0.05,0.07,0.1,0.15"
 IS_DRAWS, HYBRID_CELLS, HYBRID_DRAWS = "256,1024,4096,16384", "300,1000,3000", 4096
 POP_DRAWS = IS_DRAWS
 N_STARS = 60
-OPTIONS = {"strata": "0,0.1,0.3,1,3,1e9", "per_stratum": 12, "n_draw": 6000, "seed": 55, "arms": "",
+OPTIONS = {"prior": "t1-v1", "strata": "0,0.1,0.3,1,3,1e9", "per_stratum": 12, "n_draw": 6000, "seed": 55, "arms": "",
            "no_reference": True, "max_cells": 20_000, "grid_minutes": 10.0, "chunk": 16384, "head": HEAD,
            "head_draws": 512, "head_steps": 32, "is_draws": IS_DRAWS, "pop_draws": POP_DRAWS, "pop_pilot": "0,0",
            "hybrid_cells": HYBRID_CELLS, "hybrid_draws": HYBRID_DRAWS, "head_widths": WIDTHS, "width_draws": 4096}
-LOCAL = {"strata": "0,0.1,0.3,1,3,1e9", "per_stratum": 1, "stars": "4", "n_draw": 600, "seed": 55, "arms": "",
+LOCAL = {"prior": "t1-v1", "strata": "0,0.1,0.3,1,3,1e9", "per_stratum": 1, "stars": "4", "n_draw": 600, "seed": 55, "arms": "",
          "no_reference": True, "n_q": 3, "n_s": 3, "refits": 0, "max_cells": 600, "offsets_x": "0", "offsets_d": "0",
          "chunk": 1024, "head": "", "head_draws": 64, "head_steps": 8, "is_draws": "256", "pop_draws": "256",
          "hybrid_cells": "100", "hybrid_draws": 256, "guided_draws": "256", "flow_draws": "64",

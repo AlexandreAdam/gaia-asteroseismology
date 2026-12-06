@@ -32,8 +32,9 @@ so that no ν_c is favoured by how much LSP room it leaves. Ties two parts of θ
 **Versions** (``PRIORS``): ``t1-v1``, the prior every run used until 2026-12-03 (the default everywhere: the gold
 references, the bright grid, studies 62 and 95); ``t1-dr4``, T1's domain from log L 2.0 (2026-12-02): ν_c's core to
 2 d⁻¹ (DR4's candidates' scaling ν_max to ~16 µHz at their 99th percentile), the stage's x to 2.5 d⁻¹, and the LSP's
-core from 30 d with K = 10 (at least ten oscillation cycles). A run names its version (``--prior``); a change of any
-number is a new version.
+core from 30 d with K = 10 (at least ten oscillation cycles). A run names its version (``--prior``, required: no task
+picks one for it, 2026-12-05); a change of any number is a new version. The classes' own defaults (``TemplatePrior()``,
+``LSPPrior()``, ``GridPriors()``) are ``T1_V1``'s fields, for the library and its tests; tasks build from a version.
 
 Symbols
 -------
@@ -131,8 +132,11 @@ T1_DR4 = SeismicPrior("t1-dr4", period_core=(0.5, 1000.0), stage_x=(-3.6, 0.4), 
 PRIORS = {p.name: p for p in (T1_V1, T1_DR4)}
 
 
-def seismic_prior(name: str = "t1-v1") -> SeismicPrior:
-    """The version ``name`` (``PRIORS``)."""
+def seismic_prior(name: str) -> SeismicPrior:
+    """The version ``name`` (``PRIORS``). No default: every run names its prior (decision 3 of
+    design/single_source_of_truth.md, 2026-12-05); runs made before name ``t1-v1``."""
+    if not name:
+        raise ValueError(f"every run names its prior (--prior): one of {sorted(PRIORS)}; runs before 2026-12-03 used t1-v1")
     if name not in PRIORS:
         raise ValueError(f"prior {name!r}: one of {sorted(PRIORS)}")
     return PRIORS[name]

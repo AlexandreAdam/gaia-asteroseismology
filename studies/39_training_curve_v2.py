@@ -66,11 +66,11 @@ STEPS, CHECKPOINT_EVERY = 2_000_000, 50_000
 REFERENCE_STEPS = "250000,500000,1000000,2000000"
 SIGMAS = "0.01,0.02,0.03,0.05,0.07,0.1,0.15,0.2"
 N_SIGMAS = len(SIGMAS.split(","))
-PROBE = {"n_probe": 200, "n_chain": 50, "snr_min": 3.0, "n_candidates": 3000, "n_positions": 2000, "seed": 39}
-TINY_PROBE = {"n_probe": 4, "n_chain": 2, "snr_min": 1.0, "n_candidates": 300, "n_positions": 200, "seed": 39}
-TRAIN = {"source_run": "m10-heldout-v2", "steps": STEPS, "checkpoint_every": CHECKPOINT_EVERY, "domain": "t1-box",
+PROBE = {"prior": "t1-v1", "n_probe": 200, "n_chain": 50, "snr_min": 3.0, "n_candidates": 3000, "n_positions": 2000, "seed": 39}
+TINY_PROBE = {"prior": "t1-v1", "n_probe": 4, "n_chain": 2, "snr_min": 1.0, "n_candidates": 300, "n_positions": 200, "seed": 39}
+TRAIN = {"prior": "t1-v1", "source_run": "m10-heldout-v2", "steps": STEPS, "checkpoint_every": CHECKPOINT_EVERY, "domain": "t1-box",
          "max_minutes": 2820.0, "probe_run": NAME}
-TINY_TRAIN = {"source_run": "", "library_stage": "", "validation_stage": "", "steps": 8, "checkpoint_every": 4,
+TINY_TRAIN = {"prior": "t1-v1", "source_run": "", "library_stage": "", "validation_stage": "", "steps": 8, "checkpoint_every": 4,
               "batch": 4, "n_workers": 0, "head_width": 16, "head_blocks": 1, "encoder_width": 16, "encoder_depth": 1,
               "encoder_heads": 2, "summary": 8, "warmup": 2, "domain": "t1-box", "probe_run": NAME}
 # A chain: 61–97 s on a laptop core at full settings (2026-11-19, three probe stars; τ 40–53 steps, ~600 draws kept)

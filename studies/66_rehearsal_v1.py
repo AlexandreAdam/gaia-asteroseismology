@@ -100,8 +100,8 @@ HEAD = "template-head-lsp-gband-v0/train/model_00.eqx"  # study 62
 SURVEY = {"seed": 66, "lsp_fraction": 0.4, "n_positions": 20_000, "spectra": SPECTRA, "lsp_donors": LSP_DONORS,
           "shares": "0.2,0.6,0.2", "ogle_share": 0.75, "dr4_files": True, "per_file": PER_FILE}
 BLEND_PRIOR = "fixed"               # stated as study 83 states it (runbook D2, audit F6)
-NPE = {"method": "npe-is", "head": HEAD, "head_draws": 512, "is_draws": 4096, "batch": 64, "blend_prior": BLEND_PRIOR}
-RUNG1 = {"method": "npe-is", "head": HEAD, "head_draws": 512, "is_draws": 16384, "batch": 16,
+NPE = {"prior": "t1-v1", "method": "npe-is", "head": HEAD, "head_draws": 512, "is_draws": 4096, "batch": 64, "blend_prior": BLEND_PRIOR}
+RUNG1 = {"prior": "t1-v1", "method": "npe-is", "head": HEAD, "head_draws": 512, "is_draws": 16384, "batch": 16,
          "blend_prior": BLEND_PRIOR}
 ONE_CELL = {"strata": "0,1e9", "epoch_strata": "0,1e9", "cell_counts": "100000000"}
 
@@ -341,7 +341,7 @@ def read(size: str = SIZE, path: Path | None = None) -> dict:
                 a.plot([0, 1], [0, 1], color="0.6", ls=":")
                 for key, p in pit.items():
                     a.plot(alphas, [np.mean(np.abs(p[:, d] - 0.5) < al / 2) for al in alphas], lw=2.4, label=key)
-                a.set(title=label, xlabel="central interval α", xlim=(0, 1), ylim=(0, 1))
+                a.set(title=label, xlabel=r"central interval $\alpha$", xlim=(0, 1), ylim=(0, 1))
             axes[0].set_ylabel("held-out truths inside")
             axes[1].legend(loc="upper left", bbox_to_anchor=(1.02, 1), frameon=False)
             fig.tight_layout()

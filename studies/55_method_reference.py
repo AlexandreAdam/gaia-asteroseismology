@@ -38,10 +38,10 @@ NAME = "method-reference-v0"
 STRATA = "0,0.1,0.3,1,3,1e9"
 PER_STRATUM = 12
 N_STARS = 5 * PER_STRATUM
-OPTIONS = {"strata": STRATA, "per_stratum": PER_STRATUM, "n_draw": 6000, "seed": 55, "arms": "grid,cap5k,settled",
+OPTIONS = {"prior": "t1-v1", "strata": STRATA, "per_stratum": PER_STRATUM, "n_draw": 6000, "seed": 55, "arms": "grid,cap5k,settled",
            "max_cells": 20_000, "grid_minutes": 10.0, "reference_cells": 200_000, "reference_minutes": 60.0,
            "chunk": 16384}
-LOCAL = {"strata": STRATA, "per_stratum": 1, "n_draw": 600, "seed": 55, "arms": "grid,settled", "n_q": 1, "n_s": 2,
+LOCAL = {"prior": "t1-v1", "strata": STRATA, "per_stratum": 1, "n_draw": 600, "seed": 55, "arms": "grid,settled", "n_q": 1, "n_s": 2,
          "refits": 0, "max_cells": 600, "reference_cells": 1200, "reference_minutes": 2.0, "offsets_x": "0",
          "offsets_d": "0", "chunk": 1024}
 GPU = {"partition": "gpu", "constraint": "a100-80gb", "gres": "gpu:1", "cpus_per_task": 1, "mem": "32G",

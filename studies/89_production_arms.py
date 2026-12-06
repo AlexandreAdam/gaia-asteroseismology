@@ -37,7 +37,7 @@ HEAD = "template-head-lsp-gband-v0/train/model_00.eqx"
 CONTROL_HEAD = "method-arms-v0/head/model.eqx"
 V2_COUNTS = ",".join(["8"] * 10 + ["10"] * 5)
 N_STARS = 130
-SELECTION = {"strata": "0,0.1,0.3,1,3,1e9", "stratum_counts": V2_COUNTS, "epoch_strata": "0,55,95,1e9",
+SELECTION = {"prior": "t1-v1", "strata": "0,0.1,0.3,1,3,1e9", "stratum_counts": V2_COUNTS, "epoch_strata": "0,55,95,1e9",
              "n_draw": 6000, "seed": 55}
 PRODUCTION = {**SELECTION, "head": HEAD, "head_draws": 512, "is_draws": "1024,4096,16384", "flow_draws": "4096,16384",
               "flow_forms": "none,tmpd", "temper_particles": 1024, "temper_seed": 1024}

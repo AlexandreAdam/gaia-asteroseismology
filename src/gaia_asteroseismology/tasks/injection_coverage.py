@@ -99,7 +99,7 @@ def sample(inp: dict, kinds, sigma_index: int, realization: int, n: int, seed: i
 def injection_coverage(ctx, mocks_file: str = "", kinds: str = "kepler,N", sigmas: str = "0.001,0.004,0.016",
                        sigma: float = 0.004, realization: int = 0, n_mocks: int = 300, sample_seed: int = 93,
                        seed: int = 77, max_cells: int = 5000, bin_dex: float = 0.002, smooth_dex: float = 0.02,
-                       limit: int = 0, likelihood: bool = False):
+                       limit: int = 0, likelihood: bool = False, prior: str = ""):
     """This index's share of the sample (module docstring); ``limit`` > 0 only the first ``limit`` mocks (tests);
     ``likelihood``: each mock's binned posterior under the interim prior is stored as well (``p``, float32, with the
     bins' ``edges``): uniform in (x, u), it is the likelihood in x with u integrated, so the reading can score the mock
@@ -108,16 +108,18 @@ def injection_coverage(ctx, mocks_file: str = "", kinds: str = "kepler,N", sigma
     from ..star_inference.grid_evaluator import CellEvaluator, GridPriors
     from ..star_inference.star_likelihood import StarData
     from ..star_inference.star_stage import U_RANGE
-    from ..stars.seismic_prior import T1_V1
+    from ..stars.seismic_prior import seismic_prior
     if not mocks_file:
         raise ValueError("injection-coverage needs --mocks-file (study 77's mocks.npz)")
+    sp = seismic_prior(prior)
+    xr = sp.core_x
     inp = load_input(_path(ctx, mocks_file))
     sig_list = floats(sigmas)
     q_index = int(np.argmin(np.abs(np.asarray(sig_list) - sigma)))
     todo = sample(inp, set(kinds.split(",")), q_index, realization, n_mocks, sample_seed, sig_list)
     todo = todo[ctx.index::ctx.count][:limit if limit > 0 else None]
     sets = [str(s) for s in inp["sets"]]
-    edges = np.arange(T1_V1.core_x[0], T1_V1.core_x[1] + bin_dex, bin_dex)
+    edges = np.arange(xr[0], xr[1] + bin_dex, bin_dex)
     rows = []
     for k, star_i, j, q, r in todo:
         t0 = time.time()
@@ -128,8 +130,8 @@ def injection_coverage(ctx, mocks_file: str = "", kinds: str = "kepler,N", sigma
         x_true = float(np.log10(numax / MICROHERTZ_PER_DAY)) if kind == "kepler" else float(np.log10(truth_nu))
         ok = sig < MASKED / 10
         star = StarData(t[ok], np.zeros(int(ok.sum()), int), y[ok], sig[ok])
-        grid = ag.refine(CellEvaluator(star, GridPriors()), T1_V1.core_x, U_RANGE,
-                         seeds=ag.periodogram_seeds(star.t, star.y, T1_V1.core_x), seed_resolution=1.0 / float(np.ptp(star.t)),
+        grid = ag.refine(CellEvaluator(star, GridPriors.from_seismic(sp)), xr, U_RANGE,
+                         seeds=ag.periodogram_seeds(star.t, star.y, xr), seed_resolution=1.0 / float(np.ptp(star.t)),
                          max_cells=max_cells)
         p = x_posterior(grid, edges)
         centres = 0.5 * (edges[1:] + edges[:-1])
@@ -187,7 +189,7 @@ def prior_draw(rng, priors, x_range, u_range) -> dict:
 
 @task("sbc-coverage")
 def sbc_coverage(ctx, mocks_file: str = "", n_mocks: int = 300, sigma: float = 0.004, seed: int = 103,
-                 max_cells: int = 5000, bin_dex: float = 0.002, u_bins: int = 200, limit: int = 0):
+                 max_cells: int = 5000, bin_dex: float = 0.002, u_bins: int = 200, limit: int = 0, prior: str = ""):
     """Simulation-based calibration of the grid's posterior (study 103; lab notebook A66, check 3's sequel). Mock m of
     ``n_mocks`` (this index takes every N-th): every parameter drawn from the inference's own prior (``prior_draw``),
     the nested template's light curve simulated at those values on one of study 77's six DR4 epoch sets (its ``t_<set>``,
@@ -200,22 +202,24 @@ def sbc_coverage(ctx, mocks_file: str = "", n_mocks: int = 300, sigma: float = 0
     from ..star_inference.signal_models import NestedTemplate
     from ..star_inference.star_likelihood import StarData
     from ..star_inference.star_stage import U_RANGE
-    from ..stars.seismic_prior import T1_V1
+    from ..stars.seismic_prior import seismic_prior
     from ..stars.solar_like import large_separation
     if not mocks_file:
         raise ValueError("sbc-coverage needs --mocks-file (study 77's mocks.npz, for its epoch sets)")
+    sp = seismic_prior(prior)
+    xr = sp.core_x
     inp = load_input(_path(ctx, mocks_file))
     sets = [str(s) for s in inp["sets"]]
-    priors = GridPriors()
+    priors = GridPriors.from_seismic(sp)
     model = NestedTemplate()
-    x_edges = np.arange(T1_V1.core_x[0], T1_V1.core_x[1] + bin_dex, bin_dex)
+    x_edges = np.arange(xr[0], xr[1] + bin_dex, bin_dex)
     u_edges = np.linspace(U_RANGE[0], U_RANGE[1], u_bins + 1)
     todo = list(range(n_mocks))[ctx.index::ctx.count][:limit if limit > 0 else None]
     rows = []
     for m in todo:
         t0 = time.time()
         rng = np.random.default_rng(seed * 1_000_003 + m)
-        d = prior_draw(rng, priors, T1_V1.core_x, U_RANGE)
+        d = prior_draw(rng, priors, xr, U_RANGE)
         j = int(rng.integers(len(sets)))
         t = np.asarray(inp[f"t_{sets[j]}"], float)
         nu_c = 10 ** d["x"]
@@ -226,8 +230,8 @@ def sbc_coverage(ctx, mocks_file: str = "", n_mocks: int = 300, sigma: float = 0
         y = L @ rng.standard_normal(t.size) + sigma * rng.standard_normal(t.size)
         sig = np.full(t.size, sigma)
         star = StarData(t, np.zeros(t.size, int), y, sig)
-        grid = ag.refine(CellEvaluator(star, priors), T1_V1.core_x, U_RANGE,
-                         seeds=ag.periodogram_seeds(star.t, star.y, T1_V1.core_x), seed_resolution=1.0 / float(np.ptp(star.t)),
+        grid = ag.refine(CellEvaluator(star, priors), xr, U_RANGE,
+                         seeds=ag.periodogram_seeds(star.t, star.y, xr), seed_resolution=1.0 / float(np.ptp(star.t)),
                          max_cells=max_cells)
         px, pu = x_posterior(grid, x_edges), u_posterior(grid, u_edges)
         b = int(np.clip(np.searchsorted(x_edges, d["x"]) - 1, 0, px.size - 1))

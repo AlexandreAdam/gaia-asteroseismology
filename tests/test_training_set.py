@@ -146,7 +146,7 @@ def test_loader_with_worker_processes_delivers_batches(library_path):
 def make_run(split="validation", n_stars=5, count=2, seed=7, one_mode=False):
     return Run("heldout-test", (
         Stage("library", "epoch-library", {"n_positions": 200, "seed": 0}),
-        Stage("set", "training-set", {"n_stars": n_stars, "seed": seed, "split": split, "library_stage": "library",
+        Stage("set", "training-set", {"prior": "t1-v1", "n_stars": n_stars, "seed": seed, "split": split, "library_stage": "library",
                                       "preset": "default", "one_mode": one_mode}, count=count, depends_on=("library",)),
     ))
 
@@ -194,7 +194,7 @@ def test_calibrated_shards_keep_their_instrument_and_ratios(tmp_path):
     from gaia_asteroseismology.amortized.stream import read_instrument
     run = Run("heldout-test", (
         Stage("library", "epoch-library", {"n_positions": 200, "seed": 0}),
-        Stage("set", "training-set", {"n_stars": 8, "seed": 3, "split": "validation", "library_stage": "library",
+        Stage("set", "training-set", {"prior": "t1-v1", "n_stars": 8, "seed": 3, "split": "validation", "library_stage": "library",
                                       "preset": "calibrated", "one_mode": True}, depends_on=("library",)),
     ))
     run_index(run, "library", 0, tmp_path)

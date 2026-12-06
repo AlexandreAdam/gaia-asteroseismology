@@ -65,7 +65,7 @@ sys.path.insert(0, str(Path(__file__).parent))
 NAME = "reference-floor-v0"
 V2_COUNTS = (8,) * 10 + (10,) * 5
 SUBSET = tuple(sum(V2_COUNTS[:k]) for k in range(15))                          # study 91's: the first star of each cell
-SELECTION = {"strata": "0,0.1,0.3,1,3,1e9", "stratum_counts": ",".join(str(c) for c in V2_COUNTS),
+SELECTION = {"prior": "t1-v1", "strata": "0,0.1,0.3,1,3,1e9", "stratum_counts": ",".join(str(c) for c in V2_COUNTS),
              "epoch_strata": "0,55,95,1e9", "n_draw": 6000, "seed": 55}
 GRID = {**SELECTION, "arms": "grid", "grid_minutes": 0.0, "no_reference": True, "lsp_branch": True}
 GRIDS = {"grid-80000": ({"max_cells": 80_000}, 8), "grid-qs": ({"max_cells": 20_000, "n_q": 17, "n_s": 13}, 8),

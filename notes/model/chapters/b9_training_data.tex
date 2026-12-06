@@ -91,7 +91,8 @@ One definition serves both readers (\code{stars.\allowbreak{}seismic\_prior}): t
 parameter's \emph{core} with $e^{-|\phi|^4}$ shoulders (\code{TemplatePrior.from\_seismic}), and the per-star stage's
 interim prior, uniform over a \emph{support} that contains the core: the grid's $(x,u)$ ranges, its $Q$ nodes, its amplitude range (flat in $\ln A$ over the core) and its
 LSP integral (\code{LSPPrior.from\_seismic}), and NPE-IS's box (Chapter~\ref{ch:b13_star_stage}). Neither writes a number of
-its own. A run names its version (\code{train-posterior}, \code{training-set} and \code{star-stage -{}-prior}); a network's
+its own. Every run names its version (\code{-{}-prior}, required by every task that builds the prior: training, the grid, the
+stage, the checks); a network's
 NPE-IS runs with the version it was trained under; a change of any number is a new version.
 
 \begin{center}\small

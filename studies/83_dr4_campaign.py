@@ -329,7 +329,7 @@ RES["pilot-v1"] = genx("16G", "03:00:00")         # v0's pilot took 1 h 45 min o
 RES["grid-pilot"] = {**RES["stars"], "mem": "64G", "time": "03:00:00"}   # one DR4 star peaks at ~28 GB (the profile)
 RES["instrument-refit"] = genx("32G", "04:00:00")   # r1: 2.5 h; the star-excess model costs nothing more (20 000 stars:
                                                     # 117 s with, 116 s without, 2026-12-03)   # task_minutes 225 stops a task before it
-STAGE_OPTIONS = {"lsp_bands": 8, "max_minutes": 15.0, "task_minutes": 225.0}
+STAGE_OPTIONS = {"prior": "t1-v1", "lsp_bands": 8, "max_minutes": 15.0, "task_minutes": 225.0}   # the runs that named none ran under t1-v1 (decision 3, 2026-12-05)
 HEAD = dr4_inputs.HEADS["template-v0"]   # study 62's network (P2, 2026-12-01: the rehearsal's route)
 BLEND_PRIOR = "fixed"         # stated (runbook D2); decided 2026-12-02 by Alexandre: the validated likelihood, the
                               # physical prior as its own A/B run on the pilot later (F6, study 101)

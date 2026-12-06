@@ -96,7 +96,7 @@ V1 = "injection-coverage-v1"
 V0 = "injection-coverage-v0"
 MOCKS = "template-injection-v0/input/mocks.npz"            # study 77's input on ceph
 TASKS = 10
-COVERAGE_V1 = {"mocks_file": MOCKS, "kinds": "kepler,N", "sigma": 0.004, "realization": 0, "n_mocks": 300,
+COVERAGE_V1 = {"prior": "t1-v1", "mocks_file": MOCKS, "kinds": "kepler,N", "sigma": 0.004, "realization": 0, "n_mocks": 300,
                "sample_seed": 93, "max_cells": 5000, "smooth_dex": 0.02, "likelihood": True}
 COVERAGE = {**COVERAGE_V1, "kinds": "T", "n_mocks": 150}      # the control: the template's own draws
 GPU = {"partition": "gpu", "constraint": "a100-80gb", "gres": "gpu:1", "cpus_per_task": 1, "mem": "16G",

@@ -84,7 +84,7 @@ def ensemble(log_prob, start, n_steps: int, rng, a: float = 2.0):
 
 
 def detected_stars(n_stars: int, n_candidates: int, seed: int, n_positions: int, split_seed: int = 2026,
-                   floor: float = OUTLIER_FLOOR, edges: str = "box", fixed_colour: bool = True):
+                   floor: float = OUTLIER_FLOOR, edges: str = "box", fixed_colour: bool = True, *, prior: str):
     """The ``n_stars`` detected stars (A/σ̃ > 1) inside T1's domain, spread over signal-to-noise (module docstring):
     their tokens, the exact likelihood's ``StarData``, A/σ̃, and the prior they were drawn from. ``edges`` and
     ``fixed_colour`` must be those the head was trained with: study 32's "box" and the fixed colour (the default), or
@@ -97,7 +97,8 @@ def detected_stars(n_stars: int, n_candidates: int, seed: int, n_positions: int,
     from ..star_inference.evidence_pipeline import star_data
     from ..star_inference.instrument_model import likelihood_instrument
     library = build_epoch_library(n_positions, np.random.default_rng(seed), split_seed=split_seed)
-    prior = TemplatePrior(shape_range=(0.0, 0.0), edges=edges)
+    from ..stars.seismic_prior import seismic_prior
+    prior = TemplatePrior.from_seismic(seismic_prior(prior), shape_range=(0.0, 0.0), edges=edges)   # ``prior``: the version
     tokens, lcf, _ = draw_stars(n_candidates, stream_rng(seed, "validation", 0), library=library, split="validation",
                                 prior=prior, overrides={"colour": "fixed"} if fixed_colour else None)
     snr = np.array([t.theta[0] / np.median(t.values[:, 1]) for t in tokens])
@@ -212,14 +213,14 @@ def diagnose(model, tok, sd, prior, key, rng, n_head: int = 256, n_walkers: int 
 def detected_weights(ctx, source_run: str = "input-ablation-v0", model_stage: str = "raw", model_index: int = 0,
                      n_stars: int = 24, n_candidates: int = 1500, n_positions: int = 2000, seed: int = 35,
                      n_head: int = 256, n_walkers: int = 32, n_steps: int = 400, n_burn: int = 150, steps: int = 128,
-                     model_file: str = "", keep_samples: int = 0):
+                     model_file: str = "", keep_samples: int = 0, prior: str = ""):
     """Diagnose detected star ``index`` (module docstring)."""
     import jax
 
     from ..amortized.checkpoints import load_portable
     path = model_file or str(ctx.output_root.parent / source_run / model_stage / f"model_{model_index:02d}.eqx")
     model, _ = load_portable(path)
-    tokens, data, snr, prior = detected_stars(n_stars, n_candidates, seed, n_positions)
+    tokens, data, snr, prior = detected_stars(n_stars, n_candidates, seed, n_positions, prior=prior)
     out = ctx.output_dir
     out.mkdir(parents=True, exist_ok=True)
     if ctx.index >= len(tokens):
@@ -300,7 +301,8 @@ def checkpoint_weights(ctx, source_run: str = "input-ablation-v0", model_stage: 
                        checkpoints: str = "1,2,3,4,5", solvers: str = "rk4:512,rk4:128,heun:32", n_stars: int = 24,
                        n_candidates: int = 1500, n_positions: int = 2000, seed: int = 35, n_head: int = 256,
                        n_walkers: int = 32, n_steps: int = 1000, n_burn: int = 200, n_refs: int = 32,
-                       model_dir: str = "", at_steps: str = "", edges: str = "box", colour_from_teff: bool = False):
+                       model_dir: str = "", at_steps: str = "", edges: str = "box", colour_from_teff: bool = False,
+                       prior: str = ""):
     """Detected star ``index`` against every checkpoint of one training run, under every solver (study 39; module
     docstring). The stars are study 35's (same seeds), drawn as the head was trained (``edges``, ``colour_from_teff``);
     the first solver is the reference. ``at_steps`` picks the checkpoints by training step instead of by number (a
@@ -316,7 +318,7 @@ def checkpoint_weights(ctx, source_run: str = "input-ablation-v0", model_stage: 
         numbers = [int(n) for n in checkpoints.split(",")]
     loaded = [ck.load_model(path, n) for n in numbers]
     models, steps = [m for m, _, _ in loaded], np.array([s for _, _, s in loaded])
-    tokens, data, snr, prior = detected_stars(n_stars, n_candidates, seed, n_positions, edges=edges,
+    tokens, data, snr, prior = detected_stars(n_stars, n_candidates, seed, n_positions, edges=edges, prior=prior,
                                               fixed_colour=not colour_from_teff)
     out = ctx.output_dir
     out.mkdir(parents=True, exist_ok=True)
