@@ -664,6 +664,92 @@ $L^{1/2}$. The $G$ 10.8--11.6 bin's bluest cells, where $j(0)$ is near zero, are
 instrument's; every line rises gently.}
 \end{figure}
 
+\section{The instrument under the likelihood's outliers (study 128, 2026-12-05)}\label{sec:drb_cauchy_outliers}
+\paragraph{The question.} The likelihood takes an epoch as an outlier with probability $\varepsilon$ and then draws it
+from a Cauchy, $t_1(r;0,v+o^2)$ with $o=\max(10\sigma,0.1)$ (the model and the code, B3). Until now the quiet-star fit
+used a Gaussian 10$\sigma$ wide for that component, so the $\varepsilon$ it handed the likelihood was the share of
+something else. The fit now uses the likelihood's own component (PLAN T1.28, R3), and the giants' rate from their
+106.5-minute pairs is turned into a rate per epoch, $\varepsilon_{\rm epoch}=1-(1-\varepsilon_{\rm pair})^{1/2}$ (a pair is an
+outlier when either epoch is; a lower bound, since an outlier common to both of a transit's fields cancels in the
+difference). What do $\varepsilon$ and the jitter's sky map look like then?
+
+\paragraph{What we did.} The fit in use (\code{dr4-bright-grid-v0}'s first stage) refitted on the laptop under the
+Cauchy, everything else the same: the \lonStars{} quiet stars of \code{dr4-campaign-v0} over the whole sky, seven $G$
+bins, three colour bins, the star-excess model, four passes. A second fit of the same stars with eight colour bins and
+no sky map gives $\varepsilon$ at a finer step in colour, and the drift was fitted alone in four colour groups. The quiet
+stars are still those of audit item B3's cleaning (the common windows not yet dropped); R5 re-cleans them and refits
+on the cluster.
+
+\begin{figure}[htbp]
+\centering
+\drbFigure{1}{lo01_epsilon_jitter_by_g}
+\caption{lo01, the quiet stars' outlier rate $\varepsilon$ (left) and jitter $j_0$ (right) against $G$, one colour per
+colour bin (bins with at least 20 stars): filled, the fit under the likelihood's Cauchy; open and dashed, the fit in
+use, with a Gaussian outlier component.}\label{fig:drb_lo01}
+\end{figure}
+
+\paragraph{$\varepsilon$ is four to ten times smaller.} Under the Cauchy the bins' $\varepsilon$ is
+\lonEpsLow--\lonEpsHigh\,\%, against \lonUseEpsLow--\lonUseEpsHigh\,\% with the Gaussian (lo01). A Cauchy is wide
+enough that it explains a large residual with few outliers, where a Gaussian 10$\sigma$ wide needs many to cover the
+same tail. Its shape in $G$ is the same: lowest at $G$ 8.5--10.8, highest in the $G\approx11$ feature's bin
+(10.8--11.6, Section~\ref{sec:drb_g11}) and at the bright end.
+
+\paragraph{The jitter barely moves.} $j_0$ rises by a factor \lonJitterRatioLow--\lonJitterRatioHigh{} by bin (median
+\lonJitterMedian\,ppt, against \lonUseJitterMedian). A first check on 41\,113 of the stars without the star-excess
+model had found it 25--40\,\% higher: the residuals of a few to tens of $\sigma$, which a Gaussian 10$\sigma$ wide took
+as outliers and the Cauchy's floor of 0.1 does not, go into the stars' own excess when that model is on
+(\lonVariableLow--\lonVariableHigh\,\% of the stars carry some, by bin, against \lonUseVariableLow--\lonUseVariableHigh\,\%
+in the fit in use). Four passes leave that share still rising, in both fits alike.
+
+\begin{figure}[htbp]
+\centering
+\drbFigure{1}{lo02_epsilon_g_colour}
+\caption{lo02, $\varepsilon$ by $G$ and colour. Left: the fit with eight colour bins, the value in \% in each bin with at
+least 20 stars. Right: three of its $G$ bins against colour (the open ends drawn at a typical colour), with the giants'
+own per-epoch $\varepsilon$ from their 106.5-minute pairs (open squares, \lonGiantStars{} giants of the two pilots,
+none in the held-out sky, in $G$ bins of 8--10.8, 10.8--12 and 12--13).}\label{fig:drb_lo02}
+\end{figure}
+
+\paragraph{$\varepsilon$ by colour.} Over the grid $\varepsilon$ is \lonFineEpsLow--\lonFineEpsHigh\,\% (lo02). Away
+from the $G\approx11$ feature it is lowest near BP$-$RP${}\approx1.1$--1.3 and rises toward both ends, by up to a factor
+3 at $G$ 9.5--10.5; in the feature's bin it is high in every colour and falls toward the red. The giants, at BP$-$RP
+1.5--3, have \lonGiantEpsLow--\lonGiantEpsHigh\,\% per epoch from their pairs, within or below the quiet stars' range at
+the same $G$. A lower bound below the quiet stars' value cannot say whether the giants' own rate is lower or higher:
+that waits for a fit on the giants' own epochs.
+
+\begin{figure}[htbp]
+\centering
+\drbFigure{1}{lo03_jitter_sky}
+\caption{lo03, the jitter's sky factor $e^\eta$ (level-4 pixels, logarithmic scale centred on 1): top, the fit in use;
+bottom, the fit under the Cauchy.}\label{fig:drb_lo03}
+\end{figure}
+
+\paragraph{The sky map is unchanged.} The two maps correlate at \lonEtaCorr, $\eta$'s rms is \lonEtaRms{} in both
+(\lonUseEtaRms{} in use), $e^\eta$ from \lonSkyLow{} to \lonSkyHigh{} (lo03): a little higher toward the inner Galaxy
+and along parts of the plane, lower at high latitude. The pattern is the instrument's response to the sky's crowding
+and scanning, not the outlier model. (The first check without the star-excess model had found the map much changed:
+there the pixels' $\eta$ took part of the stars' own excess.)
+
+\begin{figure}[htbp]
+\centering
+\drbFigure{1}{lo04_drift_by_colour}
+\caption{lo04, the calibration drift $d(t)$ fitted alone in four colour groups of quiet stars (30-day bins, at most
+25\,000 stars per group).}\label{fig:drb_lo04}
+\end{figure}
+
+\paragraph{The drift depends on colour.} Fitted per colour group, its rms is \lonDriftBlue, \lonDriftSolar,
+\lonDriftRed{} and \lonDriftRedder\,ppt from the bluest group to BP$-$RP${}>1.6$, against errors of about
+\lonDriftError\,ppt per bin, and the reddest group's drift correlates at \lonDriftRedderBlueCorr{} with the bluest's
+(lo04). The fit in use and the refit share one drift for all colours (rms \lonDriftRms\,ppt), mostly the blue and
+solar-coloured stars'. At the giants' colours it is the wrong curve, though still small against about 1\,ppt of noise
+per epoch.
+
+\paragraph{What follows.} The outlier rate the likelihood applies is now a share of its own component, and it is a
+fraction of a per cent. The jitter and its sky map hardly depend on the change once the stars' own excess is
+modelled. Before R5's refit on the cluster three points are open: a drift fitted at the giants' colours; whether the
+residuals of a few to tens of $\sigma$ belong in the outlier model or in the stars' own excess; and whether the giants'
+$\varepsilon$ should come from their own epochs.
+
 \section{What DR4 itself says of the stars that are not quiet (study 111)}\label{sec:drb_dr4_flags}
 Study 108 found \drbCatStars{} of the quiet stars not quiet; study 111 looked each of them up in DR4's own tables on the
 mirror: the variability tables (its summary, classifier, eclipsing-binary models and the others), the non-single-star
