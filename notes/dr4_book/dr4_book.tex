@@ -1567,17 +1567,124 @@ more dips, \gpeEclipses{} periodic eclipses. The deepest dipper has no period fr
 rather than a binary.
 
 \subsection{The dusty star and its $\nu_{\max}$}
- Gaia DR4 2032512600523519104 (figure gpe02): \gpdDips{} epochs below its
-model, down to $-\gpdDeepest$\,ppt, scattered over five years with no period. The grid puts its $\nu_{\max}$ at
-\gpdNumax{} (\gpdNumaxLo--\gpdNumaxHi)\,$\mu$Hz, close to the grid's top at \gpdTop\,$\mu$Hz. Did the dust make it? The
-G-band likelihood against $\nu_{\max}$ (the other parameters at the best cell, the amplitude refitted at each point),
-with every epoch and without the dips: with them it rises smoothly to the top; without them it is bumpy from about
-22\,$\mu$Hz up (the sampling's aliases), highest at \gpdPeakClean\,$\mu$Hz with the top only \gpdDropAtPeak{} below,
-and both fall by more than five units below 20\,$\mu$Hz. The epochs outside the dips set $\nu_{\max}$; the dust smooths
-the profile towards the prior's edge but does not move the star. Thermometer v5 puts it at $\log L=2.41$ and
-5\,141\,K, warmer than T1's band (so no expected $\nu_{\max}$ in gpf01), with $A_0=0$, odd for a star behind dust;
-at that $L$ and $T_{\rm eff}$ the scaling relation gives \gpdScaling\,$\mu$Hz for 3\,M$_\odot$: a plausible
-intermediate-mass giant. Its posterior leans on the grid's top, so the top, not the dust, is what limits it.
+ Gaia DR4 2032512600523519104 dips \gpdDips{} times below its model, down to $-\gpdDeepest$\,ppt, scattered over five
+years with no period (figure gpe03). Most dips are a single epoch of their visit; two visits hold two and three. Thermometer
+v5 puts it at $\log L=2.41$ and 5\,141\,K, warmer than T1's band (so no expected $\nu_{\max}$ in gpf01), with $A_0=0$, odd
+for a star behind dust; at that $L$ and $T_{\rm eff}$ the scaling relation gives \gpdScaling\,$\mu$Hz for 3\,M$_\odot$.
+Did the dust set its $\nu_{\max}$? We ran the grid on it twice (study 126, \code{dusty\_refit}; the pilot's stage
+options, prior and instrument), with every epoch and without the \gpdDips{} dipped transits, and compared the two
+likelihoods the stage could use: the plain Gaussian, and the pipeline's, with its outlier mixture (a Cauchy of width
+$\max(10\sigma,o_{\min})$ at rate $\varepsilon$; \S\ref{sec:drb_dip_likelihood}).
+
+\paragraph{The light curve (gpe03).} Each curve is the Gaussian process's prediction at the grid's best cell, its
+amplitude refitted under that likelihood. The Gaussian, given every epoch, takes the dips as signal: its amplitude
+rises to \gpzAmpGauss\,ppt (against \gpzAmpClean\,ppt without the dips), its offset falls, and its mean
+swings down into each dipped visit. The mixture, given every epoch, puts \gpzDipsDown{} of the \gpdDips{} dips in its
+outlier component ($\gamma>0.5$; no other epoch), and its amplitude (\gpzAmpMix\,ppt) and prediction are those of the
+fit without the dips: in gpe03 its curve lies under the clean one. The two dips it keeps are the shallowest
+($-44$\,ppt) and the shallower of a visit's two ($-86$\,ppt beside $-171$).
+
+\paragraph{The posterior (gpe04, left; gpe05).} The pipeline's grids give $\nu_{\max}=\gpzAll$
+(\gpzAllLo--\gpzAllHi)\,$\mu$Hz with every epoch and \gpzClean{} (\gpzCleanLo--\gpzCleanHi)\,$\mu$Hz without the dips: the
+same, as the light curve said. The corner plot of $\nu_{\max}$, $u$ and the LSP's three parameters (Q, s and the
+amplitude are fitted inside each cell, so they have no marginal of their own) overlays the two almost exactly: the dust
+moves none of them. Both posteriors pile against the grid's top at \gpzTop\,$\mu$Hz, the edge of the T1 prior, and both
+grids stopped on their time budget (status \code{\gpzAllStatus}) rather than settling.
+
+\paragraph{The likelihood in $\nu_{\max}$ (gpe04, right).} The profile likelihood: $\nu_{\max}$ on a 0.1\,$\mu$Hz grid,
+$u$, Q, s and the LSP at each grid's own best cell, the amplitude refitted at every point. All four profiles (two
+likelihoods, with and without the dips) are highest at the top, \gpzProfCleanGauss\,$\mu$Hz, and climb towards it from
+about 22\,$\mu$Hz, with shallow bumps (\gpzProfCleanGaussSecond\,$\mu$Hz, \gpzProfCleanGaussSecondDrop{} below the top,
+for the Gaussian without the dips). Below 20\,$\mu$Hz they fall: by \gpzProfCleanGaussAtTwenty{} units at 20\,$\mu$Hz under
+the Gaussian, only \gpzProfCleanMixAtTwenty{} under the mixture, whose outlier component lets a lower $\nu_{\max}$ off its
+worst-fitting epochs. \emph{A correction:} gpe02 (the first look) showed the profile without the dips peaking at
+\gpdPeakClean\,$\mu$Hz, near the scaling relation, with the top as a secondary maximum. That profile held Q, s and the LSP
+at the best cell of the fit \emph{with} the dips and used 0.66\,$\mu$Hz steps. With those refitted on the clean epochs
+and a finer grid, the peak at \gpdPeakClean\,$\mu$Hz is one of several bumps 1--3 units below the
+top. It does not single out the scaling relation's value.
+
+\paragraph{Why the fit changes so much and the likelihood so little.} gpe03's Gaussian fit changes a lot with the dips,
+but what changes is its amplitude and offset. Both are refitted at every $\nu_{\max}$, so the change shows in the height
+of the profile, not its shape. The right panel of gpe04 shows it: the log-likelihood with every epoch minus that without
+the dips. Between 15 and 29\,$\mu$Hz it is $-\gpzCostGauss$ under the Gaussian and $-\gpzCostMix$ under the mixture, flat
+to within \gpzCostGaussRange{} and \gpzCostMixRange{} units. A constant drops out of a profile drawn relative to its
+maximum, and out of the posterior. The dips carry no frequency: each is one deep transit, mostly alone in its visit,
+weeks from the next visit, so the Gaussian pays for it through the signal's variance at zero lag, the same at every
+$\nu_{\max}$, and the mixture through its outlier term, which does not depend on $\nu_{\max}$ at all. Below 15\,$\mu$Hz
+the Gaussian's cost grows (\gpzCostGaussTwelve{} at 12\,$\mu$Hz). Likely this is where the kernel ties a visit's transits
+together more tightly, so a lone dip beside a normal transit is harder to absorb. The dust would move $\nu_{\max}$ only
+if it dimmed whole visits, or dimmed on the oscillation's own time scale.
+
+\paragraph{The expected $\nu_{\max}$.} The scaling relation at thermometer v5's $L$ and $T_{\rm eff}$ gives
+\gpzExpected\,$\mu$Hz for 3\,M$_\odot$, and \gpzExpectedTwo--\gpzExpectedFour\,$\mu$Hz for 2--4\,M$_\odot$ (gpe04, gpe05).
+The thermometer measures no mass, so this range is all the expectation there is. The posterior lies inside it, above the
+3\,M$_\odot$ value, and the profile likelihood at \gpzExpected\,$\mu$Hz is 1.5--3 units below the top in all four cases: not
+excluded, not preferred.
+
+\paragraph{So.} The dust does not set this star's $\nu_{\max}$: the pipeline's outlier mixture already removes the dips,
+and the result with and without them is the same. What limits it is the prior's top. The likelihood still rises at
+\gpzTop\,$\mu$Hz, so the star's $\nu_{\max}$ may lie above T1's range, or the high-frequency likelihood may be shaped by
+the sampling (the same question as the Kepler/TESS stars' low readings above 3\,$\mu$Hz, \S\ref{sec:drb_kepler_tess}).
+A grid that reaches past 29\,$\mu$Hz would tell.
+
+\subsection{A likelihood that knows about dips}\label{sec:drb_dip_likelihood}
+\paragraph{What the likelihood does now.} Each row $j$ is either ordinary or an outlier, with prior probability
+$\varepsilon$ from the instrument's fit (about a per cent):
+\begin{equation}
+p(y_j\mid\text{rest}) = (1-\varepsilon)\,\mathcal N(r_j;0,w_j+v_j) + \varepsilon\,
+t_{1}\!\big(r_j;0,\,w_j+v_j+o_j^2\big),\qquad o_j=\max(10\sigma_j,\,0.1),
+\end{equation}
+fitted by EM on the leave-one-out residuals $r_j$, each row predicted from all the others by the Gaussian process
+(model book B4). A single deep epoch is handled: its residual is far out, its weight $\gamma_j$ goes to one, and it
+stops pulling the signal. The dusty star shows it working: \gpzDipsDown{} of its \gpdDips{} dips go to the outlier
+component, and the fit is the one without them (gpe03). It works there because the dips are deep (100--190\,ppt against
+a \gpzAmpMix\,ppt signal) and mostly alone in their visit. Two things make obscuration harder in general:
+\begin{itemize}
+\item \emph{It is symmetric.} The outlier component spends as much probability on a bright excursion as on a faint
+one, though dust and eclipses only dim.
+\item \emph{It predicts each row from its own visit.} Gaia sees a star in visits of a few transits within two days,
+and the signal's kernel ties epochs hours apart. When dust covers a whole visit, each of its epochs is predicted from
+the visit's other, equally dimmed epochs, its leave-one-out residual is small, and the mixture keeps the whole
+visit as signal. The eclipse test met the same problem and fixed it by leaving whole visits out (study 126). In the
+dusty star the two dips the mixture keeps are a shallow one and the shallower of a visit's pair.
+\end{itemize}
+
+\paragraph{A one-sided, visit-level mixture.} Write the observed flux as the star's times a transmission,
+$1+y_j = (1+s_j)(1-\delta_j)$, so $y_j\approx s_j-\delta_j$ with $\delta_j\ge0$. Dust moves on days, so let a whole
+visit $V$ share one $\delta_V$: clear ($\delta_V=0$) with probability $1-\eta$, obscured with probability $\eta$ and
+then $\delta_V\sim\text{Exponential}(\tau)$. With $\mathbf r_V$ the visit's residuals predicted from the other visits,
+with covariance $\boldsymbol\Sigma_V$, the obscured branch integrates in closed form along the direction
+$\mathbf 1$:
+\begin{align}
+p(\mathbf r_V\mid\text{obscured}) &= \int_0^\infty \mathcal N(\mathbf r_V+\delta\mathbf 1;\,\mathbf 0,\boldsymbol\Sigma_V)\,
+\tfrac1\tau e^{-\delta/\tau}\,d\delta \nonumber\\
+&= \mathcal N(\mathbf r_V;\mathbf 0,\boldsymbol\Sigma_V)\;\frac{\sqrt{2\pi}\,s}{\tau}\,
+\exp\!\Big(\frac{(m-s^2/\tau)^2}{2s^2}\Big)\,\Phi\!\Big(\frac{m-s^2/\tau}{s}\Big),
+\end{align}
+with $s^{-2}=\mathbf 1^{\sf T}\boldsymbol\Sigma_V^{-1}\mathbf 1$ and $m=-s^2\,\mathbf 1^{\sf T}\boldsymbol\Sigma_V^{-1}
+\mathbf r_V$, the visit's best-fitting dimming and its error. The E-step's weight is
+\begin{equation}
+\gamma_V = \frac{\eta\,p(\mathbf r_V\mid\text{obscured})}{(1-\eta)\,\mathcal N(\mathbf r_V;\mathbf 0,\boldsymbol\Sigma_V)
++ \eta\,p(\mathbf r_V\mid\text{obscured})},
+\end{equation}
+and the M-step shifts the visit's rows by its expected dimming $\gamma_V\,\mathbb E[\delta_V\mid\mathbf r_V]$ (a
+truncated Gaussian's mean) and inflates their variance by its variance. It is the present EM with two changes: the
+latent variable belongs to a visit, not a row, and the outlier density is one-sided. A brightening visit gains nothing
+from the obscured branch ($m<0$ makes $\Phi$ small), so bright excursions stay with the symmetric outlier term, which
+is kept for single bad transits. It costs two parameters per star ($\eta$, $\tau$), or two population values with the
+star's own $\eta$ marginalised on a few nodes, as the blend prior is.
+
+\paragraph{Or a flag before the fit.} The alternative is what this section did by hand: flag the stars with one-sided
+dips (study 125's flag, or study 126's dips against the star's own model) and refit them with the dipped visits removed.
+That is cheap and needs no change to the likelihood or the network, but it is a hard cut made from a first fit, and the
+network-guided stage would still see the dips unless the flag runs before it. On DR4 the flag lists \dpvClear{} clear
+stars outside the held-out sky: few enough to refit after the flag.
+
+\paragraph{Recommendation.} For DR4's first pass, keep the likelihood as it is and use the flag as a check: refit the
+flagged stars without their dipped visits and compare, as for the dusty star, where nothing moved. Put the one-sided
+visit-level mixture in the likelihood only if the flagged stars show that the present mixture misses obscured visits
+often enough to matter for the population. If it goes in, the network's training stream must simulate obscured visits too, or its proposals will not
+cover the stars it is meant for.
 
 \subsection{Flares}
  Giants do not flare, but a blended M dwarf or a bound companion can, and a flare only brightens: the
@@ -1601,11 +1708,30 @@ eclipse test.}
 
 \begin{figure}[htbp]
 \centering
-\drbFigure{1}{gpe02_dusty_star}
-\caption{gpe02, Gaia DR4 2032512600523519104. Left: its G-band light curve, the dips ($z<-3$ against its own model) in
-red. Right: its likelihood against $\nu_{\max}$ with every epoch (red) and without the dips (blue), each relative to its
-highest point; grey, the grid's 68\,\% interval; dotted, the scaling relation for 3\,M$_\odot$ at its luminosity and
-temperature. The grid stops at \gpdTop\,$\mu$Hz.}
+\drbFigure{1}{gpe03_dusty_light_curve}
+\caption{gpe03, Gaia DR4 2032512600523519104's G-band light curve (grey; open circles, the dips, $z<-3$ against its own
+model) with the Gaussian process's prediction, mean and $1\sigma$: the plain Gaussian fitted with every epoch (red),
+the pipeline's likelihood with its outlier mixture fitted with every epoch (green), and the same without the dips (blue;
+the green lies under it). Top, the five years; below, two dipped visits.}
+\end{figure}
+
+\begin{figure}[htbp]
+\centering
+\drbFigure{1}{gpe04_dusty_numax_likelihood}
+\caption{gpe04, the same star's $\nu_{\max}$ with every epoch (red) and without the dips (blue). Left: the posterior from
+the pipeline's grid (its likelihood with the outlier mixture). Right: the profile likelihood, the other parameters at
+each grid's best cell and the amplitude refitted at each point, under the plain Gaussian (solid) and under the mixture
+(dashed). Right: what the dipped epochs cost, the log-likelihood with every epoch minus that without them, under each
+likelihood. Black line, the expected $\nu_{\max}$ by the scaling relation for 3\,M$_\odot$ at the star's luminosity and
+temperature; grey band, 2--4\,M$_\odot$ (cut at 30\,$\mu$Hz); dotted, the grid's top.}
+\end{figure}
+
+\begin{figure}[htbp]
+\centering
+\drbFigure{1}{gpe05_dusty_corner}
+\caption{gpe05, the same star's posteriors from the two grids, every epoch (red) and without the dips (blue): $\nu_{\max}$,
+the template's $u$ and the LSP term's $\sigma_L$, $\nu_L$ (d$^{-1}$) and $Q_L$; contours at 39 and 86\,\%. Black line, the
+expected $\nu_{\max}$ for 3\,M$_\odot$.}
 \end{figure}
 
 \chapter{The stars}
