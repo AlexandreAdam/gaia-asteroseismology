@@ -39,6 +39,14 @@ unguided fit's. Two runs:
                     (study 95's ``pop-seven-d``) and base were made under t1-v1 while it names t1-dr4, so star-stage's
                     ``load_head`` refuses it; em-dr4-v1 (network-dr4-v1, trained under t1-dr4, a t1-dr4 base) replaces
                     it.
+  em-dr4-v1         (2026-12-06, Alexandre: "prepare the EM pilot with the network") on the grid pilot's 300 stars
+                    (study 83's ``dr4-grid-pilot-v0``, so each round is scored against the grid posteriors and against
+                    ``dr4-npe-pilot-v1``, the v0 network unguided on the same stars), with study 119 v1's network
+                    (``network-dr4-v1``, conditioned with 15 % null populations) for both arms: round 0 is that network
+                    run unguided (``stars-0``, ``--null-population``) and its fit, so the loop needs no other run; the
+                    prior t1-dr4, the giants' instrument, thermometer v5, the fit leaving out the stars flagged for the
+                    law (quality t1-v2). The old noise (giants-v1): a pilot of the loop, not the run (PLAN T1.30).
+                    Submitted only once ``network-dr4-v1``'s ``one-b`` has finished (its ``model_00.eqx``).
 
 Usage (Alexandre; on the laptop, offline):
 
@@ -46,6 +54,8 @@ Usage (Alexandre; on the laptop, offline):
     gaia-seismo-jobs submit em-rehearsal-v0 --context --resources
     EM_RUN=dr4 gaia-seismo-jobs plan studies/115_em_conditioned.py --machine rusty
     gaia-seismo-jobs submit em-dr4-v0 --context --resources
+    EM_RUN=dr4-v1 gaia-seismo-jobs plan studies/115_em_conditioned.py --machine rusty
+    gaia-seismo-jobs submit em-dr4-v1 --context --resources
 
 then fetch each run's ``fit-*/fit.json`` and ``merge-*/stars.h5`` and read with
 ``python studies/115_em_conditioned.py --read RUN``.
@@ -85,6 +95,7 @@ def genx(mem: str, time: str) -> dict:
 # head's context), the fit's measurements or truth, the stage's tasks and hours, and round 0's fit when the base run
 # made it
 _EM_DR4 = dr4_inputs.inputs_of("em-dr4-v0")
+_EM_DR4_V1 = dr4_inputs.inputs_of("em-dr4-v1")
 RUNS = {
     "rehearsal": {"name": "em-rehearsal-v0", "prior": "t1-v1", "base": "rehearsal-v1-law/merge1/stars.h5",
                   "lightcurves": "rehearsal-v1-law/select/pilot.h5",
@@ -104,11 +115,20 @@ RUNS = {
                     "hold_out_sky": "test", "max_draws": 1024, "maxiter": 10000},
             "centres": {"measurements": _EM_DR4["thermometer"]},
             "fit0": "", "tasks": 20, "hours": 1.0, "fit_hours": 4.0, "task_minutes": 50.0},
+    "dr4-v1": {"name": "em-dr4-v1", "prior": _EM_DR4_V1["prior"], "head": _EM_DR4_V1["head"],
+               "round0": True, "base": "em-dr4-v1/merge-0/stars.h5",
+               "lightcurves": "dr4-grid-pilot-v0/pilot/pilot.h5",
+               "instrument": _EM_DR4_V1["instrument"],
+               "thermometer": _EM_DR4_V1["thermometer"],
+               "fit": {"measurements": _EM_DR4_V1["thermometer"], "domain": "t1", "hold_out_sky": "test",
+                       "quality": _EM_DR4_V1["quality"], "max_draws": 1024, "maxiter": 10000},
+               "centres": {"measurements": _EM_DR4_V1["thermometer"]},
+               "fit0": "", "tasks": 10, "hours": 1.0, "fit_hours": 4.0, "task_minutes": 50.0},
 }
 
 
 def run(local: bool = False, which: str | None = None):
-    """The EM run (module docstring) for ``which`` ("rehearsal" or "dr4"; ``EM_RUN`` by default)."""
+    """The EM run (module docstring) for ``which`` ("rehearsal", "dr4" or "dr4-v1"; ``EM_RUN`` by default)."""
     from gaia_asteroseismology.tasks import Run, Stage
     which = which or os.environ.get("EM_RUN", "rehearsal")
     if which not in RUNS:
@@ -119,12 +139,21 @@ def run(local: bool = False, which: str | None = None):
     stages = []
     fit_prev = r["fit0"]
     after_fit: tuple = ()
+    head = r.get("head", POP_HEAD)
+    if r.get("round0"):                                # round 0's draws in this run: the same network, unguided
+        stage0 = {**NPE, "head": head, "prior": r["prior"], "lightcurves": r["lightcurves"],
+                  "instrument": r["instrument"], "thermometer": r["thermometer"], "null_population": True,
+                  "task_minutes": r["task_minutes"]}
+        stages += [Stage("stars-0", "star-stage", stage0, count=r["tasks"], resources=res(gpu(r["hours"]))),
+                   Stage("merge-0", "star-merge", {"from_stage": "stars-0", "from_count": r["tasks"]},
+                         resources=res(genx("16G", "00:30:00")), depends_on=("stars-0",))]
+        after_fit = ("merge-0",)
     if not fit_prev:                                   # round 0's fit in this run (the base run made none)
         stages.append(Stage("fit-0", "population-fit", {**r["fit"], "stars": r["base"]},
-                            resources=res(gpu(r["fit_hours"], "64G"))))
+                            resources=res(gpu(r["fit_hours"], "64G")), depends_on=after_fit))
         fit_prev, after_fit = f"{name}/fit-0/fit.npz", ("fit-0",)
     for k in range(1, ROUNDS + 1):
-        stage = {**NPE, "prior": r["prior"], "lightcurves": r["lightcurves"], "instrument": r["instrument"],
+        stage = {**NPE, "head": head, "prior": r["prior"], "lightcurves": r["lightcurves"], "instrument": r["instrument"],
                  "thermometer": r["thermometer"], "population": f"{name}/centres-{k}/centres.npz",
                  "task_minutes": r["task_minutes"]}
         stages += [

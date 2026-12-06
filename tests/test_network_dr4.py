@@ -196,3 +196,29 @@ def test_study_119_v1_is_one_network_with_the_null_population_in_two_chained_sta
     assert a.config["source_run"] == "network-dr4-v0" and a.config["steps"] == 1_000_000
     assert b.config["model_stage"] == "one-a" and b.depends_on == ("one-a",)
     assert a.config["prior"] == "t1-dr4" and a.config["context"] == "rows"
+
+
+def test_study_115_em_dr4_v1_runs_round_0_on_the_same_network_unguided():
+    """em-dr4-v1: network-dr4-v1 for both arms (round 0 with the null population, rounds 1–3 with the centres), the
+    grid pilot's stars, t1-dr4, and a population fit that leaves out the stars flagged for the law."""
+    import importlib.util
+    from pathlib import Path
+    spec = importlib.util.spec_from_file_location("s115", Path(__file__).parent.parent / "studies" / "115_em_conditioned.py")
+    s115 = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(s115)
+    run = s115.run(which="dr4-v1")
+    st = {s.name: s for s in run.stages}
+    assert run.name == "em-dr4-v1" and list(st)[:3] == ["stars-0", "merge-0", "fit-0"]
+    head = "network-dr4-v1/one-b/model_00.eqx"
+    assert st["stars-0"].config["null_population"] and not st["stars-0"].config.get("population")
+    assert st["fit-0"].depends_on == ("merge-0",) and st["fit-0"].config["stars"] == "em-dr4-v1/merge-0/stars.h5"
+    for k in (1, 2, 3):
+        cfg = st[f"stars-{k}"].config
+        assert cfg["population"] == f"em-dr4-v1/centres-{k}/centres.npz" and "null_population" not in cfg
+        assert st[f"centres-{k}"].config["stars"] == "em-dr4-v1/merge-0/stars.h5"
+        assert st[f"fit-{k}"].config["quality"] == "dr4-quality-flags-v2/flags/quality.npz"
+    for name in ("stars-0", "stars-1", "stars-3"):
+        cfg = st[name].config
+        assert cfg["head"] == head and cfg["prior"] == "t1-dr4"
+        assert cfg["lightcurves"] == "dr4-grid-pilot-v0/pilot/pilot.h5"
+        assert cfg["instrument"] == "dr4-instrument-giants-v1/instrument/instrument.npz"

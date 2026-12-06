@@ -137,6 +137,55 @@ have 27 pairs at the short lag and 14 at the next, 40 a star: ~2.6 GB over the r
 task, as v0) plus the summary's two small files. Memory per task is
 unchanged in kind (one shard's stars at a time); the fit in step 3 reads the short lag only, and can subsample stars.
 
+## The fits and checks with the scale s (planned 2026-12-06)
+
+Alexandre, 2026-12-06: "plan the fits and the checks for the noise model with the scale s added and fitted". This
+turns steps 3–5 into a plan of what is fitted, on which data, how each check can fail, and what it must show before
+giants-v2 is accepted. Everything runs locally on the fetched `dr4-short-lag-v2` pairs (the held-out sky out), as
+study 124b; the fitted model lives in R3's home (`InstrumentFit`, `InstrumentModel.noise_variance`), not a script.
+
+**The model fitted.** Per epoch, v = s_b(σ) σ² + j_b²(FoV, ψ), b the (G, colour) bin, with the pair likelihood above
+(the star's offset o_i and lag terms S_i(short), S_i(next), the outlier term one-sided by G, decision 5). Four nested
+forms, each fitted per bin and compared on the held-out half (check C1):
+
+| form | s | j | what it tests |
+|---|---|---|---|
+| M0 | 1 | j_b | today's form (giants-v1's floor in place of j) |
+| M1 | s_b, one per bin | j_b | the scale alone |
+| M2 | log s = a_b + c_b log(σ / σ_b,med) | j_b | whether s depends on σ within a bin (curved) |
+| M3 | M1 or M2 | j_b by FoV + ψ harmonics (2 terms) | the instrument's own variables (decision 3) |
+
+The star terms: per star, fitted jointly with the bin's parameters (JAX, ≤ 3 000 stars a bin subsampled, ≥ 12 pairs a
+star), or with a log-normal population over S_i if the per-star fit is unstable for stars with few pairs. Errors from
+the curvature and from a bootstrap over stars (stars, not pairs, are the independent units).
+
+**The fits.**
+
+- **F1, the per-bin fit**: M0–M3 on the training half of each star's pairs (split by visit, so a shared epoch never
+  falls in both halves). Output: s_b (or a_b, c_b), j_b, ε_b with errors; the table of held-out log likelihood
+  per form.
+- **F2, the stellar share**: the star-level terms at fixed bin against ℓ and ν_max^pred. Experiment 1's L^0.16 trend
+  should sit here, not in s or j. If it sits in j_b, the instrument and the star are not separated and F1 needs ℓ
+  inside the bins.
+- **F3, smoothing**: s_b and j_b as smooth functions of (G, colour) (a low-order surface), so that the instrument file
+  has no step at bin edges; the residuals from the surface stay within their errors.
+
+**The checks** (each with what passes; any failure stops giants-v2):
+
+| | check | data | passes if |
+|---|---|---|---|
+| C1 | **Held-out calibration**: z = (d − o_i)/√V on the other half, by G, colour, **within-star σ quantile**, ψ, FoV, sky fold, lag | the held-out half | var(z) = 1 within 3 % in every cell, and **flat across within-star σ quantiles** (the direct test of s); the chosen form beats M0 in held-out log likelihood |
+| C2 | **Single-epoch test of s**: for an epoch a in both a short pair (a, b) and a next pair (a, c), E[d_ab d_ac] = v_a; regress the product on σ_a² within stars | epochs shared by both lags (12.6 M) | the slope agrees with F1's s_b within errors in every bin; this needs no star model, so it checks F1's lag terms too |
+| C3 | **Tails**: the rate of \|z\| > 3 and > 5 against the mixture's prediction, by G and sign | the held-out half | within 1.5 × in every bin, bright and faint apart |
+| C4 | **Next lag as a signal check**: var(z_next) − var(z_short) against S_i(next) − S_i(short) | both lags | the excess is explained by the star term; none left that grows with ν_max^pred (the oscillation leak at 20–30 µHz) |
+| C5 | **Injection** (step 4): simulated giants (granulation and oscillations across ν_max and ℓ; known s(σ), j, ε) through the same pairs and fit | synthetic, 10⁴ stars | s and j recovered, pulls with mean < 0.2 and width 0.8–1.2; the injected signal lands in S_i, not in s or j |
+| C6 | **The star fits' predictive check**: the 300 grid-pilot giants with NPE-IS under giants-v2 (network-dr4-v1 as proposal: exact weights, only fewer effective draws), the posterior-predictive χ² and the PIT of residuals by σ quantile (dr21) | cluster, ~10 A100-h | the PIT flat by σ quantile, χ²/dof ~1, better than giants-v1's run on the same stars (`dr4-npe-pilot-v1`) |
+| C7 | **Kepler/TESS** (study 127): the amplitudes above 3 µHz that read low | the calibration stars | the low reading shrinks or is explained; it must not grow |
+
+**Order.** F1 and C1–C3 first (a day, local); C5 in parallel (local or genx); then F2, F3, C4. Only if all pass:
+giants-v2 written (step 5), C6 on the cluster (one run Alexandre submits), C7. Then the network is retrained on
+giants-v2's noise (PLAN T1.30 (e)); until then every pilot, including em-dr4-v1, runs on giants-v1.
+
 ## Open questions
 
 - **ψ in DR4's epoch photometry**: which convention (position angle of the scan direction, ICRS, east of north?).

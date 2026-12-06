@@ -1464,6 +1464,12 @@ design document. Every remedy counts only if its rows of study 07 return to the 
     - [ ] (a) **Fit the noise on the data** (study 124b, local, the fetched v2 pairs: 879 048 stars, 26.4 M pairs):
       s(σ) or the noise curve per (G, colour) bin within stars, j by bin, field of view and scan angle, the outlier
       rate by G (one-sided by G, design decision 5); in `InstrumentFit`'s home (R3), not a second noise model.
+      Planned in detail 2026-12-06 (your call: "plan the fits and the checks for the noise model with the scale s
+      added and fitted"; `giants_noise_v2.md`, "The fits and checks with the scale s"): four nested forms M0 (s = 1)
+      to M3 (s(σ), j by field and ψ), fits F1 (per bin, on half of each star's pairs split by visit), F2 (the
+      stellar share against ℓ), F3 (smooth in G and colour); checks C1–C7 with pass criteria, among them C1
+      (held-out z flat across within-star σ quantiles) and C2 (the single-epoch test: E[d_ab d_ac] = v_a for an epoch
+      in both lags, no star model needed).
     - [ ] (b) **Check it is calibrated, on data the fit did not see**: fit on half of each star's pairs (split by
       transit), standardise the other half and the next-lag pairs, d/√(v₁+v₂), and require N(0, 1) by G, colour, σ
       quantile, scan angle and sky fold; the outlier rate's coverage; the pilot fits' predictive check (dr21).
@@ -2030,6 +2036,7 @@ The *Forward constraints* section of [design/M1_core_objects.md](design/M1_core_
 | 2026-12-06 | T1.28 (d), R4 (2/3), decision 2: the grid's amplitude prior flat in ln A over the version's amplitude core (10⁻⁵–0.3; `GridPriors.amplitude_range`, `GridPriors.from_seismic`, the stage through it), integrated by a Laplace step truncated at the core's edges (`class_evidence.laplace_in_box`, within 0.01 nat of quadrature); before, a log-normal about 1 %, a decade either way. NPE-IS follows (the grid's likelihood); `sbc-coverage` draws A from the same prior; studies 44 and 93; model book B9, B13. **Results change** at the next grid or NPE-IS run, faint stars most; golden numbers unchanged. Tests `test_class_evidence`, `test_grid_evaluator`, `test_injection_coverage` | `2e9b308` |
 | 2026-12-06 | T1.28 (d), R4 (3/3), decision 3: every run names its prior. `seismic_prior(name)` has no default and refuses an empty name; the 17 tasks that build the prior take `--prior` (required) and build from the version (`TemplatePrior.from_seismic`, `GridPriors.from_seismic`; the selection helpers take it keyword-only); `star-checks` reads the version its stage file recorded and refuses a `--prior` that disagrees; `head-probe` records it. The studies name the version each run used: `t1-v1` for every run that named none (including study 83's bright run and study 115's rehearsal, the other session's agreed lines), `t1-dr4` where recorded; study 115's em-dr4-v0 (a `t1-dr4` prior on a `t1-v1` head) marked superseded, the stage refuses it. Model book B9, B13; design note. No result changes. R4 done | (this commit) |
 | 2026-12-06 | T1.29: **DR4's orbit tables and the quality flags v1–v2** (orbit merge streamed, long text ragged; resolved pairs recorded, not cut; RV method from AllSourceRvs, method 2 = combined CCF for G_RVS^ext > 11, Sartoretti et al. 2026, left out of RV labels); the DR4 book's "Quality flags, binaries and blends" (numbers `bqf`, `bnl` on method 1). T1.30 added: the noise fitted, checked and injected, giants-v2, the network retrained, the pilot, a rehearsal, then the full run | (this commit) |
+| 2026-12-06 | T1.30: **the EM pilot on network-dr4-v1 built** (study 115 `EM_RUN=dr4-v1`, `em-dr4-v1`: the grid pilot's 300 stars, round 0 the same network unguided with `--null-population`, 3 EM rounds, t1-dr4, giants-v1, thermometer v5, the fit with quality t1-v2; `dr4_inputs` HEADS `dr4-v1`; 15 jobs, worst 56 A100-h; to submit after one-b); T1.30 (a)–(c) planned in detail (`giants_noise_v2.md`: forms M0–M3, fits F1–F3, checks C1–C7). Test `test_network_dr4` | (this commit) |
 
 ## Parking lot
 Ideas not yet scheduled:

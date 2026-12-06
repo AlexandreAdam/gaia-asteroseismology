@@ -40,6 +40,7 @@ HEADS = {                              # the networks
     "template-v0": ref("template-head-lsp-gband-v0", "train/model_00.eqx"),       # study 62's, the rehearsal's route
     "dr4-v0-unguided": ref("network-dr4-v0", "unguided/model_00.eqx"),           # study 119's, 500k steps
     "pop-seven-d-v1": ref("network-variants-v1", "pop-seven-d/model_00.eqx"),    # study 95 v1's conditioned network
+    "dr4-v1": ref("network-dr4-v1", "one-b/model_00.eqx"),   # study 119 v1: conditioned, 15 % null populations, 10⁶ steps
 }
 CLEAN = {                              # the cleaned light curves
     "npe-pilot-v0": ref("dr4-npe-pilot-v0", "clean-list"),   # the widened common windows (register C7)
@@ -91,6 +92,8 @@ RUNS = {                               # the sets frozen with runs already plann
     # study 115: planned, not run; its base stage's instrument and its own network kept, the thermometer current
     "em-dr4-v0": {"stars": "dr4-npe-pilot-v0/merge1/stars.h5", "instrument": INSTRUMENTS["bright-v0"],
                   "head": HEADS["pop-seven-d-v1"]},
+    "em-dr4-v1": {"head": HEADS["dr4-v1"], "instrument": INSTRUMENTS["giants-v1"], "thermometer": THERMOMETERS["v5"],
+                  "prior": "t1-dr4", "quality": QUALITY["t1-v2"]},                                   # 2026-12-06
 }
 
 
