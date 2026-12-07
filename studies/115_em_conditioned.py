@@ -46,7 +46,10 @@ unguided fit's. Two runs:
                     run unguided (``stars-0``, ``--null-population``) and its fit, so the loop needs no other run; the
                     prior t1-dr4, the giants' instrument, thermometer v5, the fit leaving out the stars flagged for the
                     law (quality t1-v2). The old noise (giants-v1): a pilot of the loop, not the run (PLAN T1.30).
-                    Submitted only once ``network-dr4-v1``'s ``one-b`` has finished (its ``model_00.eqx``).
+                    The head: the training's latest checkpoint (stage ``head``, ``export-head --step -1`` on
+                    ``HEAD_CHECKPOINT``; Alexandre, 2026-12-06: "let's just pick the latest checkpoint"), the training
+                    having stopped short of its 10⁶ steps; the first submission failed looking for
+                    ``one-b/model_00.eqx``, which one-b would have exported in one-a's folder.
 
 Usage (Alexandre; on the laptop, offline):
 
@@ -75,6 +78,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import dr4_inputs  # noqa: E402
 import study_support as support  # noqa: E402
 
+HEAD_CHECKPOINT = "network-dr4-v1/one-a/model_00"   # network-dr4-v1's training (one-b continues it in one-a's folder)
 POP_HEAD = "network-variants-v1/pop-seven-d/model_00.eqx"   # study 95 v1's population-conditioned 7-D network
 ROUNDS = 3
 NPE = {"method": "npe-is", "head": POP_HEAD, "head_draws": 512, "is_draws": 4096, "batch": 64, "blend_prior": "fixed"}
@@ -115,7 +119,7 @@ RUNS = {
                     "hold_out_sky": "test", "max_draws": 1024, "maxiter": 10000},
             "centres": {"measurements": _EM_DR4["thermometer"]},
             "fit0": "", "tasks": 20, "hours": 1.0, "fit_hours": 4.0, "task_minutes": 50.0},
-    "dr4-v1": {"name": "em-dr4-v1", "prior": _EM_DR4_V1["prior"], "head": _EM_DR4_V1["head"],
+    "dr4-v1": {"name": "em-dr4-v1", "prior": _EM_DR4_V1["prior"], "head_from": HEAD_CHECKPOINT,
                "round0": True, "base": "em-dr4-v1/merge-0/stars.h5",
                "lightcurves": "dr4-grid-pilot-v0/pilot/pilot.h5",
                "instrument": _EM_DR4_V1["instrument"],
@@ -140,11 +144,17 @@ def run(local: bool = False, which: str | None = None):
     fit_prev = r["fit0"]
     after_fit: tuple = ()
     head = r.get("head", POP_HEAD)
+    before_stars: tuple = ()
+    if r.get("head_from"):                             # the training's latest checkpoint as this run's head
+        stages.append(Stage("head", "export-head", {"model_dir": r["head_from"], "step": -1},
+                            resources=res(genx("16G", "00:30:00"))))
+        head, before_stars = f"{name}/head/model.eqx", ("head",)
     if r.get("round0"):                                # round 0's draws in this run: the same network, unguided
         stage0 = {**NPE, "head": head, "prior": r["prior"], "lightcurves": r["lightcurves"],
                   "instrument": r["instrument"], "thermometer": r["thermometer"], "null_population": True,
                   "task_minutes": r["task_minutes"]}
-        stages += [Stage("stars-0", "star-stage", stage0, count=r["tasks"], resources=res(gpu(r["hours"]))),
+        stages += [Stage("stars-0", "star-stage", stage0, count=r["tasks"], resources=res(gpu(r["hours"])),
+                         depends_on=before_stars),
                    Stage("merge-0", "star-merge", {"from_stage": "stars-0", "from_count": r["tasks"]},
                          resources=res(genx("16G", "00:30:00")), depends_on=("stars-0",))]
         after_fit = ("merge-0",)

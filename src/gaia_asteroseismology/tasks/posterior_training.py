@@ -291,16 +291,20 @@ def export_head(ctx, model_dir: str = "", step: int = 0, sigma_rels: str = ""):
     be used while its training goes on (the learning rate is constant after the warm-up and the saved weights are the
     running average: a checkpoint is the model a run stopped there would have exported). ``model_dir``: the training's
     ``model_<i>/`` directory (relative paths under the project's folder of the results root); ``step``: the checkpoint's
-    training step, which must exist. ``sigma_rels``: also the post-hoc averages of these relative widths at that step
+    training step, which must exist, or −1 for the latest one (a training stopped short: Alexandre, 2026-12-06). ``sigma_rels``: also the post-hoc averages of these relative widths at that step
     (``amortized.posthoc.synthesize``, from the tracked widths' snapshots), as ``model_<σ_rel>.eqx``, each with its
     profile error (above 5 % it is not representable: written, and flagged in the result)."""
     from pathlib import Path
 
     from ..amortized import checkpoints as ck
-    if not model_dir or step < 1:
-        raise ValueError("export-head needs --model-dir and --step")
+    if not model_dir or not (step >= 1 or step == -1):
+        raise ValueError("export-head needs --model-dir and --step (a checkpoint's step, or -1 for the latest)")
     path = Path(model_dir) if Path(model_dir).is_absolute() else ctx.output_root.parent / model_dir
     found = {s: n for n, s, _ in ck.checkpoints(path)}
+    if step == -1:
+        if not found:
+            raise FileNotFoundError(f"no checkpoint in {path}")
+        step = max(found)
     if step not in found:
         raise FileNotFoundError(f"no checkpoint at step {step} in {path} (have steps {sorted(found)})")
     ctx.output_dir.mkdir(parents=True, exist_ok=True)

@@ -40,7 +40,7 @@ HEADS = {                              # the networks
     "template-v0": ref("template-head-lsp-gband-v0", "train/model_00.eqx"),       # study 62's, the rehearsal's route
     "dr4-v0-unguided": ref("network-dr4-v0", "unguided/model_00.eqx"),           # study 119's, 500k steps
     "pop-seven-d-v1": ref("network-variants-v1", "pop-seven-d/model_00.eqx"),    # study 95 v1's conditioned network
-    "dr4-v1": ref("network-dr4-v1", "one-b/model_00.eqx"),   # study 119 v1: conditioned, 15 % null populations, 10⁶ steps
+    "dr4-v1": ref("network-dr4-v1", "one-a/model_00.eqx"),   # study 119 v1, conditioned; one-b exports in one-a/
 }
 CLEAN = {                              # the cleaned light curves
     "npe-pilot-v0": ref("dr4-npe-pilot-v0", "clean-list"),   # the widened common windows (register C7)

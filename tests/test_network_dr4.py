@@ -208,8 +208,11 @@ def test_study_115_em_dr4_v1_runs_round_0_on_the_same_network_unguided():
     spec.loader.exec_module(s115)
     run = s115.run(which="dr4-v1")
     st = {s.name: s for s in run.stages}
-    assert run.name == "em-dr4-v1" and list(st)[:3] == ["stars-0", "merge-0", "fit-0"]
-    head = "network-dr4-v1/one-b/model_00.eqx"
+    assert run.name == "em-dr4-v1" and list(st)[:4] == ["head", "stars-0", "merge-0", "fit-0"]
+    assert st["head"].task == "export-head" and st["head"].config == {"model_dir": "network-dr4-v1/one-a/model_00",
+                                                                      "step": -1}   # the training's latest checkpoint
+    assert st["stars-0"].depends_on == ("head",)
+    head = "em-dr4-v1/head/model.eqx"
     assert st["stars-0"].config["null_population"] and not st["stars-0"].config.get("population")
     assert st["fit-0"].depends_on == ("merge-0",) and st["fit-0"].config["stars"] == "em-dr4-v1/merge-0/stars.h5"
     for k in (1, 2, 3):

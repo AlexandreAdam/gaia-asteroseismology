@@ -231,8 +231,8 @@ QUIET_FLAG_TABLES = ("All-source/AllSourceAstrometry", "All-source/AllSourceFlag
 QUIET_FLAG_COLUMNS = ("ruwe", "astrometric_excess_noise", "ipd_frac_multi_peak", "ipd_frac_odd_win",
                       "ipd_gof_harmonic_amplitude", "ipd_gof_harmonic_phase", "non_single_star", "phot_variable_flag",
                       "number_of_pairs", "solution_id")      # a column a table lacks is skipped (mirror-match)
-QUIET_FLAG_TASKS = 32      # placeholder until the check's done markers give a cell's seconds (study 129's tables: 11 s
-#                            for 2 cells of three, 0.3-0.5 GB; AllSourceAstrometry holds every source, so measure first)
+QUIET_FLAG_TASKS = 32      # sized by the check (dr4-quiet-flags-check, 2026-12-06): 2 cells (1 002 stars) in 17 s; the
+#                            quiet stars sit in 1 788 cells, so ~56 cells (~8 min) a task; 45 min allows dense cells
 
 
 def quiet_flags_run(local: bool = False, check: bool = False):
@@ -252,7 +252,7 @@ def quiet_flags_run(local: bool = False, check: bool = False):
             "columns": ",".join(QUIET_FLAG_COLUMNS), **({"max_cells": 2} if check else {})}
     return Run(name, (
         Stage("match", "mirror-match", opts, count=n,
-              resources=res({"mem": "8G", "time": "00:30:00" if check else "02:00:00"})),
+              resources=res({"mem": "8G", "time": "00:30:00" if check else "00:45:00"})),
         Stage("merge", "mirror-match-merge", {"from_stage": "match", "from_count": n},
               resources=res({"mem": "8G", "time": "00:30:00"}), depends_on=("match",)),
     ), description="Study 124: the quiet stars' binary and blend flags (RUWE, image multi-peak and harmonics, "

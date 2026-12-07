@@ -54,6 +54,9 @@ def test_tiny_head_then_the_arms(tmp_path):
     for name in ("model.eqx", "model_0.05.eqx", "model_0.1.eqx"):
         assert (tmp_path / "export" / "head" / name).exists()
     model = tmp_path / "export" / "head" / "model.eqx"
+    latest = run_index(type(export)("export3", (type(export.stages[0])("head", "export-head", {          # step -1: the latest
+        "model_dir": str(tmp_path / "head" / "train" / "model_00"), "step": -1}),)), "head", 0, tmp_path / "y", force=True)
+    assert latest["result"]["step"] == 8 and (tmp_path / "y" / "head" / "model.eqx").exists()
     with pytest.raises(FileNotFoundError):
         run_index(type(export)("export2", (type(export.stages[0])("head", "export-head", {
             "model_dir": str(tmp_path / "head" / "train" / "model_00"), "step": 5}),)), "head", 0, tmp_path / "x",
