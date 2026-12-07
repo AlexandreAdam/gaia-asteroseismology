@@ -122,3 +122,45 @@ def test_the_dimming_summary_keeps_the_flags_and_counts_the_unflagged(tmp_path):
     assert s["clear"] == 100 and s["clear_unflagged"] == 50
     with np.load(tmp_path / "run" / "summary" / "dips.npz") as f:
         assert "quality" in f.files
+
+
+def _flag_files(d, sid):
+    """``mirror-match-merge``'s three files for stars ``sid``: star 1 two-peaked, star 2 a non-single star, star 3 a
+    resolved pair, star 4 with RUWE 2, star 0 clean; star 5 in no file; text cells as the merge writes them."""
+    d.mkdir()
+    np.savez(d / "AllSourceAstrometry.npz", source_id=sid[:5], ruwe=np.array(["1.0", "1.1", "1.0", "1.2", "2.0"]))
+    np.savez(d / "AllSourceFlags.npz", source_id=sid[:5], ipd_frac_multi_peak=np.array([0, 30, 0, 0, 0]),
+             non_single_star=np.array(["0", "0", "3", "0", ""]))
+    np.savez(d / "NssMultiplicity.npz", source_id=sid[3:4])
+
+
+def test_the_instruments_quiet_star_rule_counts_pairs_and_non_single_stars(tmp_path):
+    sid = np.array([11, 22, 33, 44, 55, 66], np.int64)
+    _flag_files(tmp_path / "merge", sid)
+    f = qf.binary_or_blend(sid[::-1], tmp_path / "merge")
+    assert f["flagged"][::-1].tolist() == [False, True, True, True, True, False]
+    assert f["matched"][::-1].tolist() == [True] * 5 + [False]
+    assert f["resolved_pair"][::-1].tolist() == [False, False, False, True, False, False]
+
+
+def test_instrument_fit_leaves_out_the_flagged_quiet_stars(tmp_path):
+    import json
+
+    from gaia_asteroseismology.tasks.registry import TaskContext, get_task
+    rng = np.random.default_rng(3)
+    n, k = 240, 40
+    sid = (rng.integers(0, 12 * 4**12, n).astype(np.int64) << 35) + np.arange(n)
+    sigma = np.full((n, k), 1e-3)
+    np.savez(tmp_path / "epochs.npz", source_id=sid, G=rng.uniform(9, 12, n), bp_rp=rng.uniform(1.0, 1.4, n),
+             y=rng.normal(0, 1.2e-3, (n, k)), sigma=sigma, mask=np.ones((n, k), bool),
+             t=np.sort(rng.uniform(0, 1000, (n, k)), axis=1))
+    _flag_files(tmp_path / "merge", sid[:6])
+    task = get_task("instrument-fit").function
+    kw = dict(epochs=str(tmp_path / "epochs.npz"), iterations=2, no_scale_check=True, drift_bin=0.0, min_stars=5,
+              no_sky=True)
+    task(TaskContext("r", "all", 0, 1, tmp_path), **kw)
+    task(TaskContext("r", "cut", 0, 1, tmp_path), leave_out_flagged=str(tmp_path / "merge"), **kw)
+    a = json.loads((tmp_path / "all" / "summary.json").read_text())
+    c = json.loads((tmp_path / "cut" / "summary.json").read_text())
+    assert a["stars"] == n and a["flagged_left_out"] == 0
+    assert c["stars"] == n - 4 and c["flagged_left_out"] == 4

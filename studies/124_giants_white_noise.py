@@ -60,6 +60,7 @@ held-out sky, a check against giants-v1's); worst 50 CPU-hours. On ceph ~2.6 GB 
 """
 from __future__ import annotations
 
+import json
 import sys
 from pathlib import Path
 
@@ -105,6 +106,8 @@ def run(local: bool = False):
         return pairs_v1_run(local)
     if os.environ.get("STUDY124_RUN") == "noise-scale":
         return noise_scale_run(local)
+    if os.environ.get("STUDY124_RUN") == "quiet-refit":
+        return quiet_refit_run(local)
     if os.environ.get("STUDY124_RUN") in ("quiet-flags", "quiet-flags-check"):
         return quiet_flags_run(local, check=os.environ["STUDY124_RUN"] == "quiet-flags-check")
     from gaia_asteroseismology.tasks import Run, Stage
@@ -258,6 +261,31 @@ def quiet_flags_run(local: bool = False, check: bool = False):
     ), description="Study 124: the quiet stars' binary and blend flags (RUWE, image multi-peak and harmonics, "
                    "non_single_star, resolved pairs) for the instrument fit's 309 638 stars"
                    + (" (cost check, two cells)" if check else ""))
+QUIET_REFIT_RUN = "dr4-quiet-refit-v0"     # the quiet stars' instrument refitted on the cluster (2026-12-07)
+
+
+def quiet_refit_run(local: bool = False):
+    """The quiet stars' instrument refitted without their binaries and blends, on the cluster (``QUIET_REFIT_RUN``;
+    ``STUDY124_RUN=quiet-refit``; Alexandre, 2026-12-07: "let's plan the quiet star fit on the cluster"). Both stages
+    are ``instrument-fit`` with bright-v0's refit settings (``--star-excess``, ``QUIET_G_EDGES``, 30-day drift bins,
+    the whole sky, no scale check) on the 309 638 quiet stars of ``QUIET_IDS``. ``unflagged`` leaves out the stars
+    ``quality_flags.binary_or_blend`` flags in ``dr4-quiet-flags-v0``'s merge (72 291, 23 %); ``all``, the control,
+    keeps them, so the two differ only by the flags and run the same code on the same machine. Sized as bright-v0's
+    instrument stage (the same stars, 2.5 h on genx with its scale check, which these skip; 67 min and about 14 GB on
+    the laptop): 1 CPU, 32 GB, 4 h each."""
+    from gaia_asteroseismology.tasks import Run, Stage
+    res = {} if local else {"partition": "genx", "cpus_per_task": 1, "mem": "32G", "time": "04:00:00",
+                            "environment": CPU_ENV}
+    opts = {"epochs": QUIET_IDS, "star_excess": True, "g_edges": ",".join(str(g) for g in QUIET_G_EDGES),
+            "drift_bin": 30.0, "iterations": 4, "no_scale_check": True}
+    return Run(QUIET_REFIT_RUN, (
+        Stage("unflagged", "instrument-fit", {**opts, "leave_out_flagged": f"{QUIET_FLAGS}/merge"}, resources=res),
+        Stage("all", "instrument-fit", opts, resources=res),
+    ), description="Study 124: the quiet stars' instrument (jitter, sky factor, outliers, drift) refitted without their "
+                   "binaries and blends (RUWE, image multi-peak, non_single_star, resolved pairs), beside the same fit "
+                   "on every quiet star")
+
+
 NOISE_BINS = 25                        # short_lag.G_EDGES × COLOUR_EDGES
 NOISE_REPLICAS = 2                     # C5: injections per bin
 NOISE_STAR_TASKS = 20                  # C6: the grid pilot's 300 stars, 15 a task (as dr4-npe-pilot-v1)
@@ -564,6 +592,53 @@ def giants_sky_noise(pairs: str = "dr4-short-lag-v2/short-lag") -> dict:
     return o
 
 
+def _giants_sky():
+    """What gwn07 and gwn08 share: the giants' measured sky (``giants_sky_noise``), each giant's reported σ, pair weights,
+    level-4 pixels with at least ``SKY_MIN_STARS`` giants, the inner plane (|b| < 10°, |ℓ| < 30°) and |b| > 20°."""
+    import glob
+
+    import astropy.units as u
+    from astropy.coordinates import SkyCoord
+
+    from gaia_asteroseismology.validation.held_out_sky import healpix_nested_radec
+    o = giants_sky_noise()
+    sid, w = o["source_id"].astype(np.int64), o["n"].astype(float)
+    sig_id, sig = [], []
+    for path in sorted(glob.glob(str(support.DATA / "runs" / "dr4-short-lag-v2" / "short-lag" / "short_lag_*.npz"))):
+        with np.load(path) as z:
+            sig_id.append(z["source_id"])
+            sig.append(z["sigma"])
+    sig_id, sig = np.concatenate(sig_id), np.concatenate(sig)
+    order = np.argsort(sig_id)
+    n_pix = 12 * 4**SKY_LEVEL
+    pix = (sid // ps.GAIA_ID_SHIFT) >> (2 * (12 - SKY_LEVEL))
+    ra, dec = healpix_nested_radec(sid // ps.GAIA_ID_SHIFT, 12)
+    g = SkyCoord(ra=ra * u.deg, dec=dec * u.deg).galactic
+    l, b = (g.l.deg + 180) % 360 - 180, g.b.deg
+    return {**o, "sid": sid, "w": w, "sigma": sig[order][np.searchsorted(sig_id[order], sid)], "pix": pix,
+            "n_pix": n_pix, "W": np.bincount(pix, w, n_pix), "good": np.bincount(pix, minlength=n_pix) >= SKY_MIN_STARS,
+            "inner": (np.abs(b) < 10) & (np.abs(l) < 30), "high": np.abs(b) > 20}
+
+
+def _pixel_mean(k, v):
+    return np.where(k["good"], np.bincount(k["pix"], k["w"] * v, k["n_pix"]) / np.maximum(k["W"], 1e-12), np.nan)
+
+
+def _inner_excess(k, v):
+    """The inner plane against |b| > 20°, pair-weighted, in per cent."""
+    w, inner, high = k["w"], k["inner"], k["high"]
+    return 100 * (np.average(v[inner], weights=w[inner]) / np.average(v[high], weights=w[high]) - 1)
+
+
+def _quiet_term(k, fit):
+    """Per giant, 1 + (j_q² − ⟨j_q²⟩_cell) / (m_cell σ²): an instrument's quiet-star sky term (its jitter j_q = j₀ e^η,
+    the cell mean removed) over the giant's measured variance (gwn07's right panel)."""
+    jq2 = fit.jitter(k["sid"], k["G"], k["bp_rp"]) ** 2
+    cell = k["cell"]
+    mean_j = np.array([np.mean(jq2[cell == c]) if np.any(cell == c) else np.nan for c in range(25)])
+    return 1.0 + (jq2 - mean_j[cell]) / (k["cell_mean"][cell] * k["sigma"] ** 2)
+
+
 def giants_vs_quiet_figure(write: bool = True) -> dict:
     """gwn07: the giants' own white noise on the sky beside what the quiet stars' sky term would impose on them (the
     design note's "The giants' own sky map"; Alexandre, 2026-12-06: "put the sky maps ... in the book"). Left, per
@@ -572,45 +647,14 @@ def giants_vs_quiet_figure(write: bool = True) -> dict:
     (``INSTRUMENT``'s jitter j_q = j₀ e^η, its cell mean removed) over each giant's measured variance, m_cell the cell's
     pair-weighted mean and σ the giant's reported error. Numbers ``gwq``: the two maps' rank correlation over pixels, and the inner
     plane (|b| < 10°, |ℓ| < 30°) against |b| > 20° in each."""
-    import glob
-
-    import astropy.units as u
     import matplotlib.pyplot as plt
-    from astropy.coordinates import SkyCoord
     from scipy.stats import spearmanr
 
     from gaia_asteroseismology.star_inference.instrument_fit import InstrumentFit
-    from gaia_asteroseismology.validation.held_out_sky import healpix_nested_radec
-    o = giants_sky_noise()
-    sid, x, w = o["source_id"].astype(np.int64), o["x"], o["n"].astype(float)
-    sig_id, sig = [], []
-    for path in sorted(glob.glob(str(support.DATA / "runs" / "dr4-short-lag-v2" / "short-lag" / "short_lag_*.npz"))):
-        with np.load(path) as z:
-            sig_id.append(z["source_id"])
-            sig.append(z["sigma"])
-    sig_id, sig = np.concatenate(sig_id), np.concatenate(sig)
-    order = np.argsort(sig_id)
-    sigma = sig[order][np.searchsorted(sig_id[order], sid)]
-    fit = InstrumentFit.from_npz(support.DATA / "runs" / INSTRUMENT)
-    jq2 = fit.jitter(sid, o["G"], o["bp_rp"]) ** 2
-    cell = o["cell"]
-    mean_j = np.array([np.mean(jq2[cell == c]) if np.any(cell == c) else np.nan for c in range(25)])
-    quiet = 1.0 + (jq2 - mean_j[cell]) / (o["cell_mean"][cell] * sigma**2)
-    n_pix = 12 * 4**SKY_LEVEL
-    pix = (sid // ps.GAIA_ID_SHIFT) >> (2 * (12 - SKY_LEVEL))
-    W = np.bincount(pix, w, n_pix)
-    good = np.bincount(pix, minlength=n_pix) >= SKY_MIN_STARS
-
-    def pixel_mean(v):
-        return np.where(good, np.bincount(pix, w * v, n_pix) / np.maximum(W, 1e-12), np.nan)
-    giants_map, quiet_map = pixel_mean(x), pixel_mean(quiet)
-    ra, dec = healpix_nested_radec(sid // ps.GAIA_ID_SHIFT, 12)
-    g = SkyCoord(ra=ra * u.deg, dec=dec * u.deg).galactic
-    l, b = (g.l.deg + 180) % 360 - 180, g.b.deg
-    inner, high = (np.abs(b) < 10) & (np.abs(l) < 30), np.abs(b) > 20
-
-    def excess(v):
-        return 100 * (np.average(v[inner], weights=w[inner]) / np.average(v[high], weights=w[high]) - 1)
+    k = _giants_sky()
+    quiet = _quiet_term(k, InstrumentFit.from_npz(support.DATA / "runs" / INSTRUMENT))
+    giants_map, quiet_map = _pixel_mean(k, k["x"]), _pixel_mean(k, quiet)
+    good = k["good"]
     rho = spearmanr(giants_map[good], quiet_map[good])[0]
     with ps.style():
         fig = plt.figure(figsize=(ps.WIDTH, 0.42 * ps.WIDTH))
@@ -619,9 +663,447 @@ def giants_vs_quiet_figure(write: bool = True) -> dict:
         ps.sky_map(fig, 122, quiet_map, "Relative white-noise variance", title="Quiet stars' sky term",
                    latitude_label=False, **kw)
         ps.save(fig, "gwn07_giants_vs_quiet_sky.pdf", write)
-    return {"gwqGiants": f"{int(sid.size):,}".replace(",", r"\,"), "gwqRho": f"{rho:.2f}",
-            "gwqInnerGiants": f"{excess(x):+.1f}", "gwqInnerQuiet": f"{excess(quiet):+.1f}",
+    return {"gwqGiants": f"{int(k['sid'].size):,}".replace(",", r"\,"), "gwqRho": f"{rho:.2f}",
+            "gwqInnerGiants": f"{_inner_excess(k, k['x']):+.1f}", "gwqInnerQuiet": f"{_inner_excess(k, quiet):+.1f}",
             "gwqPixels": str(int(good.sum()))}
+
+
+QUIET_REFIT = "dr4-quiet-refit-local"     # the laptop's refits of the quiet stars' instrument (2026-12-07; data, not committed)
+QUIET_G_EDGES = (7.5, 8.5, 9.5, 10.5, 10.8, 11.6, 12.5, 13.5)   # as bright-v0's refit (study 83's INSTRUMENT_G_EDGES)
+
+
+def quiet_flags(root=None) -> dict:
+    """The quiet stars' binary and blend flags from ``dr4-quiet-flags-v0``'s merge (``quality_flags.binary_or_blend``,
+    the rule the giants' +3.3 % used), for every star of ``QUIET_IDS`` in its order."""
+    from gaia_asteroseismology.stars.quality_flags import binary_or_blend
+    with np.load(support.DATA / "runs" / QUIET_IDS) as z:
+        sid = z["source_id"].astype(np.int64)
+    return binary_or_blend(sid, root or support.DATA / "runs" / QUIET_FLAGS / "merge")
+
+
+def quiet_refit(which: str = "unflagged", stars: int = 0, seed: int = 0, iterations: int = 4) -> Path:
+    """The quiet stars' instrument refitted on the laptop as bright-v0's refit was (``instrument-fit`` with
+    ``--star-excess``, ``QUIET_G_EDGES``, drift bins of 30 d, the whole sky; no scale check): ``which`` = ``all`` (the
+    control: today's code on the same stars, against ``INSTRUMENT``) or ``unflagged`` (without ``quiet_flags``'
+    binaries and blends). ``stars`` > 0: a random subset of that many, to time it. Writes ``instrument.npz`` and
+    ``summary.json`` under ``data/runs/QUIET_REFIT/<which>[-<stars>]/``."""
+    import json
+    import time
+    from dataclasses import replace
+
+    from gaia_asteroseismology.star_inference import instrument_fit as fit
+    from gaia_asteroseismology.tasks.instrument import epochs_windows
+    if which not in ("all", "unflagged"):
+        raise ValueError(f"which: 'all' or 'unflagged', not {which!r}")
+    t0 = time.time()
+    with np.load(support.DATA / "runs" / QUIET_IDS, allow_pickle=False) as f:
+        sid = f["source_id"].astype(np.int64)
+        keep = np.ones(sid.size, bool)
+        n_flagged = 0
+        if which == "unflagged":
+            fl = quiet_flags()
+            keep, n_flagged = ~fl["flagged"], int(fl["flagged"].sum())
+        if stars:
+            pick = np.random.default_rng(seed).choice(np.flatnonzero(keep), min(stars, int(keep.sum())), replace=False)
+            keep = np.zeros(sid.size, bool)
+            keep[pick] = True
+        rows = np.flatnonzero(keep)
+        q = fit.QuietStars(sid[rows], f["G"][rows], f["bp_rp"][rows], f["y"][rows], f["sigma"][rows],
+                           f["mask"][rows].astype(bool), f["t"][rows])
+        windows = epochs_windows(f)
+    print(f"{which}: {rows.size} quiet stars ({n_flagged} flagged left out), read in {time.time() - t0:.0f} s", flush=True)
+    m = fit.fit_instrument(q, g_edges=QUIET_G_EDGES, iterations=iterations, drift_bin=30.0, star_excess=True,
+                           log=lambda s: print(s, flush=True))
+    m = replace(m, common_windows=windows)
+    out = support.DATA / "runs" / QUIET_REFIT / (which + (f"-{stars}" if stars else ""))
+    out.mkdir(parents=True, exist_ok=True)
+    m.to_npz(out / "instrument.npz")
+    lists = lambda a: np.where(np.isfinite(a), a, None).tolist()   # noqa: E731
+    summary = {"which": which, "stars": int(rows.size), "flagged_left_out": n_flagged, "seconds": time.time() - t0,
+               "g_edges": list(QUIET_G_EDGES), "j0": lists(m.j0), "eps": lists(m.eps), "n_bin": m.n_bin.tolist(),
+               "eta_rms": float(np.sqrt(np.average(m.eta**2, weights=np.maximum(m.n_pixel, 1e-12)))),
+               "common_windows": windows}
+    (out / "summary.json").write_text(json.dumps(summary, indent=1))
+    print(f"{which}: done in {summary['seconds'] / 60:.1f} min, η rms {summary['eta_rms']:.3f}", flush=True)
+    return out
+
+
+def quiet_refit_figure(write: bool = True) -> dict:
+    """gwn08: what the quiet stars' sky term would put on the giants, fitted on every quiet star (today's code, the
+    control ``all``) and without the flagged ones (``unflagged``), beside the giants' measured sky (gwn07's left
+    panel). Numbers ``gwr``: the flagged share of the quiet stars (all; inner plane, |b| > 20°), the inner-plane excess
+    and the rank correlation with the giants' map for each fit, the η rms of each, and the control's inner-plane
+    excess against ``INSTRUMENT``'s (``gwqInnerQuiet``), which says how much of a change is the code's rather than the
+    flags'."""
+    import astropy.units as u
+    import matplotlib.pyplot as plt
+    from astropy.coordinates import SkyCoord
+    from scipy.stats import spearmanr
+
+    from gaia_asteroseismology.star_inference.instrument_fit import InstrumentFit
+    from gaia_asteroseismology.validation.held_out_sky import healpix_nested_radec
+    k = _giants_sky()
+    giants_map, good = _pixel_mean(k, k["x"]), k["good"]
+    root = support.DATA / "runs" / QUIET_REFIT
+    maps, nums = {}, {}
+    for which, word in (("all", "All"), ("unflagged", "Unflagged")):
+        fit = InstrumentFit.from_npz(root / which / "instrument.npz")
+        term = _quiet_term(k, fit)
+        maps[which] = _pixel_mean(k, term)
+        eta_rms = float(np.sqrt(np.average(fit.eta**2, weights=np.maximum(fit.n_pixel, 1e-12))))
+        nums.update({f"gwrInner{word}": f"{_inner_excess(k, term):+.1f}",
+                     f"gwrRho{word}": f"{spearmanr(giants_map[good], maps[which][good])[0]:.2f}",
+                     f"gwrEta{word}": f"{eta_rms:.3f}"})
+    fl = quiet_flags()
+    ra, dec = healpix_nested_radec(fl["source_id"] // ps.GAIA_ID_SHIFT, 12)
+    g = SkyCoord(ra=ra * u.deg, dec=dec * u.deg).galactic
+    l, b = (g.l.deg + 180) % 360 - 180, g.b.deg
+    inner, high = (np.abs(b) < 10) & (np.abs(l) < 30), np.abs(b) > 20
+    nums.update({"gwrQuiet": f"{fl['source_id'].size:,}".replace(",", r"\,"),
+                 "gwrFlagged": f"{100 * fl['flagged'].mean():.1f}",
+                 "gwrFlaggedInner": f"{100 * fl['flagged'][inner].mean():.1f}",
+                 "gwrFlaggedHigh": f"{100 * fl['flagged'][high].mean():.1f}",
+                 "gwrUnmatched": f"{int((~fl['matched']).sum()):,}".replace(",", r"\,")})
+    with ps.style():
+        fig = plt.figure(figsize=(1.5 * ps.WIDTH, 0.42 * ps.WIDTH))
+        kw = dict(cmap="RdBu_r", centre=1.0, vmin=0.7, vmax=1.3)
+        ps.sky_map(fig, 131, giants_map, "Relative white-noise variance", title="Giants, measured", **kw)
+        ps.sky_map(fig, 132, maps["all"], "Relative white-noise variance", title="Quiet stars, all",
+                   latitude_label=False, **kw)
+        ps.sky_map(fig, 133, maps["unflagged"], "Relative white-noise variance", title="Quiet stars, unflagged",
+                   latitude_label=False, **kw)
+        ps.save(fig, "gwn08_quiet_refit_sky.pdf", write)
+    if write:
+        support.replace_numbers("gwr", nums)
+    return nums
+
+
+NOISE_PROBE = "dr4-noise-scale-probe-local"     # the laptop's re-runs of the campaign's injections (2026-12-07; data)
+GH_NODES = np.polynomial.hermite_e.hermegauss(8)[0]           # pair_noise.NODES' Gauss–Hermite nodes
+
+
+def _noise_scale_bins():
+    """The campaign's 25 real bins (``fit/bin_*.json``) and 50 injections (``inject/bin_*.json``), as read."""
+    root = support.DATA / "runs" / NOISE_SCALE
+    real = [json.loads(p.read_text()) for p in sorted((root / "fit").glob("bin_*.json"))]
+    inj = [json.loads(p.read_text()) for p in sorted((root / "inject").glob("bin_*.json"))]
+    return real, inj
+
+
+def noise_scale_figures(write: bool = True) -> dict:
+    """nsc01, the real bins under M2 (s at σ_ref, c, the population's median j and the held-out var z, by G and
+    colour; open markers where the population of ln j_i is wider than 1); nsc02, the injections' ln v error at the
+    bin's 10th, 50th and 90th σ percentile with its bootstrap error (filled red: the three where j fell to zero).
+    Numbers ``nsc``: the verdict's checks, the real bins' ranges, the collapsed populations, and the injections'
+    biases and pulls. (nsc03, the probes, from ``noise_probe_figure``.)"""
+    import matplotlib.pyplot as plt
+    real, inj = _noise_scale_bins()
+    summ = json.loads((support.DATA / "runs" / NOISE_SCALE / "summary" / "summary.json").read_text())
+    verdict = json.loads((support.DATA / "runs" / NOISE_SCALE / "verdict" / "verdict.json").read_text())
+    judged = {b["bin"]: b for b in summ["bins"]}
+    G_mid = np.array([0.5 * sum(r["g_range"]) for r in real])
+    ci = np.array([r["ci"] for r in real])
+    m2 = [r["forms"]["M2"]["fit"] for r in real]
+    s = np.array([f["s_ref"] for f in m2])
+    c = np.array([f["c"] for f in m2])
+    sig_ref = np.array([r["sigma_ref"] for r in real])
+    j_ppt = np.array([f["j_rel"] for f in m2]) * sig_ref * 1e3
+    sig_j = np.array([f["sigma_j"] for f in m2])
+    var_z = np.array([r["forms"]["M2"]["c1"]["all"][0] for r in real])
+    colours = sorted({tuple(r["colour_range"]) for r in real})
+    with ps.style():
+        fig, axs = plt.subplots(1, 4, figsize=(1.6 * ps.WIDTH, 0.42 * ps.WIDTH))
+        panels = ((s, "Error scale $s$ at median $\\sigma$", "log"), (c, "Slope $c$ of $\\ln s$ in $\\ln\\sigma$", None),
+                  (np.maximum(j_ppt, 1e-3), "Median extra noise $j$ [ppt]", "log"),
+                  (var_z, "Held-out variance of $z$", None))
+        for ax, (y, label, scale) in zip(axs, panels, strict=True):
+            for k, cr in enumerate(colours):
+                m = ci == k
+                ax.plot(G_mid[m], y[m], "-", lw=1.5, color=ps.COLOURS[k])
+                wide = m & (sig_j > 1)
+                ax.plot(G_mid[m & ~wide], y[m & ~wide], "o", ms=6, color=ps.COLOURS[k],
+                        label=f"$BP-RP$ {cr[0]:.1f}--{cr[1]:.1f}")
+                ax.plot(G_mid[wide], y[wide], "o", ms=6, mfc="white", color=ps.COLOURS[k])
+            ax.set_xlabel("$G$ [mag]")
+            ax.set_ylabel(label)
+            if scale:
+                ax.set_yscale(scale)
+        axs[3].axhspan(0.97, 1.03, color="0.85", zorder=0)
+        axs[3].axhline(1.0, color="k", lw=1, ls=":")
+        h, lab = axs[0].get_legend_handles_labels()
+        fig.legend(h, lab, loc="upper center", ncol=len(colours), frameon=False, bbox_to_anchor=(0.5, 1.08))
+        ps.save(fig, "nsc01_noise_scale_fits.pdf", write)
+    rows = []
+    for r in inj:
+        f, t, m = r["forms"]["M2"]["fit"], r["truth"], r["forms"]["M2"]
+        rows.append((r["bin"], r["replica"], np.array(m["ln_v"]) - np.array(t["ln_v"]), np.array(m["ln_v_err"]),
+                     f["j_rel"] < 0.1, f, t))
+    collapsed = [x for x in rows if x[4]]
+    with ps.style():
+        fig, axs = plt.subplots(1, 3, figsize=(1.6 * ps.WIDTH, 0.42 * ps.WIDTH), sharey=True)
+        for q, ax in enumerate(axs):
+            for b, rep, dl, e, col, _, _ in rows:
+                x = b + (0.2 if rep else -0.2)
+                ax.errorbar(x, 100 * dl[q], 100 * e[q], fmt="o", ms=5, color=ps.COLOURS[3] if col else ps.COLOURS[0],
+                            mfc=ps.COLOURS[3] if col else "white", lw=1)
+            ax.axhline(0, color="k", lw=1, ls=":")
+            ax.set_xlabel("Bin ($G$ slowest, colour fastest)")
+            ax.set_title(f"{(10, 50, 90)[q]}th percentile of $\\sigma$")
+        axs[0].set_ylabel("Fitted minus true $\\ln v$ [\\%]")
+        ps.save(fig, "nsc02_noise_scale_injections.pdf", write)
+    dl = np.array([x[2] for x in rows])
+    e = np.array([x[3] for x in rows])
+    ok = np.array([not x[4] for x in rows])
+    pulls = dl / e
+    c5 = summ["c5"]
+    gains = np.array([[judged[r["bin"]]["heldout_gain_vs_m0"][f] for f in ("M1", "M2", "M3", "M4", "M5")]
+                      for r in real])
+    c3 = np.array([max(judged[r["bin"]]["c3_ratios"][:2]) for r in real])
+    worst_q = np.array([judged[r["bin"]]["c1_worst_quartile"] for r in real])
+    wide = sig_j > 5
+    c6 = verdict["c6"]
+    nums = {
+        "nscBins": str(len(real)), "nscInjections": str(len(inj)),
+        "nscPassed": str(sum(bool(v) for v in verdict["passes"].values())),
+        "nscChecks": str(len(verdict["passes"])),
+        "nscVarZLo": f"{var_z.min():.2f}", "nscVarZHi": f"{var_z.max():.2f}",
+        "nscWorstQLo": f"{100 * worst_q.min():.0f}", "nscWorstQHi": f"{100 * worst_q.max():.0f}",
+        "nscTailLo": f"{np.sort(c3)[0]:.1f}", "nscTailHi": f"{np.sort(c3)[-1]:.1f}",
+        "nscSLo": f"{s.min():.2f}", "nscSHi": f"{s.max():.1f}", "nscCLo": f"{c.min():+.2f}", "nscCHi": f"{c.max():+.2f}",
+        "nscGainMOne": f"{np.median(gains[:, 0]):.0f}", "nscGainMTwo": f"{np.median(gains[:, 1] - gains[:, 0]):.0f}",
+        "nscGainMThree": f"{np.median(gains[:, 2] - gains[:, 1]):.0f}",
+        "nscGainMFour": f"{np.median(gains[:, 3] - gains[:, 1]):.0f}",
+        "nscGainMFive": f"{np.median(gains[:, 4] - gains[:, 1]):.0f}",
+        "nscWideBins": str(int(wide.sum())), "nscWideSigLo": f"{sig_j[wide].min():.0f}",
+        "nscWideSigHi": f"{sig_j[wide].max():.0f}",
+        "nscZeroJBins": str(int(np.sum(np.array([f["j_rel"] for f in m2]) < 0.01))),
+        "nscCollapsed": str(len(collapsed)),
+        "nscBiasTen": f"{100 * np.median(dl[ok, 0]):+.1f}", "nscBiasFifty": f"{100 * np.median(dl[ok, 1]):+.1f}",
+        "nscBiasNinety": f"{100 * np.median(dl[ok, 2]):+.1f}",
+        "nscBiasTenCollapsed": f"{100 * min(x[2][0] for x in collapsed):+.0f}",
+        "nscErrFifty": f"{100 * np.median(e[:, 1]):.1f}",
+        "nscPullTen": f"{c5['ln_v_q10']['mean']:+.1f}", "nscPullFifty": f"{c5['ln_v_q50']['mean']:+.1f}",
+        "nscPullNinety": f"{c5['ln_v_q90']['mean']:+.1f}",
+        "nscWidthTen": f"{c5['ln_v_q10']['width']:.1f}", "nscWidthFifty": f"{c5['ln_v_q50']['width']:.1f}",
+        "nscWidthNinety": f"{c5['ln_v_q90']['width']:.1f}",
+        "nscPullFiftyOk": f"{np.mean(pulls[ok, 1]):+.1f}", "nscWidthFiftyOk": f"{np.std(pulls[ok, 1], ddof=1):.1f}",
+        "nscJInjLo": f"{min(x[5]['j_rel'] for x in rows if not x[4]):.2f}",
+        "nscJInjHi": f"{max(x[5]['j_rel'] for x in rows if not x[4]):.2f}",
+        "nscSigBZero": str(int(sum(x[5]["sigma_b"] < 0.05 for x in rows))),
+        "nscCSixStars": str(c6["stars"]), "nscCSixNew": f"{c6['new_chi2_median']:.3f}",
+        "nscCSixOld": f"{c6['old_chi2_median']:.3f}", "nscCSixOldFail": f"{100 * c6['old_fail_01']:.1f}",
+        "nscSkyGain": f"{verdict['sky_term']['total_gain']:.0f}", "nscSkyImproved": str(verdict["sky_term"]["bins_improved"]),
+    }
+    for k, (b, _rep, d, _e, _col, f, t) in zip(("A", "B", "C"), collapsed, strict=False):
+        nums.update({f"nscCol{k}Bin": str(b), f"nscCol{k}STrue": f"{t['s_ref']:.2f}", f"nscCol{k}SFit": f"{f['s_ref']:.2f}",
+                     f"nscCol{k}CTrue": f"{t['c']:+.2f}", f"nscCol{k}CFit": f"{f['c']:+.2f}",
+                     f"nscCol{k}Ten": f"{100 * d[0]:+.0f}", f"nscCol{k}Fifty": f"{100 * d[1]:+.0f}",
+                     f"nscCol{k}Ninety": f"{100 * d[2]:+.0f}"})
+    for key, word in (("c1_sigma_quartiles", "Quart"), ("c1_psi", "Psi"), ("c1_sky", "Sky"), ("c1_lag", "Lag"),
+                      ("c1_ecliptic", "Ecl"), ("fov", "Fov"), ("c2", "Two"), ("c3", "Three"), ("c4_ok", "Four")):
+        nums[f"nscFail{word}"] = str(sum(not judged[r["bin"]][key] for r in real))
+    five = np.array([judged[r["bin"]]["c3_ratios"][2] for r in real if r["bin"] != 4])
+    eps = np.array([f["eps"] for f in m2])
+    nums.update({"nscFiveLo": f"{five.min():.1f}", "nscFiveHi": f"{five.max():.1f}",
+                 "nscFiveBinFour": f"{judged[4]['c3_ratios'][2]:.0f}", "nscFThree": f"{summ['f3_chi2']:.0f}",
+                 "nscEpsLo": f"{100 * eps.min():.2f}", "nscEpsHi": f"{100 * eps.max():.2f}"})
+    iv = np.array([r["forms"]["M2"]["c1"]["all"][0] for r in inj])
+    it = np.array([max(r["forms"]["M2"]["c3"]["above_3"], r["forms"]["M2"]["c3"]["below_3"])
+                   / r["forms"]["M2"]["c3"]["pred_3_each_side"] for r in inj])
+    nums.update({"nscInjVarZLo": f"{iv.min():.2f}", "nscInjVarZHi": f"{iv.max():.2f}",
+                 "nscInjTailLo": f"{it.min():.1f}", "nscInjTailHi": f"{it.max():.1f}"})
+    for key, word in (("c1_worst_psi", "Psi"), ("c1_worst_sky", "Sky"), ("c1_worst_lag", "Lag"),
+                      ("c1_worst_ecliptic", "Ecl")):
+        nums[f"nscWorst{word}"] = f"{100 * max(judged[r['bin']][key] for r in real):.0f}"
+    fov = np.array([judged[r["bin"]]["fov_ln_ratio"] for r in real])
+    faint = [judged[r["bin"]] for r in real if r["g_range"][0] >= 11.6]
+    nums.update({"nscFovLo": f"{fov.min():+.2f}", "nscFovHi": f"{fov.max():+.2f}",
+                 "nscCTwoFaintLo": f"{min(j['c2_slope'] for j in faint):.1f}",
+                 "nscCTwoFaintHi": f"{max(j['c2_slope'] for j in faint):.1f}",
+                 "nscCTwoModelLo": f"{min(j['c2_model'] for j in faint):.0f}",
+                 "nscCTwoModelHi": f"{max(j['c2_model'] for j in faint):.0f}"})
+    b13 = next(r for r in real if r["bin"] == 13)["forms"]["M2"]["fit"]
+    jn = np.exp(b13["ln_j"] + b13["sigma_j"] * GH_NODES)
+    nums.update({"nscThirteenMu": f"{b13['ln_j']:.0f}", "nscThirteenSig": f"{b13['sigma_j']:.0f}",
+                 "nscThirteenJSix": f"{jn[5]:.1f}", "nscThirteenS": f"{b13['s_ref']:.1f}",
+                 "nscThirteenC": f"{b13['c']:+.2f}"})
+    nums = _signed(nums)
+    if write:
+        support.replace_numbers("nsc", nums)
+    return nums
+
+
+def _signed(nums: dict) -> dict:
+    """A leading sign as a maths sign (a hyphen otherwise)."""
+    return {k: (rf"\ensuremath{{{v[0]}}}{v[1:]}" if v[:1] in "+-" else v) for k, v in nums.items()}
+
+
+def noise_probe_numbers(write: bool = True) -> dict:
+    """Numbers ``nsp`` from the probes on disk (``NOISE_PROBE``; those not yet run are skipped): the laptop's refit
+    of injection 8 against the cluster's, injection 18 without the star signal, injection 0 without the signal and
+    without the outliers, and the cluster's L-BFGS iteration counts."""
+    root = support.DATA / "runs" / NOISE_PROBE
+
+    def rec(name, tag="free"):
+        p = root / name
+        if not p.exists():
+            return None
+        return next((json.loads(x) for x in p.read_text().splitlines() if json.loads(x)["tag"] == tag), None)
+
+    _, inj = _noise_scale_bins()
+    by_index = {r["bin"] + 25 * r["replica"]: r["forms"]["M2"] for r in inj}
+    its = [m["fit"]["iterations"] for m in by_index.values()]
+    nums = {"nspItLo": str(min(its)), "nspItHi": str(max(its))}
+    r8 = rec("inject_8_repro.jsonl")
+    if r8:
+        c8 = by_index[8]["fit"]
+        nums.update({"nspEightJLaptop": f"{r8['j_rel']:.2f}", "nspEightBLaptop": f"{r8['b_rel']:.3f}",
+                     "nspEightJCluster": f"{c8['j_rel']:.2f}", "nspEightBCluster": f"{c8['b_rel']:.1f}",
+                     "nspEightFiftyLaptop": f"{100 * r8['dlnv'][1]:+.0f}",
+                     "nspEightFiftyCluster": f"{100 * (by_index[8]['ln_v'][1] - inj[8]['truth']['ln_v'][1]):+.1f}",
+                     "nspEightDeltaNll": f"{r8['nll_train'] - c8['nll']:.0f}"})
+    for name, key in (("inject_8_signal_0.jsonl", "EightNoSig"), ("inject_0_signal_0.jsonl", "ZeroNoSig"),
+                      ("inject_0_nooutlier.jsonl", "ZeroNoOut"), ("inject_18_signal_0.jsonl", "EighteenNoSig")):
+        r = rec(name)
+        if r:
+            nums.update({f"nsp{key}J": f"{r['j_rel']:.2f}", f"nsp{key}S": f"{r['s_ref']:.2f}",
+                         f"nsp{key}STrue": f"{r['truth']['s_ref']:.2f}", f"nsp{key}C": f"{r['c']:+.2f}",
+                         f"nsp{key}CTrue": f"{r['truth']['c']:+.2f}", f"nsp{key}B": f"{r['b_rel']:.1f}",
+                         f"nsp{key}Ten": f"{100 * r['dlnv'][0]:+.1f}", f"nsp{key}Fifty": f"{100 * r['dlnv'][1]:+.1f}",
+                         f"nsp{key}Ninety": f"{100 * r['dlnv'][2]:+.1f}"})
+    for b, word in ((0, "Zero"), (13, "Thirteen")):
+        p = root / f"real_{b}.json"
+        if p.exists():
+            r = json.loads(p.read_text())
+            for way, w in (("logmean", "Log"), ("mean", "Mean")):
+                x = r[way]
+                nums.update({f"nspReal{word}{w}VarZ": f"{x.get('var_z', x.get('var_z_clipped5')):.3f}",
+                             f"nspReal{word}{w}Three": f"{100 * x['above3']:.2f}",
+                             f"nspReal{word}{w}QLo": f"{min(x['quartiles']):.2f}",
+                             f"nspReal{word}{w}QHi": f"{max(x['quartiles']):.2f}"})
+    nums = _signed(nums)
+    if write:
+        support.replace_numbers("nsp", nums)
+    return nums
+
+
+def _probe_table(b: int):
+    """Bin b's table as the campaign read it (``noise-scale-fit``: the held-out sky dropped, ≤ 6 000 stars, seed b),
+    its σ_ref, the bin's σ percentiles and the visit halves."""
+    from gaia_asteroseismology.star_inference import pair_noise as pn
+    from gaia_asteroseismology.tasks import noise_scale as ns
+    from gaia_asteroseismology.validation.held_out_sky import leave_out
+    g_range, c_range, _, _ = ns.bin_edges(b)
+    paths = [support.DATA / "runs" / "dr4-short-lag-v2" / "short-lag" / f"short_lag_{i:04d}.npz" for i in range(32)]
+    table = pn.read_bin(paths, g_range, c_range, keep=lambda s: ~leave_out(s, "test"), min_pairs=12, max_stars=6000,
+                        seed=b)
+    table["ell"] = np.zeros(table["n_stars"])                    # M2 does not use ℓ
+    sig = np.r_[table["sigma1"], table["sigma2"]]
+    half = pn.split_by_visit(table, seed=b)
+    return table, float(np.median(sig)), np.quantile(sig, ns.SIGMA_QUANTILES), half == 0, half == 1
+
+
+def noise_probe(index: int, mode: str, *args) -> list:
+    """Injection ``index`` of the campaign again on the laptop (same table, truth and seeds), M2 crossed-fitted, one
+    record per fit to ``NOISE_PROBE/inject_<index>_<mode>.jsonl``. ``mode``: ``repro``; ``signal S`` (the star signal
+    scaled by S); ``nooutlier`` (truth ε = 0); ``profile LNJ ...`` (μ_j fixed at each ln j, σ_ref units, the rest
+    fitted). Each record: the fitted globals, the training NLL, the held-out log likelihood, fitted minus true ln v at
+    the σ percentiles, the held-out var z."""
+    import time
+
+    import jax.numpy as jnp
+
+    from gaia_asteroseismology.star_inference import pair_noise as pn
+    from gaia_asteroseismology.tasks import noise_scale as ns
+    b = index % ns.N_BINS
+    table, sigma_ref, sig_q, train, test = _probe_table(b)
+    rng = np.random.default_rng(1000 + index)
+    truth = {"s_ref": float(rng.uniform(*ns.TRUTH_S)), "c": float(rng.uniform(*ns.TRUTH_C)), "j": ns.TRUTH_J,
+             "eps": ns.TRUTH_EPS}
+    if mode == "signal":
+        truth["signal"] = float(args[0])
+    if mode == "nooutlier":
+        truth["eps"] = 0.0
+    table["d"], sim = pn.simulate(table, truth, seed=2000 + index)
+    sr = sim["sigma_ref"]
+    true_lnv = np.log(truth["s_ref"] * (sig_q / sr) ** truth["c"] * sig_q ** 2 + (ns.TRUTH_J * sr) ** 2)
+    kw = {"sigma_ref": sigma_ref, "ell_ref": 0.0, "max_iter": 3000}
+    out = support.DATA / "runs" / NOISE_PROBE / f"inject_{index}_{mode}{'_' + args[0] if mode == 'signal' else ''}.jsonl"
+    out.parent.mkdir(parents=True, exist_ok=True)
+    records = []
+
+    def report(tag, f, t0, extra=None):
+        held = pn.offsets(table, f, train)
+        ev = pn.evaluate(table, f, test, train=train, offsets=held)
+        g = ns._globals(f)
+        rec = {"index": index, "bin": b, "mode": mode, "tag": tag,
+               "truth": {k: truth[k] for k in ("s_ref", "c", "j", "eps")} | {"signal": truth.get("signal", 1.0)},
+               **{k: g[k] for k in ("s_ref", "c", "j_rel", "sigma_j", "b_rel", "sigma_b", "eps")},
+               "nll_train": f["nll"], "heldout_ll": float(np.sum(ev["star_log_predictive"])),
+               "dlnv": (pn.log_v(f, sig_q) - true_lnv).tolist(),
+               "var_z": pn.cells(table, ev["z"], test, np.zeros(table["n_stars"], int))["all"][0],
+               "converged": f["converged"], "iterations": f["iterations"], "seconds": round(time.time() - t0, 1),
+               **(extra or {})}
+        records.append(rec)
+        with out.open("a") as fh:
+            fh.write(json.dumps(rec) + "\n")
+
+    t0 = time.time()
+    base = pn.fit_crossed(table, "M2", train, test, **kw)
+    report("free", base, t0)
+    if mode == "profile":
+        free = pn.FREE["M2"]
+        pn.FREE["M2"] = tuple(k for k in free if k != "mj")
+        try:
+            for lnj in map(float, args):
+                t0 = time.time()
+                start = pn._params(base)
+                start["mj"] = jnp.asarray(lnj)
+                first = pn.fit_form(table, "M2", train, start=start, **kw)
+                f = pn.fit_crossed(table, "M2", train, test, start=pn._params(first), **kw)
+                report(f"mj={lnj:+.3f}", f, t0, {"mj_fixed": lnj})
+        finally:
+            pn.FREE["M2"] = free
+    return records
+
+
+def real_probe(b: int) -> dict:
+    """Real bin b refitted under M2 as the campaign did, and its held-out z two ways: V at exp⟨ln j_i⟩, exp⟨ln b_i⟩
+    (the campaign's C1) and V at ⟨j_i²⟩, ⟨b_i⟩ (the posterior means the variance needs). Writes
+    ``NOISE_PROBE/real_<b>.json``: each way's var z (clipped at 5), the share beyond 3 and 5, the σ-quartile cells."""
+    import time
+
+    from gaia_asteroseismology.star_inference import pair_noise as pn
+    from gaia_asteroseismology.tasks import noise_scale as ns
+    t0 = time.time()
+    table, sigma_ref, _, train, test = _probe_table(b)
+    f = pn.fit_crossed(table, "M2", train, test, sigma_ref=sigma_ref, ell_ref=0.0, max_iter=3000)
+    held = pn.offsets(table, f, train)
+    ev = pn.evaluate(table, f, test, train=train, offsets=held)
+    post = np.exp(pn.star_posterior(table, f, train))
+    xn, _ = pn._nodes()
+    lnj = float(f["mj"]) + np.exp(float(f["lsj"])) * xn
+    lnb = float(f["mb"]) + np.exp(float(f["lsb"])) * xn
+    ej2 = np.sum(post.sum(axis=2) * np.exp(2 * lnj)[None, :], axis=1)
+    eb = np.sum(post.sum(axis=1) * np.exp(lnb)[None, :], axis=1)
+    idx = np.flatnonzero(test)
+    s1, s2, _, lam, _ = (a[idx] for a in pn._units(table, sigma_ref))
+    star = table["star"][idx]
+    u = pn.scale_at(f, s1 * sigma_ref, 1) * s1 ** 2 + pn.scale_at(f, s2 * sigma_ref, 2) * s2 ** 2
+    V_mean = u + 2 * ej2[star] + eb[star] * lam
+    g = ns._globals(f)
+    out = {"bin": b, "stars": table["n_stars"], "seconds": round(time.time() - t0),
+           **{k: g[k] for k in ("s_ref", "c", "j_rel", "sigma_j", "b_rel", "sigma_b", "eps")},
+           "V_ratio_median": float(np.median(V_mean / ev["V"]))}
+    for name, z in (("logmean", ev["z"]), ("mean", ev["r"] / np.sqrt(V_mean + held[1][star]))):
+        c1 = pn.cells(table, z, test, np.zeros(table["n_stars"], int))
+        out[name] = {"var_z": c1["all"][0], "above3": float(np.mean(np.abs(z) > 3)),
+                     "above5": float(np.mean(np.abs(z) > 5)),
+                     "quartiles": [x[0] for lagq in c1["sigma_quartile"] for x in lagq]}
+    p = support.DATA / "runs" / NOISE_PROBE / f"real_{b}.json"
+    p.parent.mkdir(parents=True, exist_ok=True)
+    p.write_text(json.dumps(out, indent=1))
+    return out
 
 
 ERROR_TABLE = support.DATA / "runs" / ERROR_INSTRUMENT / "errors"
@@ -768,4 +1250,15 @@ def figures(summary_dir, write_numbers: bool = True):
 
 
 if __name__ == "__main__":
-    main()
+    if sys.argv[1:2] == ["quiet-refit"]:      # python studies/124_giants_white_noise.py quiet-refit all|unflagged [N]
+        quiet_refit(sys.argv[2], stars=int(sys.argv[3]) if len(sys.argv) > 3 else 0)
+    elif sys.argv[1:2] == ["quiet-refit-figure"]:
+        quiet_refit_figure()
+    elif sys.argv[1:2] == ["noise-probe"]:     # noise-probe INDEX repro|nooutlier|signal S|profile LNJ...
+        noise_probe(int(sys.argv[2]), sys.argv[3], *sys.argv[4:])
+    elif sys.argv[1:2] == ["real-probe"]:      # real-probe BIN
+        real_probe(int(sys.argv[2]))
+    elif sys.argv[1:2] == ["noise-scale-figures"]:
+        noise_scale_figures()
+    else:
+        main()

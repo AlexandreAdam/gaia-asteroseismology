@@ -149,7 +149,7 @@ def theta_by_source(truth: dict) -> dict:
 G_ONLY = {"bands": (0,)}            # the simulator's override for G-band-only stars (no BP, no RP rows)
 
 PRESETS = {"calibrated": ChallengeConfig.calibrated, "calibrated_v2": ChallengeConfig.calibrated_v2,
-           "calibrated_v3": ChallengeConfig.calibrated_v3,
+           "calibrated_v3": ChallengeConfig.calibrated_v3, "calibrated_v4": ChallengeConfig.calibrated_v4,
            "default": ChallengeConfig,
            "matching_inference": ChallengeConfig.matching_inference}
 
@@ -254,7 +254,8 @@ def write_params(path, columns: dict, **attrs):
 INSTRUMENT_FIELDS = ("drift_rms", "drift_timescale", "drift_step_rms", "drift_residual", "drop_bad_epoch_rows",
                      "outlier_rate", "n_bad_epochs", "error_scale", "error_jitter", "noise_dof", "fov_offset_rms",
                      "blend_fraction", "blend_harmonics", "band_ratio_scatter", "jitter_range", "jitter_fit_scatter",
-                     "error_row_scatter", "error_factor_range", "outlier_rate_range")
+                     "error_row_scatter", "error_factor_range", "outlier_rate_range",
+                     "jitter_lognormal", "error_factor_lognormal", "noise_bounds")
 
 
 def write_instrument(path, challenge, config):

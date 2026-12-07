@@ -893,6 +893,265 @@ modelled. Before R5's refit on the cluster three points are open: a drift fitted
 residuals of a few to tens of $\sigma$ belong in the outlier model or in the stars' own excess; and whether the giants'
 $\varepsilon$ should come from their own epochs.
 
+\section{The giants' noise with the error scale fitted: the campaign (study 124, 2026-12-07)}\label{sec:drb_noise_scale}
+\paragraph{The question.} Within a giant, the reported error $\sigma$ of an epoch tracks its real noise, but too
+weakly: splitting each star's pairs at its median $\sigma$, the variance grows 1.5--3.5 times faster than $\sigma^2$
+(design \code{giants\_noise\_v2.md}). The noise model in use, $v=\sigma^2+j^2$ per epoch, cannot say this. The campaign
+\code{dr4-noise-scale-v0} fitted a scale $s$ on the reported variance, checked it six ways, and was to write the
+instrument giants-v2 only if every check passed. It ran on the cluster on 2026-12-07 (11 jobs, 121 tasks). \textbf{It
+failed}: \nscPassed{} of \nscChecks{} checks pass. This section gives the model exactly as fitted, the results, what
+the injections show, and the degeneracies the run uncovered.
+
+\subsection*{The model fitted}
+\paragraph{One pair.} Gaia sees a star in its two fields of view a lag $\lambda_k$ apart (106.5\,min, the ``short''
+lag, or 253.5\,min, the ``next''). Pair $k$ of star $i$ is the difference of its two epochs, field 1 minus field 2,
+$d_k=y_{k1}-y_{k2}$, with reported errors $\sigma_{k1},\sigma_{k2}$. Its density is a mixture of a Gaussian and the
+likelihood's outlier component (a Student $t$ with $\nu=1$, a Cauchy):
+\begin{equation}
+p(d_k\mid\cdot)=(1-\varepsilon)\,N\!\left(d_k;\,o_i,\,V_k\right)+\varepsilon\,t_{1}\!\left(d_k;\,o_i,\,V_k+w_k^2\right),
+\qquad w_k=\max\!\left(10\sqrt{\sigma_{k1}^2+\sigma_{k2}^2},\;0.1\right),\label{eq:drb_nsc_mixture}
+\end{equation}
+$o_i$ the star's offset between the fields, $\varepsilon$ the pairs' outlier rate. The variance is
+\begin{equation}
+V_k=s(\sigma_{k1})\,\sigma_{k1}^2+s(\sigma_{k2})\,\sigma_{k2}^2+2\,j_i^2+b_i\,\lambda_k+\mathrm{var}\,\hat o_i .
+\label{eq:drb_nsc_variance}
+\end{equation}
+The first two terms are each epoch's reported variance times the scale; $j_i$ is the star's white noise beyond them
+(instrument and star together), per epoch; $b_i\lambda_k$ is what the star's own signal adds between two epochs
+$\lambda_k$ apart, taken linear in the lag (a random walk's; zero at zero lag); $\mathrm{var}\,\hat o_i$ the offset's
+error, below. So each epoch's white-noise variance, the quantity the instrument file stores as a curve, is
+\begin{equation}
+v(\sigma)=s(\sigma)\,\sigma^2+j^2 .\label{eq:drb_nsc_v}
+\end{equation}
+
+\paragraph{The scale.} Every quantity is in units of the bin's median epoch error $\sigma_{\rm ref}$. The forms, each
+fitted on its own in every $(G,\,BP-RP)$ bin (5 by 5):
+\begin{center}
+\begin{tabular}{@{}lll@{}}
+\toprule
+form & what changes & what it tests \\
+\midrule
+M0 & $s=1$ & the model in use \\
+M1 & $s=e^{a}$ & one scale per bin \\
+M2 & $s(\sigma)=e^{a}\,(\sigma/\sigma_{\rm ref})^{c}$ & the scale depending on $\sigma$ \\
+M3 & M2, and $2j_i^2\to j_i^2\left(e^{h\cdot f(\psi_1)}+e^{h\cdot f(\psi_2)}\right)$,
+  $f=(\cos\psi,\sin\psi,\cos2\psi,\sin2\psi)$ & the scan angle $\psi$ \\
+M4 & M2, the mean of $\ln j_i$ moving as $\gamma(\ell_i-\ell_{\rm ref})$ & the stars' luminosity \\
+M5 & M2, $s\to s\,e^{-f/2}$ in field 1 and $s\,e^{+f/2}$ in field 2 & a scale per field (a check) \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+\paragraph{The stars' own terms, integrated out.} Each star has its own $j_i$ and $b_i$, drawn from log-normal
+populations whose parameters are fitted with $s$:
+\begin{equation}
+\ln j_i\sim N(\mu_j,\sigma_j^2),\qquad \ln b_i\sim N(\mu_b,\sigma_b^2).\label{eq:drb_nsc_population}
+\end{equation}
+A star's likelihood is the integral over both, done on an $8\times8$ Gauss--Hermite grid (nodes $x_m$, weights
+$\omega_m$ for a standard normal):
+\begin{equation}
+L_i=\sum_{m=1}^{8}\sum_{n=1}^{8}\omega_m\,\omega_n\prod_{k\in i}p\!\left(d_k\mid j_i=e^{\mu_j+\sigma_jx_m},\,
+b_i=e^{\mu_b+\sigma_bx_n}\right),\label{eq:drb_nsc_quadrature}
+\end{equation}
+and the bin's fit maximises $\sum_i\ln L_i$ over $(a,c,\varepsilon,\mu_j,\sigma_j,\mu_b,\sigma_b)$ (L-BFGS, in JAX).
+The bin's $j$ quoted below is the population's median $e^{\mu_j}$. (Giving each star a free $j_i$ instead had biased
+$s$ low, 1.56 for a true 2: one variance per star from about 45 pairs is the incidental-parameter problem.)
+
+\paragraph{Cross-fitting.} Each star's pairs are split in two halves by visit (an epoch shared by a short and a next
+pair is never in both). The fit sees half 0; each star's offset $\hat o_i$ comes from half 1 (the inlier-weighted mean,
+its variance $\mathrm{var}\,\hat o_i$ counting the pairs that share an epoch), and is held fixed, because an offset fitted
+on the same pairs biased $v$ 8\,\% low. The checks then judge the fit on half 1 with offsets from half 0. A held-out
+pair's standardised residual is
+\begin{equation}
+z_k=\frac{d_k-\hat o_i}{\sqrt{V_k\big|_{\ln j_i=\langle\ln j_i\rangle,\ \ln b_i=\langle\ln b_i\rangle}+\mathrm{var}\,\hat o_i}},
+\label{eq:drb_nsc_z}
+\end{equation}
+$\langle\cdot\rangle$ the star's posterior mean from half 0.
+
+\paragraph{The checks} (design \code{giants\_noise\_v2.md}; each must pass in every bin):
+C1, $\mathrm{var}(z)=1$ within 3\,\% in every cell (within-star $\sigma$ quartile, scan-angle sextant, sky fold, lag,
+ecliptic-latitude band), the chosen form beating M0 on held-out likelihood; C2, the single-epoch slope (an epoch in
+both a short and a next pair: $E[(d_{\rm s}-o)(d_{\rm n}-o)]=v(\sigma)$, regressed on $\sigma^2$ within stars) agreeing
+with the fit; C3, the rate of $|z|>3$ and $|z|>5$ within 1.5 times the mixture's prediction; C4, no lag excess growing
+with luminosity; C5, the injections (below); F3, $\ln v(\sigma_{\rm ref})$ smooth over the bins; the FoV check, M5's
+$|f|\le0.05$ or within two errors; C6, the 300 grid-pilot giants' posterior predictive checks better under the new
+noise than the old.
+
+\subsection*{The results}
+\begin{center}
+\begin{tabular}{@{}lp{0.62\textwidth}c@{}}
+\toprule
+check & what it found & bins failing (of \nscBins) \\
+\midrule
+C1, overall & $\mathrm{var}(z)$ \nscVarZLo--\nscVarZHi{} (the target $1\pm0.03$) & all \\
+C1, $\sigma$ quartiles & worst quartile off by \nscWorstQLo--\nscWorstQHi\,\% & \nscFailQuart \\
+C1, scan angle & worst sextant off by \nscWorstPsi\,\% & \nscFailPsi \\
+C1, sky folds & worst fold off by \nscWorstSky\,\% & \nscFailSky \\
+C1, lag & short against next off by up to \nscWorstLag\,\% & \nscFailLag \\
+C1, ecliptic bands & worst band off by \nscWorstEcl\,\% & \nscFailEcl \\
+C1, beats M0 & yes, every bin & 0 \\
+FoV & $f$ from \nscFovLo{} to \nscFovHi & \nscFailFov \\
+C2 & at $G>11.6$, single-epoch slopes \nscCTwoFaintLo--\nscCTwoFaintHi{} against the fit's \nscCTwoModelLo--\nscCTwoModelHi{} (to be read: below) & \nscFailTwo \\
+C3 & $|z|>3$ \nscTailLo--\nscTailHi{} times the prediction; $|z|>5$ \nscFiveLo--\nscFiveHi{} times (\nscFiveBinFour{}
+  in the reddest bright bin) & \nscFailThree \\
+C4 & a lag excess growing with luminosity & \nscFailFour \\
+F3 & $\chi^2/\mathrm{dof}=\nscFThree$ (the target ${}\le2$) & -- \\
+C5 & below & -- \\
+C6 & median $\chi^2/n$ \nscCSixNew{} against \nscCSixOld{} on \nscCSixStars{} stars & passes \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+\begin{figure}[htbp]
+\centering
+\drbFigure{1}{nsc01_noise_scale_fits}
+\caption{nsc01, the real bins under M2, by $G$ (one line per colour): the scale $s$ at the bin's median $\sigma$; its
+slope $c$; the median extra noise $j=e^{\mu_j}\sigma_{\rm ref}$ (values below $10^{-3}$\,ppt drawn at $10^{-3}$); the
+held-out $\mathrm{var}(z)$, the grey band the target. Open markers: bins where the population of $\ln j_i$ is wider than
+1.}\label{fig:drb_nsc01}
+\end{figure}
+
+\paragraph{The scale is real and large.} Every bin prefers a scale: M1 gains a median \nscGainMOne{} in held-out log
+likelihood over M0. Letting $s$ depend on $\sigma$ (M2) gains \nscGainMTwo{} more; the scan angle (M3) \nscGainMThree,
+the luminosity (M4) \nscGainMFour{} and a scale per field (M5) \nscGainMFive. So the reported errors are too small by a
+factor that grows with colour, $s$ from \nscSLo{} to \nscSHi{} (nsc01), and the giants' noise follows $\sigma$ more
+than the model in use allows. C6 agrees: on the pilot's stars the new noise fits the light curves better.
+
+\paragraph{But the fit is not calibrated.} On the held-out half, $z$ is \nscVarZLo--\nscVarZHi{} times too wide in every
+bin, and not flat in $\sigma$ (every bin fails C1's quartiles). The excess sits at moderate $|z|$: $|z|>3$ is 2--4 times
+too common, while $|z|>5$ is about as predicted. That is the signature of a variance too small for part of the pairs,
+not of missing outliers. The fitted outlier rate is \nscEpsLo--\nscEpsHi\,\% per pair. And the fitted parameters
+themselves are implausible in places: $c$ from \nscCLo{} to \nscCHi, and in the \nscZeroJBins{} bins of $G$ 10.8--11.6
+the median $j$ is zero (nsc01). The degeneracies below explain much of this.
+
+\subsection*{The injections (C5)}
+\paragraph{What was injected.} For each bin, twice, the real pairs' epochs (times, $\sigma$, scan angles, transit ids)
+were kept and their values drawn again under a known truth: $s(\sigma)$ of form M2 with $s_{\rm ref}$ uniform on 1--3 and
+$c$ on $-0.3$--$0.6$; $j=0.6\,\sigma_{\rm ref}$ for every star; an outlier epoch with probability 0.003, drawn from the
+outlier component; per star an offset and a signal,
+\begin{equation}
+K(\Delta t)=a_{\rm g}^2\,e^{-\Delta t/\tau_{\rm g}}+a_{\rm o}^2\,e^{-\Delta t/\tau_{\rm o}}\cos(2\pi\nu_{\max}\Delta t)\label{eq:drb_nsc_signal}
+\end{equation}
+with $a_{\rm g}=3383\,{\rm ppm}\,(\nu_{\max}/\mu{\rm Hz})^{-0.609}$, $a_{\rm o}=a_{\rm g}/2$, $\tau_{\rm g}=1/(2\pi\cdot0.3\,\nu_{\max})$, $\tau_{\rm o}=5/\nu_{\max}$, and
+$\nu_{\max}$ log-uniform over 1--30\,$\mu$Hz (Kallinger et al.\ 2014's granulation amplitudes, the oscillations at half).
+C5 passes if the pulls of $\ln v$ at the bin's 10th, 50th and 90th $\sigma$ percentile (fitted minus true, over the
+bootstrap error) have mean within 0.2 and width 0.7--1.3.
+
+\begin{figure}[htbp]
+\centering
+\drbFigure{1}{nsc02_noise_scale_injections}
+\caption{nsc02, the \nscInjections{} injections: fitted minus true $\ln v$ at the bin's 10th, 50th and 90th percentile
+of $\sigma$, with the bootstrap error (8 draws over stars). Filled red: the \nscCollapsed{} fits where $j$ went to
+zero.}\label{fig:drb_nsc02}
+\end{figure}
+
+\paragraph{What went wrong.} Two things, of different kinds (nsc02).
+\begin{enumerate}
+\item \textbf{A small bias everywhere.} In the fits that kept $j$, $v$ comes out low by a median \nscBiasTen\,\%,
+\nscBiasFifty\,\% and \nscBiasNinety\,\% at the three percentiles, against bootstrap errors of about \nscErrFifty\,\%. The
+pulls' means are \nscPullTen, \nscPullFifty{} and \nscPullNinety{} and their widths \nscWidthTen, \nscWidthFifty{} and
+\nscWidthNinety: the errors are honest about the scatter, the bias is several of them. $j$ itself is recovered in
+these fits, \nscJInjLo--\nscJInjHi{} against 0.6.
+\item \textbf{$j$ falls to zero in \nscCollapsed{} of \nscInjections.} Then $s$ rises and $c$ falls to make up for it
+(bin \nscColABin: $s$ \nscColASTrue{}$\to$\nscColASFit, $c$ \nscColACTrue{}$\to$\nscColACFit), $v$ stays right where
+the bin has most epochs (\nscColANinety\,\% at the 90th percentile, \nscColAFifty\,\% at the median) and goes wrong at
+the low-$\sigma$ end (\nscColATen\,\%), where $j^2$ matters most. These three alone make the 10th percentile's pulls as
+wide as \nscWidthTen.
+\end{enumerate}
+
+\subsection*{The degeneracies}
+\paragraph{1. The scale's slope and the extra noise, $c$ and $j$.} Within a bin, $\sigma$ spans a factor 2--4, and over
+that range both $c$ and $j$ only bend $v(\sigma)$ away from $\sigma^2$. The local slope of $\ln v$ in $\ln\sigma$ is
+\begin{equation}
+\frac{d\ln v}{d\ln\sigma}=(2+c)\,\frac{s\sigma^2}{s\sigma^2+j^2},\label{eq:drb_nsc_slope}
+\end{equation}
+so a lower $c$ does what a larger $j$ does: it flattens $v$. Over a narrow range the data fix $v$'s level and slope at
+the bin's typical $\sigma$, two numbers, with three parameters $(a,c,j)$ to set them; the curvature that would separate
+$c$ from $j$ is weakly measured. The likelihood therefore has a ridge along which $(a,c,j)$ trade at nearly constant
+$v$ near the median $\sigma$, and $v$ at the ends of the range moves along it. The injections fell off it to $j=0$ three
+times, and the real data sit at $j=0$ in the \nscZeroJBins{} bins of $G$ 10.8--11.6, where $c$ is negative
+(\nscThirteenC{} in $BP-RP$ 2.5--3.2) to make up the flattening. That is the bin whose $\sigma$ spans the widest range
+(the gating changes within it), so there the trade is not harmless.
+Removing the star signal does not remove the trade: injection 18 drawn again without any signal still lands at
+$j=\nspEighteenNoSigJ$ (true 0.6), $s=\nspEighteenNoSigS$ (true \nspEighteenNoSigSTrue), $c=\nspEighteenNoSigC$ (true
+\nspEighteenNoSigCTrue), and $v$ \nspEighteenNoSigTen\,\% off at the 10th percentile. \textbf{Pending}: the profile of the
+likelihood in $\mu_j$ on injection 0 (the fit redone with $\mu_j$ held at $\ln 0.6$, $\ln 0.3$, $\ln 0.1$ and
+$\ln 0.01$), which says whether $j=0$ is as likely as the truth (a flat ridge) or less likely (the optimiser stopping
+early, next).
+
+\paragraph{2. The extra noise and the lag term, $j$ and $b$.} In Eq.~\ref{eq:drb_nsc_variance}, $2j_i^2$ is the same at
+both lags and $b_i\lambda_k$ grows with the lag. With two lags only, they are told apart by the difference between the
+short and the next pairs alone, and that difference is also where the star's signal and the pairs' unequal numbers (about
+two short for one next) sit. The fits use both directions of the trade. Injection 18 without any signal put
+$b=\nspEighteenNoSigB$ (true 0) in place of $j$. Injection 8, refitted on the laptop with the same code, data and seeds,
+went the other way: $j=\nspEightJLaptop$, $b=\nspEightBLaptop$, and $v$ \nspEightFiftyLaptop\,\% high at the median,
+where the cluster had found $j=\nspEightJCluster$, $b=\nspEightBCluster$ and $v$ \nspEightFiftyCluster\,\%. The
+laptop's point is \nspEightDeltaNll{} worse in log likelihood than the cluster's, so it is not a second optimum: the fit
+stopped early. The stopping rule is on the gradient of the mean log likelihood per pair ($10^{-6}$), which is small
+along a ridge, and the injections' fits stopped after \nspItLo--\nspItHi{} iterations. Without the signal, injection 8
+is recovered ($j=\nspEightNoSigJ$, $b=\nspEightNoSigB$, $v$ within \nspEightNoSigFifty\,\% at the median).
+
+\paragraph{3. The population's width and its quadrature, $\mu_j$ and $\sigma_j$.} Eq.~\ref{eq:drb_nsc_quadrature}
+integrates the population exactly only while $p(d\mid j)$ varies slowly between nodes. In four bins of $G$ 10.8--11.6 the
+fit found $\sigma_j$ of \nscWideSigLo--\nscWideSigHi{} (in $\ln j$). With $\sigma_j=\nscThirteenSig$ and
+$\mu_j=\nscThirteenMu$ (bin 13), the eight nodes put $j$ at $10^{-48}$, $10^{-37}$, $10^{-27}$, $10^{-18}$, $10^{-9}$,
+\nscThirteenJSix, $10^{10}$ and $10^{21}$ times $\sigma_{\rm ref}$. The population is no longer log-normal: it is a
+mixture with fixed weights, 87\,\% of stars with no extra noise, 12\,\% at $j=\nscThirteenJSix\,\sigma_{\rm ref}$ and
+1\,\% with a variance so large that their pairs carry nothing. The scale then carries the white noise of most stars
+($s=\nscThirteenS$), and the last nodes act as an outlier class for whole stars, which competes with $\varepsilon$. The
+same happens, milder, in two more bins (open markers in nsc01). The trade between a wide population and a small $\mu_j$
+is a ridge too: only the mixture of a few node values is measured, not $\mu_j$ and $\sigma_j$.
+
+\paragraph{4. The held-out residuals and the stars' posteriors.} Eq.~\ref{eq:drb_nsc_z} puts each star at
+$\exp\langle\ln j_i\rangle$ and $\exp\langle\ln b_i\rangle$. For a wide posterior these sit below the means of $j_i^2$
+and $b_i$ that the variance needs ($e^{\langle\ln x\rangle}\le\langle x\rangle$), so $V_k$ is understated and
+$\mathrm{var}(z)$ overstated, most where a star's terms are least measured. This is a fault of the check, not of the fit.
+Real bins 0 and 13, refitted on the laptop and their $z$ computed both ways:
+\begin{center}
+\begin{tabular}{@{}lcccc@{}}
+\toprule
+& \multicolumn{2}{c}{bin 0 ($G$ 8--9.5, bluest)} & \multicolumn{2}{c}{bin 13 ($G$ 10.8--11.6, $BP-RP$ 2.5--3.2)} \\
+$V$ at & $\exp\langle\ln\cdot\rangle$ (C1) & $\langle\cdot\rangle$ & $\exp\langle\ln\cdot\rangle$ (C1) & $\langle\cdot\rangle$ \\
+\midrule
+$\mathrm{var}(z)$ & \nspRealZeroLogVarZ & \nspRealZeroMeanVarZ & \nspRealThirteenLogVarZ & \nspRealThirteenMeanVarZ \\
+$|z|>3$ [\%] & \nspRealZeroLogThree & \nspRealZeroMeanThree & \nspRealThirteenLogThree & \nspRealThirteenMeanThree \\
+$\sigma$-quartile cells & \nspRealZeroLogQLo--\nspRealZeroLogQHi & \nspRealZeroMeanQLo--\nspRealZeroMeanQHi
+  & \nspRealThirteenLogQLo--\nspRealThirteenLogQHi & \nspRealThirteenMeanQLo--\nspRealThirteenMeanQHi \\
+\bottomrule
+\end{tabular}
+\end{center}
+With the posterior means the overall $\mathrm{var}(z)$ is 1 within 1\,\%: C1's overall failure is the check's. Two things
+remain: the $\sigma$ quartiles are still not flat (the fitted $s(\sigma)$ is wrong in shape, degeneracy 1), and $|z|>3$ is
+still 2--3.5 times a Gaussian's 0.27\,\% with a fitted $\varepsilon$ near zero. Two bins; the other 23 are to be redone the
+same way.
+
+\paragraph{What the injections miss.} On injected data the same code gives $\mathrm{var}(z)$ \nscInjVarZLo--\nscInjVarZHi{} and $|z|>3$
+\nscInjTailLo--\nscInjTailHi{} times the prediction; on the real data \nscVarZLo--\nscVarZHi{} and two to four times the 3$\sigma$ tails. The injection has one $j$
+for every star and a signal with known shape. The real giants have $j_i$ that differ (and that the population fails to
+describe, degeneracy 3), and C3's excess between 3 and 5$\sigma$ says some of their pairs have a variance well above the
+model's.
+
+\paragraph{Where the small bias comes from.} On injection 0, without the star signal $v$ is off by
+\nspZeroNoSigTen, \nspZeroNoSigFifty{} and \nspZeroNoSigNinety\,\% at the three percentiles; without the outliers but
+with the signal, by \nspZeroNoOutTen, \nspZeroNoOutFifty{} and \nspZeroNoOutNinety\,\%, with $b=\nspZeroNoOutB$. So
+the signal, not the outliers, pulls $v$ low. A reason: the model's signal term is linear in the lag, but the injected
+oscillations, slow against the lags, add a variance growing as $\lambda^2$. A straight line through the two lags then
+meets zero lag below zero, and $j^2$ pays for it. One injection is not a measurement. \textbf{Pending}: the same on more
+bins.
+
+\paragraph{C2 disagrees with the fit, and is not yet read.} The single-epoch test needs no model of the star: an epoch
+in both a short and a next pair has $E[(d_{\rm s}-o)(d_{\rm n}-o)]=v(\sigma)$ plus a constant per star. Above
+$G=11.6$ its slopes on $\sigma^2$ sit near 0.2--1.5 in most bins, where the pair fit's are several times larger. If it
+holds, it says the scale the pairs find is not in single epochs. Its code and units are to be checked before it is
+read either way.
+
+\paragraph{What follows.} giants-v2 is not written; every pilot stays on giants-v1. Before a second campaign:
+(i) C1's $z$ with the posterior means of $j_i^2$ and $b_i$; (ii) the populations on a fixed grid in $\ln j$ wide enough
+for the stars (or a bounded $\sigma_j$), so that the quadrature stays an integral; (iii) one of $c$ and $j$ fixed or given
+a prior where $\sigma$'s range is narrow, or $v(\sigma)$ fitted directly as the curve the instrument stores, since the
+instrument uses only $v$; (iv) a stopping rule that does not halt on a ridge (the total log likelihood's gradient, or the parameters' change), and
+each fit started from more than one point; (v) the injections with $j_i$ that differ between stars, as the real ones do.
+
 \section{What DR4 itself says of the stars that are not quiet (study 111)}\label{sec:drb_dr4_flags}
 Study 108 found \drbCatStars{} of the quiet stars not quiet; study 111 looked each of them up in DR4's own tables on the
 mirror: the variability tables (its summary, classifier, eclipsing-binary models and the others), the non-single-star

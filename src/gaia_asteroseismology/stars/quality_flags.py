@@ -17,6 +17,12 @@ and the parallax. Two kinds of star break this.
   contaminates L (2MASS's K_s, ~2" resolution) needs its separation and magnitude, not read yet; until then RUWE and
   the double peaks catch the close blends (the dusty star had both).
 
+**The instrument's quiet stars** use a stricter rule (``binary_or_blend``; study 124, design ``giants_noise_v2.md``,
+"The giants' own sky map"): a quiet star is left out of the instrument fit if any of RUWE > ``RUWE_MAX``, two peaks in
+more than ``MULTI_PEAK_MAX`` per cent of image fits, ``non_single_star`` > 0, or a row of ``NssMultiplicity``. A
+companion's light or motion read as the instrument's white noise would put the stars' own pairs into the jitter and
+its sky map, so here a resolved pair counts.
+
 A third kind breaks the radial velocities, not (ℓ̂, τ̂):
 
 * **RVs from the combined spectrum** (DR4's ``rv_single_method_used = 2``): for faint RVS spectra DR4 measures one
@@ -144,3 +150,45 @@ def excluded(source_id, quality: dict, mask: int = LAW_EXCLUDE) -> np.ndarray:
     r = row_of(sid, quality["source_id"])
     f = np.where(r >= 0, np.asarray(quality["flags"], np.int64)[np.maximum(r, 0)], 0)
     return (f & int(mask)) > 0
+
+
+QUIET_FLAG_FILES = ("AllSourceAstrometry", "AllSourceFlags", "NssMultiplicity")    # ``mirror-match-merge``'s files
+
+
+def _numeric(a) -> np.ndarray:
+    """A merged column as floats; text cells that are not numbers become NaN."""
+    a = np.asarray(a)
+    if a.dtype.kind in "fiub":
+        return a.astype(float)
+    out = np.full(a.shape, np.nan)
+    for i, x in enumerate(a.astype(str)):
+        try:
+            out[i] = float(x)
+        except ValueError:
+            pass
+    return out
+
+
+def binary_or_blend(source_id, merge_dir) -> dict:
+    """The instrument's quiet-star rule (module docstring) on ``mirror-match-merge``'s files in ``merge_dir``
+    (``QUIET_FLAG_FILES``, each ``<name>.npz`` with ``source_id`` and its columns; a star a file lacks gets none of its
+    signs). Returns, for ``source_id`` in its order, ``flagged``, each sign (``ruwe``, ``multi_peak``,
+    ``non_single_star``, ``resolved_pair``) and ``matched`` (any file holds the star)."""
+    from pathlib import Path
+    sid = np.asarray(source_id, np.int64)
+    cols = {c: np.full(sid.size, np.nan) for c in ("ruwe", "ipd_frac_multi_peak", "non_single_star")}
+    matched, pair = np.zeros(sid.size, bool), np.zeros(sid.size, bool)
+    for name in QUIET_FLAG_FILES:
+        with np.load(Path(merge_dir) / f"{name}.npz", allow_pickle=False) as z:
+            r = row_of(sid, z["source_id"])
+            hit = r >= 0
+            matched |= hit
+            if name == "NssMultiplicity":
+                pair |= hit
+            for c, v in cols.items():
+                if c in z.files:
+                    fill = hit & np.isnan(v)
+                    v[fill] = _numeric(z[c])[r[fill]]
+    signs = {"ruwe": cols["ruwe"] > RUWE_MAX, "multi_peak": cols["ipd_frac_multi_peak"] > MULTI_PEAK_MAX,
+             "non_single_star": cols["non_single_star"] > 0, "resolved_pair": pair}
+    return {"source_id": sid, "flagged": np.logical_or.reduce(list(signs.values())), "matched": matched, **signs}

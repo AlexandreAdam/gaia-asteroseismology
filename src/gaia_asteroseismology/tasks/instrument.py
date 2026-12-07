@@ -9,7 +9,8 @@ A46; T1.18's campaign).
   mixture (``fit_instrument``'s docstring), each bin's share of variable stars in the summary. Writes ``instrument.npz`` (the likelihood's input,
   ``InstrumentFit.from_npz``) and ``summary.json``, both recording the common windows' version the epochs' clean-up dropped
   (``common_windows``: the epochs file's, or read from its times for a file from before T1.28 R5); ``--no-sky`` fits j₀ alone. Unless ``--no-scale-check``, a second fit with the error
-  scale s free per bin, the check A46 keeps; its s and σ(log s) go to the summary only.
+  scale s free per bin, the check A46 keeps; its s and σ(log s) go to the summary only. ``--leave-out-flagged M``: the
+  stars ``stars.quality_flags.binary_or_blend`` flags in the merged DR4 flags M are left out (their count in the summary).
 
 * ``quiet-epochs --clean D --batches N``: DR4's quiet stars' clean files (``epochs-to-clean`` over the quiet sample's
   raw batches, k = 0 … N − 1; batches with no clean file are skipped by their summary, none is listed) into the format
@@ -58,14 +59,15 @@ from .registry import task
 @task("instrument-fit")
 def instrument_fit(ctx, epochs: str = "", iterations: int = 4, tau: float = 0.5, no_sky: bool = False,
                    no_scale_check: bool = False, min_stars: int = 20, drift_bin: float = 30.0,
-                   star_excess: bool = False, g_edges: str = "", hold_out_sky: str = TAKE_ALL):
+                   star_excess: bool = False, g_edges: str = "", hold_out_sky: str = TAKE_ALL, leave_out_flagged: str = ""):
     """The fit of the module docstring. ``g_edges``: the G bins' edges, comma-separated (default ``G_EDGES``; DR4's
     refit splits G 10.5–11.5 at 10.8 and 11.6 around the window-and-gating feature, 2026-12-03). ``hold_out_sky``: the
     quiet stars of that region left out (``held_out_sky.leave_out``). Its default takes the whole sky (Alexandre,
     2026-12-05): the fit calibrates the instrument, not the stars, so it leaks nothing about the law; the held-out
     pixels need their own calibration; and the jitter map still carries some physics, which the whole sky helps to
     separate from the instrument (design/single_source_of_truth.md, decision 4). Every task that measures or fits
-    the stars leaves the held-out sky out by default."""
+    the stars leaves the held-out sky out by default. ``leave_out_flagged``: a ``mirror-match-merge`` directory of the
+    quiet stars' DR4 flags; the stars ``quality_flags.binary_or_blend`` flags are left out (study 124, 2026-12-07)."""
     from ..star_inference import instrument_fit as fit
     from ..validation.held_out_sky import leave_out
     if not epochs:
@@ -76,6 +78,13 @@ def instrument_fit(ctx, epochs: str = "", iterations: int = 4, tau: float = 0.5,
                                f["t"] if "t" in f.files else None)
         windows = epochs_windows(f)
     held = leave_out(stars.source_id, hold_out_sky)
+    flagged = np.zeros(held.size, bool)
+    if leave_out_flagged:
+        from ..stars.quality_flags import binary_or_blend
+        flag_dir = Path(leave_out_flagged) if Path(leave_out_flagged).is_absolute() else \
+            Path(ctx.output_root).parent / leave_out_flagged
+        flagged = binary_or_blend(stars.source_id, flag_dir)["flagged"] & ~held
+        held = held | flagged
     if held.any():
         stars = fit.QuietStars(*(None if a is None else np.asarray(a)[~held] for a in (
             stars.source_id, stars.G, stars.colour, stars.y, stars.sigma, stars.mask, stars.t)))
@@ -87,7 +96,8 @@ def instrument_fit(ctx, epochs: str = "", iterations: int = 4, tau: float = 0.5,
     ctx.output_dir.mkdir(parents=True, exist_ok=True)
     m.to_npz(ctx.output_dir / "instrument.npz")
     lists = lambda a: np.where(np.isfinite(a), a, None).tolist()   # noqa: E731
-    out = {"stars": int(stars.source_id.size), "common_windows": windows, "held_out": int(held.sum()), "hold_out_sky": hold_out_sky, "g_edges": m.g_edges.tolist(), "colour_edges": lists(m.colour_edges),
+    out = {"stars": int(stars.source_id.size), "common_windows": windows, "held_out": int((held & ~flagged).sum()),
+           "flagged_left_out": int(flagged.sum()), "leave_out_flagged": leave_out_flagged, "hold_out_sky": hold_out_sky, "g_edges": m.g_edges.tolist(), "colour_edges": lists(m.colour_edges),
            "j0": lists(m.j0), "j0_error_log": lists(m.j0_error), "eps": lists(m.eps), "n_bin": m.n_bin.tolist(),
            "pixels_with_stars": int((m.n_pixel > 0).sum()),
            "eta_rms": float(np.sqrt(np.average(m.eta**2, weights=np.maximum(m.n_pixel, 1e-12)))),

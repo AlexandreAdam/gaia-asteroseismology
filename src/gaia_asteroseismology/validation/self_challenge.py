@@ -59,6 +59,11 @@ code                   math        meaning
 ``error_factor_range`` —           if set, each star's σ_G(G) scaled by a factor log-uniform on this range (DR4's
                                    error curve unknown: register row F3)
 ``outlier_rate_range`` —           if set, each star's ε drawn log-uniform on this range (replaces ``outlier_rate``)
+``jitter_lognormal``   (m, s_ln)   if set, each star's true jitter log-normal, median m, log-scatter s_ln, truncated to
+                                   ``noise_bounds`` (replaces ``jitter_range``; the v4 stream, PLAN T1.30 (e))
+``error_factor_lognormal`` (m, s_ln)  if set, each star's σ_G(G) scaled by a log-normal factor, the scaled error
+                                   truncated to ``noise_bounds`` (replaces ``error_factor_range``; v4)
+``noise_bounds``       —           the truncation of the two log-normal draws [relative flux]
 ``blend_prior``        p(q, ρ)     if set, each star's blend drawn from its physical prior (``simulation.blend_prior``:
                                    bound companions by the giant's L, chance alignments by G and latitude), replacing
                                    ``blend_fraction``, ``blend_separation`` and ``blend_flux_ratio``
@@ -151,6 +156,9 @@ class ChallengeConfig:
     outlier_rate_range: tuple | None = None   # each star's ε, log-uniform (v2; replaces outlier_rate)
     blend_prior: object = None            # a simulation.blend_prior.BlendPrior: each star's own blend (v2)
     scan_floor: object = None             # a simulation.blend_prior.ScanFloor: the instrument's ψ harmonics (v3)
+    jitter_lognormal: tuple | None = None     # (median, σ_ln): each star's true jitter (v4; replaces jitter_range)
+    error_factor_lognormal: tuple | None = None   # (median, σ_ln): each star's σ_G(G) factor (v4)
+    noise_bounds: tuple = (1e-4, 3e-2)    # the log-normal draws truncated to 0.1–30 ppt
 
     def __post_init__(self):
         if self.mode_prior not in ("broad", "jeffreys"):
@@ -197,6 +205,27 @@ class ChallengeConfig:
         109), beside its physical blend."""
         from ..simulation.blend_prior import ScanFloor
         return cls.calibrated_v2(**{"error_factor_range": (0.15, 1.2), "scan_floor": ScanFloor(), **kw})
+
+    @classmethod
+    def calibrated_v4(cls, **kw) -> ChallengeConfig:
+        """The v4 stream (PLAN T1.30 (e), 2026-12-07; Alexandre, 2026-12-06: the noise range widened for the bulge's
+        redder, noisier giants, and drawn log-normal "not uniform over the noise range"): ``calibrated_v3`` with each
+        star's jitter log-normal, median 0.8 ppt, σ_ln 0.9 (twice the giants' 0.47), and its error curve times a
+        log-normal factor, median 0.30, σ_ln 0.35, both truncated to 0.1–30 ppt. The giants' white noise (short-lag
+        pairs, 711 276 stars) is log-normal in its core (median 0.90 ppt) with heavier tails (99.9th percentile 6.8 ppt,
+        11.6 for BP − RP > 3.2); these draws give 0.39–6.5 ppt from the 1st to the 99th percentile (99.9th: 12.9)."""
+        return cls.calibrated_v3(**{"jitter_range": None, "error_factor_range": None,
+                                    "jitter_lognormal": (8e-4, 0.9), "error_factor_lognormal": (0.30, 0.35), **kw})
+
+
+def truncated_lognormal(rng, median: float, sigma_ln: float, lo: float, hi: float) -> float:
+    """One draw of a log-normal (median, σ_ln) truncated to [lo, hi], by the inverse CDF: ln x = ln m + σ_ln Φ⁻¹(u),
+    u uniform on [Φ(a), Φ(b)], a, b the bounds' standard scores. A single uniform per draw, so the stream's random
+    sequence does not depend on how often a rejection would have fired."""
+    from scipy.special import ndtr, ndtri
+    a, b = (np.log(lo) - np.log(median)) / sigma_ln, (np.log(hi) - np.log(median)) / sigma_ln
+    u = rng.uniform(ndtr(a), ndtr(b))
+    return float(median * np.exp(sigma_ln * ndtri(u)))
 
 
 @dataclass(frozen=True)
@@ -291,12 +320,20 @@ def draw_challenge(config: ChallengeConfig, rng) -> Challenge:
             components.append(drift)
         jitter = config.sky_jitter(src.u) if config.sky_jitter is not None else config.error_jitter
         extra = {}
-        if config.jitter_range is not None:                 # v2: each star's own jitter, and what a fit gives of it
-            jitter = float(np.exp(rng.uniform(*np.log(config.jitter_range))))
+        if config.jitter_lognormal is not None or config.jitter_range is not None:   # v2: each star's own jitter,
+            if config.jitter_lognormal is not None:                                      # and what a fit gives of it
+                jitter = truncated_lognormal(rng, *config.jitter_lognormal, *config.noise_bounds)
+            else:
+                jitter = float(np.exp(rng.uniform(*np.log(config.jitter_range))))
             extra["jitter_fit"] = float(jitter * np.exp(config.jitter_fit_scatter * rng.standard_normal()))
         error_model = ErrorModel(config.error_scale, jitter, config.noise_dof)
         sigma_g = float(relative_error(per_transit_error(g_mag[j])))
-        if config.error_factor_range is not None:
+        if config.error_factor_lognormal is not None:       # v4: the scaled error itself truncated to the bounds
+            m, s_ln = config.error_factor_lognormal
+            lo, hi = config.noise_bounds
+            extra["error_factor"] = truncated_lognormal(rng, m, s_ln, lo / sigma_g, hi / sigma_g)
+            sigma_g *= extra["error_factor"]
+        elif config.error_factor_range is not None:
             extra["error_factor"] = float(np.exp(rng.uniform(*np.log(config.error_factor_range))))
             sigma_g *= extra["error_factor"]
         star_outliers = row_outliers

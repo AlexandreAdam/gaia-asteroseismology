@@ -67,12 +67,26 @@ as two chained stages under the 24 h limit (``one-a``, then ``one-b`` continuing
 prior), so v1's two modes are scored against v0's two networks on identical validation stars (the validation records
 each mode's loss apart). 2 jobs, worst 48 A100-hours and 1 584 CPU-hours, expected ~37 A100-hours; ~2.6 GB on ceph.
 
+**v2, the noise widened and drawn log-normal** (``NETWORK_DR4_RUN=v2``, ``network-dr4-v2``; PLAN T1.30 (e);
+Alexandre, 2026-12-06: "stars in the bulge will be redder and likely noisier ... at least one last retraining", the draws
+"not uniform over the noise range, rather something like a log normal"). v1's recipe (the conditioned network, 15 %
+null populations, 10⁶ steps as ``one-a`` then ``one-b``) on the v4 stream (``calibrated_v4``): each star's jitter
+log-normal, median 0.8 ppt, σ_ln 0.9, its error curve times a log-normal factor, median 0.30, σ_ln 0.35, both truncated
+to 0.1–30 ppt; a white noise of 0.41–6.6 ppt from the 1st to the 99th percentile (99.9th 13 ppt; v3: 0.34–3.7, 99th
+3.2), against the giants' 99.9th percentile of 6.8 ppt (11.6 for BP − RP > 3.2). Its own validation set, drawn under
+v4 (v0's has v3's noise), from a library rebuilt with v0's seed (the same positions and lunes; ``source_run`` names one
+run for both). Stages: ``library`` (genx, 30 min), ``validation`` (10 genx tasks, 30 min), ``one-a`` and ``one-b`` as
+v1's (1 A100 80 GB, 33 CPUs, 64 GB, 24 h each). 4 jobs, 13 tasks; worst 48 A100-hours and 1 590 CPU-hours, expected
+~37 A100-hours (v1's rate); ~3 GB on ceph (library ~100 MB, validation ~400 MB, checkpoints and snapshots ~2.6 GB).
+
 Usage (Alexandre submits; plan on the machine that submits; the code committed and pushed first):
 
     gaia-seismo-jobs plan studies/119_network_dr4.py --machine rusty
     gaia-seismo-jobs submit network-dr4-v0 --context --resources
     NETWORK_DR4_RUN=v1 gaia-seismo-jobs plan studies/119_network_dr4.py --machine rusty    # one network, dropout
     gaia-seismo-jobs submit network-dr4-v1 --context --resources
+    NETWORK_DR4_RUN=v2 gaia-seismo-jobs plan studies/119_network_dr4.py --machine rusty    # v4 stream, log-normal
+    gaia-seismo-jobs submit network-dr4-v2 --context --resources
 """
 from __future__ import annotations
 
@@ -118,10 +132,35 @@ def run_v1(local: bool = False):
                    "unguided network too), 10^6 steps in two stages, v0's library and validation")
 
 
+NAME_V2 = "network-dr4-v2"
+PRESET_V2 = "calibrated_v4"     # the jitter and error factor log-normal, truncated to 0.1–30 ppt (PLAN T1.30 (e))
+
+
+def run_v2(local: bool = False):
+    """v2 (module docstring): v1's recipe on the v4 stream, with its own library (v0's seed) and v4 validation set."""
+    from gaia_asteroseismology.tasks import Run, Stage
+    res = (lambda r: {}) if local else (lambda r: r)
+    n_positions, count, n_stars = (200, 1, 8) if local else (N_POSITIONS, N_SHARDS, N_PER_SHARD)
+    data = (Stage("library", "epoch-library", {"n_positions": n_positions, "seed": SEED}, resources=res(GENX)),
+            Stage("validation", "training-set", {"n_stars": n_stars, "seed": SEED + 101, "split": "validation",
+                                                 "library_stage": "library", "preset": PRESET_V2, **MODEL_SET},
+                  count=count, resources=res(GENX), depends_on=("library",)))
+    train = {**TRAIN, **(TINY if local else {}), "preset": PRESET_V2, "population": True,
+             "population_null": POPULATION_NULL, "steps": 8 if local else STEPS_V1}
+    return Run(NAME_V2, data + (
+        Stage("one-a", "train-posterior", train, resources=res(TRAIN_GPU), depends_on=("library", "validation")),
+        Stage("one-b", "train-posterior", {**train, "model_stage": "one-a"}, resources=res(TRAIN_GPU),
+              depends_on=("one-a",)),
+    ), description="Study 119 v2: v1's network (conditioned, 15 % null populations, 10^6 steps in two stages) on the "
+                   "v4 stream: the jitter and error factor log-normal, truncated to 0.1-30 ppt; its own v4 validation")
+
+
 def run(local: bool = False):
     import os
     if os.environ.get("NETWORK_DR4_RUN") == "v1":
         return run_v1(local)
+    if os.environ.get("NETWORK_DR4_RUN") == "v2":
+        return run_v2(local)
     from gaia_asteroseismology.tasks import Run, Stage
     res = (lambda r: {}) if local else (lambda r: r)
     n_positions, count, n_stars = (200, 1, 8) if local else (N_POSITIONS, N_SHARDS, N_PER_SHARD)

@@ -198,6 +198,26 @@ def test_study_119_v1_is_one_network_with_the_null_population_in_two_chained_sta
     assert a.config["prior"] == "t1-dr4" and a.config["context"] == "rows"
 
 
+def test_study_119_v2_trains_v1_s_network_on_the_v4_stream_with_its_own_validation():
+    """v2's run (PLAN T1.30 (e)): v1's recipe on ``calibrated_v4``, a library rebuilt with v0's seed and a validation set
+    drawn under v4, both trainings reading them from v2's own run."""
+    import importlib.util
+    from pathlib import Path
+    spec = importlib.util.spec_from_file_location("s119", Path(__file__).parent.parent / "studies" / "119_network_dr4.py")
+    s119 = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(s119)
+    run = s119.run_v2()
+    st = {s.name: s for s in run.stages}
+    assert run.name == "network-dr4-v2" and list(st) == ["library", "validation", "one-a", "one-b"]
+    assert st["library"].config["seed"] == s119.SEED and st["validation"].config["preset"] == "calibrated_v4"
+    a, b = st["one-a"], st["one-b"]
+    assert a.config["preset"] == "calibrated_v4" and "source_run" not in a.config
+    assert a.config["population"] and a.config["population_null"] == pytest.approx(0.15)
+    assert a.config["steps"] == 1_000_000 and a.depends_on == ("library", "validation")
+    assert b.config["model_stage"] == "one-a" and b.depends_on == ("one-a",)
+    assert a.resources["cpus_per_task"] == s119.N_WORKERS + 1 and st["validation"].resources["partition"] == "genx"
+
+
 def test_study_115_em_dr4_v1_runs_round_0_on_the_same_network_unguided():
     """em-dr4-v1: network-dr4-v1 for both arms (round 0 with the null population, rounds 1–3 with the centres), the
     grid pilot's stars, t1-dr4, and a population fit that leaves out the stars flagged for the law."""
