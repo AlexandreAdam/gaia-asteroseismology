@@ -1222,6 +1222,82 @@ $G=11.6$ its slopes on $\sigma^2$ sit near 0.2--1.5 in most bins, where the pair
 holds, it says the scale the pairs find is not in single epochs. Its code and units are to be checked before it is
 read either way.
 
+\subsection*{The two fields of view: the 6\,h pairs}
+\paragraph{Why the pairs see the fields poorly.} Every pair holds one epoch from each telescope: field 1 first, field 2
+106.5\,min later (the short pair), or field 2 and then field 1 at the next spin, 253.5\,min later (the next pair). M5 gives
+the fields their own scales, $s_1=s\,e^{-f/2}$ and $s_2=s\,e^{+f/2}$, but in a pair's $V_k$ the two always add, so the pairs
+see $f$ only through $\sigma_{k1}$ and $\sigma_{k2}$ varying apart. That is a weak handle: M5's $f$ came out
+\nscFovLo{} to \nscFovHi{} and failed the FoV check in \nscFailFov{} bins, with errors several times the 6\,h pairs' below.
+
+\paragraph{The 6\,h pair.} Two pairs that share an epoch differ by two epochs of one telescope. A short pair
+$d_{\rm s}=y_1(t)-y_2(t+106.5\,{\rm min})+o_i$ and the next pair through the same field-2 epoch,
+$d_{\rm n}=y_1(t+6\,{\rm h})-y_2(t+106.5\,{\rm min})+o_i$, give
+\begin{equation}
+d_{\rm s}-d_{\rm n}=y_1(t)-y_1(t+6\,{\rm h}),\label{eq:drb_six_hour}
+\end{equation}
+two field-1 epochs one spin apart. The next pair and the following short pair, through the same field-1 epoch, give two
+field-2 epochs, also one spin apart. The star's offset between the fields and the shared epoch cancel, as a closure
+phase cancels each antenna's phase error in interferometry. Every visit with a next pair gives one or two, so each bin has about
+\nshPerBin\,000 (\nshDifferences{} in all). The variance of a 6\,h pair in field $F$ is
+\begin{equation}
+V=s_F(\sigma_a)\,\sigma_a^2+s_F(\sigma_b)\,\sigma_b^2+2\,j_i^2+b_i\,\Lambda,\qquad \Lambda=0.25\,{\rm d},
+\label{eq:drb_six_hour_variance}
+\end{equation}
+Eq.~\ref{eq:drb_nsc_variance} with both epochs in one field and no offset term. Both fields' 6\,h pairs span the same
+$\Lambda$, so the star's signal adds the same $b_i\Lambda$ to each, and $f$ is read from the difference between them at
+matched $\sigma$, not from how $\sigma_1$ and $\sigma_2$ vary apart. M5 is fitted to them as to the pairs: $j_i$ and
+$b_i$ integrated over their populations, the offsets fixed at zero, eight bootstraps over stars for $f$'s error.
+
+\paragraph{Why not a model-free estimate, or a quadratic signal.} Median $\Delta^2$ against
+$\sigma_a^2+\sigma_b^2$, field by field, would need no model. It failed: pooled over stars it returned scales of
+0.03--2.5 where the pairs give 2--10 (the luminous stars have the larger 6\,h signal and the smaller $\sigma$, which
+flattens the slope), and within stars it returned $f=1.04$ on an injection with $f=0.4$ once the star's signal was on.
+Through the likelihood, the same injection gives $f$ back. A signal term quadratic in the lag cannot be fitted from the
+6\,h pairs alone: they all span one $\Lambda$, so $b\Lambda$ and $q\Lambda^2$ are one number per star. Its curvature
+becomes measurable only when the pairs at 1.8, 4.2 and 6\,h are fitted together, one likelihood per visit.
+
+\begin{figure}[htbp]
+\centering
+\drbFigure{1}{nsc06_six_hour_scales}
+\caption{nsc06, the fields' scale ratio $f=\ln(s_2/s_1)$ from the 6\,h pairs (laptop, all 25 bins; held-out sky
+dropped, 6\,000 stars a bin at most). Left: by $G$, one line per colour, with bootstrap errors. Right: against M5's $f$
+from the pairs (v0), the dotted line equality.}\label{fig:drb_nsc06}
+\end{figure}
+
+\paragraph{What the 6\,h pairs find.} $f$ runs from \nshFLo{} to \nshFHi, with a median error of \nshMedianFErr; \nshSignificant{}
+of the \nshBins{} bins are more than 3 errors from zero, and \nshPass{} pass the FoV check ($|f|\le0.05$ or within 2
+errors). It is ordered by colour, not by brightness (nsc06):
+\begin{center}
+\small\setlength{\tabcolsep}{4pt}
+\begin{tabular}{@{}lccccc@{}}
+\toprule
+$BP-RP$ & 1.0--1.6 & 1.6--2.0 & 2.0--2.5 & 2.5--3.2 & 3.2--6.0 \\
+\midrule
+$f$ (five $G$ bins) & \nshColourOneLo{} to \nshColourOneHi & \nshColourTwoLo{} to \nshColourTwoHi
+  & \nshColourThreeLo{} to \nshColourThreeHi & \nshColourFourLo{} to \nshColourFourHi & \nshColourFiveLo{} to \nshColourFiveHi \\
+\bottomrule
+\end{tabular}
+\end{center}
+In \nshOrdered{} of the 5 $G$ rows $f$ falls monotonically from blue to red. So field 2's reported errors are understated
+more than field 1's for the bluest giants (by 5--35\,\%) and less for the reddest (by 10--20\,\%). The two telescopes
+share the focal plane but not the optics; a difference in their response across the band would turn a star's colour
+into a per-field calibration error, which is what this pattern looks like. Against the pairs' M5 the correlation is
+\nshCorr, and the two agree within 2 errors in \nshAgree{} bins: M5's estimates scatter widely, with errors several
+times larger, so the 6\,h pairs replace them as the FoV check.
+
+\paragraph{What it would mean.} An instrument file holds one noise curve per bin, for both fields. If $f$ is real, that
+curve is a compromise, right on average for the pairs (one epoch of each field) and wrong for the unpaired epochs,
+which lean to field 1 (61\,\% against the pairs' 50\,\%): their $v$ too high for blue stars and too low for red ones, by
+up to $|f|/2\approx15\,\%$ in $s$. \textbf{Not yet established.} Two checks are pending, both in v1: the 50 injections,
+whose true $f$ is 0 with the star's signal on, say whether the method creates an $f$; and the cluster's fits on the full
+bins repeat these laptop numbers.
+
+\paragraph{The second campaign, v1.} Fixes (i) and (iv) below are in \texttt{pair\_noise} (2026-12-07): $z$ from each
+star's posterior mean of $V$ (with M3's scan-angle factor, which v0's $z$ left out), and L-BFGS stopped when the total
+log likelihood falls by less than 0.01 over 20 iterations. Refitted on the laptop, bins 7 and 22 give the same fits as
+v0, and $\mathrm{var}(z)$ 1.008 and 1.013 against v0's 1.13. \texttt{dr4-noise-scale-v1} runs v0's campaign on this
+code, with the 6\,h pairs in every bin and injection and the FoV check reading them; submitted 2026-12-07.
+
 \paragraph{What follows.} giants-v2 is not written; every pilot stays on giants-v1. Before a second campaign:
 (i) C1's $z$ with the posterior means of $j_i^2$ and $b_i$; (ii) the populations on a fixed grid in $\ln j$ wide enough
 for the stars (or a bounded $\sigma_j$), so that the quadrature stays an integral; (iii) one of $c$ and $j$ fixed or given

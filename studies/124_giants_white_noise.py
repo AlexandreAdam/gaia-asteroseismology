@@ -893,7 +893,15 @@ def six_hour_check(write: bool = True) -> dict:
             "nshMedianFErr": f"{np.median(fe):.3f}",
             "nshDifferences": f"{sum(r['differences'] for r in rows):,}".replace(",", "\\,"),
             "nshAgree": str(int(np.sum(np.abs(f - f5) < 2 * np.hypot(fe, f5_err)))),
-            "nshCorr": f"{np.corrcoef(f, f5)[0, 1]:.2f}", "nshMedianAbsF": f"{np.median(np.abs(f)):.2f}"}
+            "nshCorr": f"{np.corrcoef(f, f5)[0, 1]:.2f}", "nshMedianAbsF": f"{np.median(np.abs(f)):.2f}",
+            "nshPerBin": f"{np.median([r['differences'] for r in rows]) / 1e3:.0f}"}
+    names = ("One", "Two", "Three", "Four", "Five")
+    for k in range(len(colours)):
+        m = ci == k
+        nums[f"nshColour{names[k]}Lo"] = f"{f[m].min():+.2f}"
+        nums[f"nshColour{names[k]}Hi"] = f"{f[m].max():+.2f}"
+    nums["nshOrdered"] = str(int(sum(np.all(np.diff(f[[r["gi"] == g for r in rows]][np.argsort(ci[[r["gi"] == g for r in rows]])]) < 0)
+                                     for g in sorted({r["gi"] for r in rows}))))
     nums = _signed(nums)
     if write:
         support.replace_numbers("nsh", nums)
