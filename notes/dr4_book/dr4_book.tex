@@ -726,6 +726,33 @@ cell; right, for the same giants, what the quiet stars' term (their jitter's map
 relative to each giant's measured variance. One colour scale; the held-out sky white.}
 \end{figure}
 
+\paragraph{The quiet stars without binaries and blends (\code{dr4-quiet-refit-v0}, 2026-12-07).} Of the
+\gwrQuiet{} quiet stars, \gwrFlagged\,\% are flagged binaries or blends (DR4's non-single-star tables, resolved pairs,
+multi-peak windows: \code{stars.quality\_flags.binary\_or\_blend}), \gwrFlaggedInner\,\% in the inner plane and
+\gwrFlaggedHigh\,\% above $|b|=20^\circ$. The instrument fit was run twice on the cluster with the same settings, on all
+of them and on the \gwjStarsUnflagged{} unflagged. Leaving out the \gwjLeftOut{} flagged stars moves $j_0$ by
+\gwjRatioLo{} to \gwjRatioHi\,\% (median \gwjRatioMedian\,\%) and $\varepsilon$ by \gwjEpsMedian\,\%; the share of stars the
+fit calls variable falls by about \gwjVariableDrop{} points (gwn09). The sky term keeps its pattern (gwn08): $\eta$'s rms
+\gwjEtaAll{} with them, \gwjEtaUnflagged{} without; its inner-plane excess on the giants \gwrInnerAll\,\% and
+\gwrInnerUnflagged\,\%; its rank correlation with the giants' own map \gwrRhoAll{} and \gwrRhoUnflagged. Binaries and blends set
+neither the quiet stars' jitter nor their sky; the quiet term's map is not the giants'.
+
+\begin{figure}[htbp]
+\centering
+\drbFigure{1}{gwn08_quiet_refit_sky}
+\caption{gwn08, the giants' measured white noise on the sky (left, gwn07's) beside what the quiet stars' sky term
+would put on the same giants, fitted on every quiet star (middle) and without the flagged binaries and blends (right).
+One colour scale.}
+\end{figure}
+
+\begin{figure}[htbp]
+\centering
+\drbFigure{0.85}{gwn09_quiet_refit_jitter}
+\caption{gwn09, the quiet stars' instrument fit with (open, dashed) and without (filled) the flagged binaries and
+blends: left, the jitter $j_0$ by $G$, one line per colour; right, the share of stars the fit calls variable (bins with
+at least 20 stars).}
+\end{figure}
+
 \begin{figure}[htbp]
 \centering
 \drbFigure{1}{gwn02_giants_white_noise_colour}
@@ -1288,15 +1315,8 @@ times larger, so the 6\,h pairs replace them as the FoV check.
 \paragraph{What it would mean.} An instrument file holds one noise curve per bin, for both fields. If $f$ is real, that
 curve is a compromise, right on average for the pairs (one epoch of each field) and wrong for the unpaired epochs,
 which lean to field 1 (61\,\% against the pairs' 50\,\%): their $v$ too high for blue stars and too low for red ones, by
-up to $|f|/2\approx15\,\%$ in $s$. \textbf{Not yet established.} Two checks are pending, both in v1: the 50 injections,
-whose true $f$ is 0 with the star's signal on, say whether the method creates an $f$; and the cluster's fits on the full
-bins repeat these laptop numbers.
-
-\paragraph{The second campaign, v1.} Fixes (i) and (iv) below are in \texttt{pair\_noise} (2026-12-07): $z$ from each
-star's posterior mean of $V$ (with M3's scan-angle factor, which v0's $z$ left out), and L-BFGS stopped when the total
-log likelihood falls by less than 0.01 over 20 iterations. Refitted on the laptop, bins 7 and 22 give the same fits as
-v0, and $\mathrm{var}(z)$ 1.008 and 1.013 against v0's 1.13. \texttt{dr4-noise-scale-v1} runs v0's campaign on this
-code, with the 6\,h pairs in every bin and injection and the FoV check reading them; submitted 2026-12-07.
+up to $|f|/2\approx15\,\%$ in $s$. v1 (below) settles that the method does not make it: its injections, true $f=0$
+with the star's signal on, return none in any colour.
 
 \paragraph{What follows.} giants-v2 is not written; every pilot stays on giants-v1. Before a second campaign:
 (i) C1's $z$ with the posterior means of $j_i^2$ and $b_i$; (ii) the populations on a fixed grid in $\ln j$ wide enough
@@ -1304,6 +1324,175 @@ for the stars (or a bounded $\sigma_j$), so that the quadrature stays an integra
 a prior where $\sigma$'s range is narrow, or $v(\sigma)$ fitted directly as the curve the instrument stores, since the
 instrument uses only $v$; (iv) a stopping rule that does not halt on a ridge (the total log likelihood's gradient, or the parameters' change), and
 each fit started from more than one point; (v) the injections with $j_i$ that differ between stars, as the real ones do.
+
+\subsection*{The second campaign, v1 (2026-12-07)}
+\paragraph{What changed.} Fixes (i) and (iv) above, in \texttt{pair\_noise}: the held-out $z$ divides by each star's
+posterior mean of $V$,
+\begin{equation}
+z_k=\frac{d_k-\hat o_i}{\sqrt{\mathrm{E}[V_k]+\mathrm{var}\,\hat o_i}},\qquad
+\mathrm{E}[V_k]=s(\sigma_{k1})\sigma_{k1}^2+s(\sigma_{k2})\sigma_{k2}^2+2\,\mathrm{E}[j_i^2]\,\phi_k+\mathrm{E}[b_i]\,\lambda_k ,
+\label{eq:drb_nsv_z}
+\end{equation}
+the expectations over star $i$'s posterior on the $8\times8$ grid (equation~\ref{eq:drb_nsc_quadrature}, the training
+half's pairs), $\phi_k$ M3's scan-angle factor (1 in the other forms); v0 used $V$ at $j_i=\exp\mathrm{E}[\ln j_i]$,
+low by Jensen's inequality. And L-BFGS stops when the total negative log likelihood falls by less than 0.01 over 20
+iterations, not when the mean gradient per pair is below $10^{-6}$. \texttt{dr4-noise-scale-v1} reran v0's campaign
+on this code (\nsvBins{} bins, \nsvInjections{} injections), with the 6\,h pairs in every bin and injection.
+
+\paragraph{The verdict: rejected, \nsvPassed{} of \nsvChecks{}.} C1 beats M0 and C6 pass (\nsvCSixStars{} stars, median
+$\chi^2$ \nsvCSixNew). The forms chosen: M2 in \nsvChosenMTwo{} bins, M1 in \nsvChosenMOne, M5 in none; the sky term
+helps in \nsvSkyImproved{} bins of \nsvBins.
+
+\begin{figure}[htbp]
+\centering
+\drbFigure{1}{nsv01_v1_checks}
+\caption{nsv01, the checks per bin, v0 (open, dashed) and v1 (filled), the chosen form; grey, the pass band. Left: the
+held-out $\mathrm{var}(z)$. Middle: C1's worst $\sigma$ quartile. Right: C3, the larger side's share of $|z|>3$ over the
+prediction.}\label{fig:drb_nsv01}
+\end{figure}
+
+\paragraph{The calibration is fixed; the shape is not.} The held-out $\mathrm{var}(z)$ is \nsvVarZLo--\nsvVarZHi{} in
+every bin (median \nsvVarZMedian; v0 \nsvVarZOldLo--\nsvVarZOldHi; nsv01, left): v0's excess was the $z$, not the model.
+What it does not fix (nsv01, middle and right):
+\begin{itemize}
+\item $\sigma$'s quartiles: the worst is off by \nsvWorstQLo--\nsvWorstQHi\,\% (median \nsvWorstQMedian\,\%), worst at $G$
+10.8--11.6 in every colour. The power law $s(\sigma)$ has the wrong shape across a bin's errors, most where the $G\approx11$
+feature sits.
+\item The tails: $|z|>3$ is \nsvTailLo--\nsvTailHi{} times the prediction on each side (median \nsvTailMedian), while
+beyond 5 it is \nsvFiveLo--\nsvFiveHi{} times. The injections, drawn from the model, give \nsvInjTailLo--\nsvInjTailHi{}:
+the check is right and the data's errors are heavier between 3 and 5$\sigma$ than a Gaussian with a Cauchy component.
+That shape keeps $\varepsilon$ small and the Cauchy idle; a Student $t$ with a few degrees of freedom would fit it.
+\item C1 by lag passes in \nsvPassLag{} bins (v0 \nsvPassLagOld), C2 in \nsvPassTwo, C4 fails in \nsvFailFour.
+\end{itemize}
+
+\begin{figure}[htbp]
+\centering
+\drbFigure{1}{nsv02_v1_fits}
+\caption{nsv02, M2's fit per bin, v1 against v0: the scale at the median $\sigma$, the slope $c$, and $\ln v$ at the median
+$\sigma$. The dotted line is equality.}\label{fig:drb_nsv02}
+\end{figure}
+
+\paragraph{The fits did not move.} v1's M2 fits are v0's (nsv02): $s$ changes by a median \nsvSChangeMedian\,\%, at
+most \nsvSChangeMax\,\%. The new stopping rule found no better optimum. The ridges remain, and so does C5's bias
+(nsv03): the $\ln v$ pulls average \nsvPullTen, \nsvPullFifty{} and \nsvPullNinety{} at the 10th, 50th and 90th
+percentile of $\sigma$, widths \nsvWidthTen, \nsvWidthFifty{} and \nsvWidthNinety. The noise at the median error is
+underestimated by about 1.5 of its own error: fixes (ii), (iii) and (v) are still to do.
+
+\begin{figure}[htbp]
+\centering
+\drbFigure{1}{nsv03_v1_injections}
+\caption{nsv03, the \nsvInjections{} injections' pulls (fitted minus true over the error): $\ln v$ at three percentiles
+of $\sigma$, v0 (grey, dashed) and v1; right, the 6\,h pairs' $f$ (true 0). Pulls beyond the axis are drawn at its
+edge.}\label{fig:drb_nsv03}
+\end{figure}
+
+\paragraph{The 6\,h pairs: the fields differ, by colour.} On the injections the 6\,h pairs' $f$ is unbiased: mean pull
+\nsvFPull, the mean $f$ in each colour \nsvFInjColLo{} to \nsvFInjColHi, a scatter of \nsvFInjSd{} (nsv04, right). Its
+pulls are \nsvFWidth{} wide, so the 8-draw bootstrap errors are that much too small; nsv04 scales them up. On the real
+bins (nsv04, left), $f$ runs from \nsvFLo{} to \nsvFHi, beyond 3 of the scaled errors in \nsvSignificant{} of
+\nsvBins{} bins, and falls with colour in every $G$ row but the faintest (where the reddest bin sits above the next):
+\begin{center}
+\begin{tabular}{@{}lccccc@{}}
+\toprule
+$BP-RP$ & 1.0--1.6 & 1.6--2.0 & 2.0--2.5 & 2.5--3.2 & 3.2--6.0 \\
+\midrule
+$f$ & \nsvColourOneLo{} to \nsvColourOneHi & \nsvColourTwoLo{} to \nsvColourTwoHi & \nsvColourThreeLo{} to
+\nsvColourThreeHi & \nsvColourFourLo{} to \nsvColourFourHi & \nsvColourFiveLo{} to \nsvColourFiveHi \\
+\bottomrule
+\end{tabular}
+\end{center}
+The field of view 2's error scale is larger than field 1's for blue giants and smaller for red ones, by up to
+$e^{0.3}\approx1.35$. This is the instrument, not the method: a colour term between the two telescopes. The pairs'
+likelihood does not see it (M5 gains nothing): each pair holds one epoch of each field, so $f$ shows there only through
+the few pairs whose two $\sigma$ differ much.
+
+\begin{figure}[htbp]
+\centering
+\drbFigure{1}{nsv04_v1_six_hour}
+\caption{nsv04, the fields' scale ratio $f=\ln(s_2/s_1)$ from the 6\,h pairs, v1 on the cluster: left, the real bins by
+$G$, one line per colour; right, the injections (true $f=0$, the star's signal on). Errors are the bootstrap's times the
+injections' pull width (\nsvFWidth).}\label{fig:drb_nsv04}
+\end{figure}
+
+\paragraph{What follows.} giants-v2 is not written. Left from the list above: (ii), (iii), (v). New: a tail with a few
+degrees of freedom in place of the Cauchy; $s$ per field, $s_{1,2}=s\,e^{\mp f(BP-RP)/2}$, with $f$ from the 6\,h pairs
+fixed or fitted jointly; and Gaia's own renormalisation as a form to score (Section~\ref{sec:drb_renormalisation}).
+
+\section{Gaia's own error renormalisation (2026-12-07)}\label{sec:drb_renormalisation}
+\paragraph{What DPAC published.} With DR4 (2026-12-02) DPAC's photometry team (CU5; Evans et al., ``Gaia Data Release 4:
+Photometric calibrations and catalogue'') gives an added flux error $a_X(m)$, in e$^-$\,s$^{-1}$, by magnitude $m$ for four
+kinds of epoch: $G$ per transit (the field-of-view average, the epochs we use), $G$ per CCD, $BP$ and $RP$. It accounts
+for systematics the epoch errors leave out, and is to be added to them in quadrature:
+\begin{equation}
+\sigma'^2_{F}=\sigma_F^2+a_X(m)^2 ,\label{eq:drb_ren}
+\end{equation}
+$\sigma_F$ an epoch's published flux error, $a_X$ interpolated in $m$ and clamped at the table's ends. DPAC's variability
+processing (CU7) already applies it; the published epoch errors, the ones every fit in this book reads, do not include it.
+As a share of the flux, the unit of our $\sigma$ and $j$,
+\begin{equation}
+\frac{a_X(m)}{F(m)},\qquad F(m)=10^{-0.4\,(m-\mathrm{ZP}_X)}\ \mathrm{e^-\,s^{-1}} ,\label{eq:drb_ren_relative}
+\end{equation}
+with DR3's zero points (Riello et al.\ 2021): DR4's are not yet in the code (\code{dr4\_assumptions.md} B2), and an
+offset $\delta\mathrm{ZP}$ scales the ratio by $10^{-0.4\,\delta\mathrm{ZP}}$, 1\,\% for 0.01\,mag. In T1's $G$ (8--13)
+the added error per transit is \renLo--\renHi\,ppt, per CCD \renCcdLo--\renCcdHi\,ppt (ren02).
+
+\begin{figure}[htbp]
+\centering
+\drbFigure{0.6}{ren02_gaia_renormalisation_tables}
+\caption{ren02, DPAC's added error $a/F$ for each kind of epoch (equation~\ref{eq:drb_ren_relative}); grey, T1's
+$G$.}
+\end{figure}
+
+\begin{figure}[htbp]
+\centering
+\drbFigure{1}{ren01_gaia_renormalisation}
+\caption{ren01, Gaia's renormalisation against our noise. Left, the quiet stars: Gaia's added error per transit (black)
+and our jitter $j_0$ (\texttt{dr4-quiet-refit-v0}, the unflagged fit; its variance averaged over colour,
+weighted by stars), the same quantity (equation~\ref{eq:drb_ren_quiet}). Right, the giants: one dot per
+bin of v1, the noise per epoch over the reported $\sigma$ at the bin's median error, ours against Gaia's
+(equation~\ref{eq:drb_ren_ratio}), coloured by the bin's $BP-RP$; above the dotted line ours is higher.}
+\end{figure}
+
+\paragraph{Per transit against per CCD: a jitter common to the transit.} A transit's $G$ is the mean of $N=9$ CCDs. If a
+share $\rho$ of each CCD's added variance were common to the transit and the rest independent between CCDs,
+\begin{equation}
+a_{\rm transit}^2=a_{\rm CCD}^2\left(\rho+\frac{1-\rho}{N}\right) ,\label{eq:drb_ren_rho}
+\end{equation}
+and $a_{\rm transit}/a_{\rm CCD}$ would run from $1/\sqrt N=\renIndependent$ (nothing common) to 1 (all common). The
+tables give \renTransitCcdLo--\renTransitCcdHi{} in T1's $G$ (median \renTransitCcdMedian, $\rho\approx\renRhoMedian$):
+most of the added error is common to the transit, a white noise per epoch, what our $j$ is. At $G\approx11$ the ratio
+passes 1 ($\rho\approx\renRhoAtEleven$): there the transit carries an error of its own beyond its CCDs', where the quiet stars
+show the $G\approx11$ feature (Section~\ref{sec:drb_g11}).
+
+\paragraph{The quiet stars: the same quantity, $1.8\times$ ours.} The quiet stars' model (the instrument fit, above)
+is $v=\sigma^2+j_0^2e^{2\eta}$ per epoch, the reported error unscaled, $\eta$ the sky term (rms 0.1, mean 0). Gaia's is the same with $a/F$ in place of $j_0$:
+\begin{equation}
+v_{\rm Gaia}=\sigma^2+\left(\frac{a_{G,\rm transit}}{F}\right)^2 ,\qquad v_{\rm quiet}=\sigma^2+j_0^2 ,
+\label{eq:drb_ren_quiet}
+\end{equation}
+so $a/F$ and $j_0$ estimate one thing. They follow each other in $G$: the rise at $G\approx11$, the dip at 12, the rise
+toward 13 (ren01, left). Gaia's is \renOverQuietLo--\renOverQuietHi{} times ours (median \renOverQuietMedian),
+in every colour. Not yet established: Gaia's coefficients come from DPAC's own sample, ours from quiet dwarfs and
+subgiants with each star's own excess, the outliers and the sky term fitted apart from $j_0$.
+
+\paragraph{The giants: Gaia's noise has no colour, ours does.} For the giants the model fitted is $v=s(\sigma)\sigma^2+j^2$
+(equation~\ref{eq:drb_nsc_v}); their own $j$ trades with $s$ along the $c$--$j$ ridge and in some bins collapses to 0, so
+we compare only the total. At a bin's median error,
+\begin{equation}
+\frac{\sqrt{v_{\rm Gaia}}}{\sigma_{\rm ref}}=\sqrt{1+\frac{(a/F)^2}{\sigma_{\rm ref}^2}} ,\qquad
+\frac{\sqrt{v}}{\sigma_{\rm ref}}=\sqrt{s_{\rm ref}+\frac{j^2}{\sigma_{\rm ref}^2}} .\label{eq:drb_ren_ratio}
+\end{equation}
+Gaia's added error depends on $G$ alone, and the reported error grows with colour at fixed $G$
+($\sigma_{\rm ref}$ \renBlueSigmaLo--\renBlueSigmaHi\,ppt at $BP-RP$ 1--1.6, \renRedSigmaLo--\renRedSigmaHi\,ppt
+at 3.2--6), so Gaia's ratio falls with colour: \renBlueGaiaLo--\renBlueGaiaHi{} in the bluest giants,
+\renRedGaiaLo--\renRedGaiaHi{} in the reddest. Ours rises: \renBlueOursLo--\renBlueOursHi{} and
+\renRedOursLo--\renRedOursHi{} (median ours over Gaia's \renOursOverGaiaMedian; ren01, right). For the blue giants, Gaia's correction
+would give more noise than the pairs measure; for the red, less.
+
+\paragraph{What follows.} Not yet looked into: why the quiet stars' $j_0$ is below $a/F$ by the same factor at every $G$;
+whether DR4's $\sigma$ grows with colour for an instrumental reason or for the stars' own (study 124's luminosity trend,
+Section~\ref{sec:drb_white_noise}); and Gaia's $v_{\rm Gaia}$ as one more form for the giants (fixed, no parameter), to
+score on the held-out pairs beside M0--M5.
 
 \section{What DR4 itself says of the stars that are not quiet (study 111)}\label{sec:drb_dr4_flags}
 Study 108 found \drbCatStars{} of the quiet stars not quiet; study 111 looked each of them up in DR4's own tables on the

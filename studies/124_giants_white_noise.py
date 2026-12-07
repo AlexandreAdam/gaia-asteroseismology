@@ -47,6 +47,10 @@ Usage:
     python studies/124_giants_white_noise.py noise-scale-figures      # nsc01, nsc02 from dr4-noise-scale-v0
     python studies/124_giants_white_noise.py noise-model-figures      # nsc04, nsc05: the forms compared
     python studies/124_giants_white_noise.py six-hour                 # nsc06: each field's scale from the 6 h pairs
+    python studies/124_giants_white_noise.py noise-scale-v1-figures   # nsv01-nsv04: dr4-noise-scale-v1 beside v0
+    python studies/124_giants_white_noise.py quiet-refit-jitter       # gwn09: the cluster's quiet refits
+    python studies/124_giants_white_noise.py extinction               # gwn10: experiment 2, after its fetch
+    python studies/124_giants_white_noise.py renormalisation          # ren01: Gaia's error renormalisation vs ours
     python studies/124_giants_white_noise.py noise-probe 0 profile -0.511 -1.204   # the campaign's injections again
     python studies/124_giants_white_noise.py real-probe 13            # a real bin's z two ways
 
@@ -117,6 +121,8 @@ def run(local: bool = False):
         return errors_run(local)
     if os.environ.get("STUDY124_RUN") == "luminosity":
         return luminosity_run(local)
+    if os.environ.get("STUDY124_RUN") == "extinction":
+        return extinction_run(local)
     if os.environ.get("STUDY124_RUN") == "latitude":
         return latitude_run(local)
     if os.environ.get("STUDY124_RUN") == "pairs-v1":
@@ -454,6 +460,99 @@ def latitude_figure(summary_dir, luminosity_dir=None, write: bool = True) -> dic
     return nums
 
 
+EXTINCTION_RUN = "dr4-short-lag-extinction-v0"   # experiment 2 (2026-12-07)
+BC_GRID = "data/bc_marcs"                        # MARCS's tables on ceph (study 83's)
+
+
+def extinction_run(local: bool = False):
+    """Experiment 2 (``EXTINCTION_RUN``; ``STUDY124_RUN=extinction``; Alexandre, 2026-12-07: "run the extinction
+    split", "that should be running on the cluster"): is the giants' rise of white noise with colour the instrument's
+    (it follows the observed G and BP − RP) or the stars' (their intrinsic colour)? From ``dr4-short-lag-v2``'s shards
+    without DR4's held-out sky, each (G, colour) bin's stars in three thirds of A₀ (thermometer v5), j at both lags and
+    j(0) in each, with each third's median E(BP − RP) for the stars' own spectra (MARCS), intrinsic colour, observed
+    colour and ℓ (``tasks.short_lag.fit_by_extinction``). At fixed observed colour a dustier star is intrinsically
+    bluer: no change across the thirds, the instrument's; the change the colour trend predicts, the stars'."""
+    from gaia_asteroseismology.tasks import Run, Stage
+    return Run(EXTINCTION_RUN, (
+        Stage("extinction", "short-lag-luminosity",
+              {"from_dir": f"{PAIRS_V1}/short-lag", "from_count": 1 if local else TASKS,
+               "thermometer": dr4_inputs.inputs_of(EXTINCTION_RUN)["thermometer"], "hold_out_sky": "test",
+               "split": "a0", "bc_grid": BC_GRID},
+              # measured on the laptop (2026-12-07): 1 shard 46 s, 0.50 GB; 4 shards 224 s, 0.76 GB, so all 32
+              # ~30 min and ~3.2 GB at peak
+              resources={} if local else {**RES["short-lag"], "mem": "8G", "time": "02:00:00"}),
+    ), description="Study 124, experiment 2: the giants' white noise by extinction at fixed G and colour (the "
+                   "instrument the same, the stars' intrinsic colour not)")
+
+
+def extinction_figure(write: bool = True) -> dict:
+    """gwn10: experiment 2 (``extinction_run``, fetched), one dot per (G, colour) bin. Left, the measured Δ ln j(0) between
+    the dustiest and the least dusty third against the stars' prediction S_c Δ(BP − RP)₀: on the 1:1 line the noise
+    follows the stars' intrinsic colour, on 0 the observed colour (the instrument). Right, the same against the
+    intrinsic colour shift Δ(BP − RP)₀ alone. Numbers ``gwx``: the slope through the origin of measured on predicted
+    (1 the stars', 0 the instrument's), the medians of each shift, and j at the short lag alone as a check."""
+    import matplotlib.pyplot as plt
+    with np.load(support.DATA / "runs" / EXTINCTION_RUN / "extinction" / "short_lag_extinction.npz") as z:
+        t = dict(z)
+    ln_j = np.log(np.where(t["j0"] > 0, t["j0"], np.nan))
+    level = np.nanmean(ln_j, axis=2)                       # each bin's mean ln j(0)
+    col = np.nanmean(t["colour"], axis=2)
+    nG, nC = level.shape
+    s_c = np.full((nG, nC), np.nan)
+    for gi in range(nG):
+        ok = np.isfinite(level[gi]) & np.isfinite(col[gi])
+        if ok.sum() >= 2:
+            s_c[gi, ok] = np.gradient(level[gi, ok], col[gi, ok])
+    meas = ln_j[:, :, -1] - ln_j[:, :, 0]
+    d_c0 = t["c0"][:, :, -1] - t["c0"][:, :, 0]
+    pred = s_c * d_c0
+    d_a0 = t["a0"][:, :, -1] - t["a0"][:, :, 0]
+    d_ell = t["ell_star"][:, :, -1] - t["ell_star"][:, :, 0]
+    js = np.log(t["j_short"])
+    meas_short = js[:, :, -1] - js[:, :, 0]
+    c_edges = t["colour_edges"]
+    ok = np.isfinite(meas) & np.isfinite(pred)
+    with ps.style():
+        fig, axs = plt.subplots(1, 2, figsize=(1.25 * ps.WIDTH, 0.55 * ps.WIDTH))
+        for ci in range(nC):
+            m = ok[:, ci]
+            axs[0].plot(pred[m, ci], meas[m, ci], "o", ms=8, color=ps.COLOURS[ci],
+                        label=f"$BP-RP$ {c_edges[ci]:.1f}--{c_edges[ci + 1]:.1f}")
+        lim = [min(np.nanmin(pred[ok]), np.nanmin(meas[ok]), 0) - 0.1, max(np.nanmax(meas[ok]), 0) + 0.1]
+        axs[0].plot(lim, lim, "k:", lw=1.5, label="the stars'")
+        axs[0].axhline(0, color="k", lw=1.5, ls="--", label="the instrument's")
+        axs[0].set_xlabel("Predicted if the stars': $\\Delta\\ln j(0)$")
+        axs[0].set_ylabel("Measured $\\Delta\\ln j(0)$")
+        axs[0].set_title("Dustiest third minus least dusty")
+        for ci in range(nC):
+            m = ok[:, ci]
+            axs[1].plot(d_c0[m, ci], meas[m, ci], "o", ms=8, color=ps.COLOURS[ci])
+        axs[1].axhline(0, color="k", lw=1.5, ls="--")
+        axs[1].set_xlabel("$\\Delta(BP-RP)_0$ [mag]")
+        axs[1].set_ylabel("Measured $\\Delta\\ln j(0)$")
+        axs[1].set_title("Against the intrinsic colour shift")
+        h, lab = axs[0].get_legend_handles_labels()
+        fig.legend(h, lab, loc="upper center", ncol=4, frameon=False, bbox_to_anchor=(0.5, 1.13))
+        ps.save(fig, "gwn10_white_noise_by_extinction.pdf", write)
+    x, y = pred[ok], meas[ok]
+    slope = float(np.sum(x * y) / np.sum(x * x))           # through the origin: 1 the stars', 0 the instrument's
+    nums = {"gwxBins": str(int(ok.sum())), "gwxStars": f"{int(np.nansum(t['stars'])):,}".replace(",", "\\,"),
+            "gwxSlope": f"{slope:.2f}", "gwxMeasMedian": f"{np.median(y):+.2f}",
+            "gwxPredMedian": f"{np.median(x):+.2f}", "gwxDcMedian": f"{np.median(d_c0[ok]):+.2f}",
+            "gwxDaMedian": f"{np.median(d_a0[ok]):.2f}", "gwxDellMedian": f"{np.median(d_ell[ok]):+.2f}",
+            "gwxShortMedian": f"{np.nanmedian(meas_short[ok]):+.2f}",
+            "gwxScMedian": f"{np.nanmedian(s_c[ok]):.2f}",
+            "gwxPositive": str(int(np.sum(y > 0))),
+            "gwxCloser": str(int(np.sum(np.abs(y - x) < np.abs(y))))}
+    nums = _signed(nums)
+    print(json.dumps(nums, indent=1))
+    print("measured", np.round(meas, 2), "\npredicted", np.round(pred, 2), "\nd_c0", np.round(d_c0, 2),
+          "\nd_a0", np.round(d_a0, 2), "\nd_ell", np.round(d_ell, 2), "\nshort", np.round(meas_short, 2))
+    if write:
+        support.replace_numbers("gwx", nums)
+    return nums
+
+
 def luminosity_figure(summary_dir, write: bool = True) -> dict:
     """gwn05: experiment 1, j(0) against ℓ within each (G, colour) bin (one panel per colour, one line per G bin, the
     error bars the quantiles' intervals). Flat lines: the instrument's. Returns the trends (numbers ``gwl``)."""
@@ -700,7 +799,7 @@ def giants_vs_quiet_figure(write: bool = True) -> dict:
             "gwqPixels": str(int(good.sum()))}
 
 
-QUIET_REFIT = "dr4-quiet-refit-local"     # the laptop's refits of the quiet stars' instrument (2026-12-07; data, not committed)
+QUIET_REFIT = "dr4-quiet-refit-v0"        # the quiet stars' refits, all and unflagged (cluster, 2026-12-07; data)
 QUIET_G_EDGES = (7.5, 8.5, 9.5, 10.5, 10.8, 11.6, 12.5, 13.5)   # as bright-v0's refit (study 83's INSTRUMENT_G_EDGES)
 
 
@@ -784,7 +883,7 @@ def quiet_refit_figure(write: bool = True) -> dict:
         maps[which] = _pixel_mean(k, term)
         eta_rms = float(np.sqrt(np.average(fit.eta**2, weights=np.maximum(fit.n_pixel, 1e-12))))
         nums.update({f"gwrInner{word}": f"{_inner_excess(k, term):+.1f}",
-                     f"gwrRho{word}": f"{spearmanr(giants_map[good], maps[which][good])[0]:.2f}",
+                     f"gwrRho{word}": f"{spearmanr(giants_map[good], maps[which][good])[0]:.2f}".replace("-0.00", "0.00"),
                      f"gwrEta{word}": f"{eta_rms:.3f}"})
     fl = quiet_flags()
     ra, dec = healpix_nested_radec(fl["source_id"] // ps.GAIA_ID_SHIFT, 12)
@@ -908,6 +1007,131 @@ def six_hour_check(write: bool = True) -> dict:
     return nums
 
 
+RENORMALISATION = "dr4-coefficients-for-photometric-error-renormalization"   # DPAC CU5's tables (data, downloaded)
+RENORMALISATION_BANDS = (("Gfov", "$G$, per transit"), ("Gccd", "$G$, per CCD"), ("Bp", "$BP$"), ("Rp", "$RP$"))
+AF_CCDS = 9                                   # the astrometric field's CCDs a G transit averages
+
+
+def renormalisation_table(band: str = "Gfov") -> tuple[np.ndarray, np.ndarray]:
+    """DPAC's added flux error a(m) [e⁻ s⁻¹] by magnitude for one band (``AdditionalErrors{band}.csv``): to be added
+    in quadrature to DR4's epoch flux errors, σ'² = σ² + a(m)², interpolated in m and clamped at the table's ends."""
+    import csv
+    rows = list(csv.reader((support.DATA / RENORMALISATION / f"AdditionalErrors{band}.csv").open()))[1:]
+    return np.array([float(r[0]) for r in rows]), np.array([float(r[1]) for r in rows])
+
+
+def renormalisation_relative(m, band: str = "Gfov") -> np.ndarray:
+    """a(m)/F(m), the added error as a fraction of the flux, F = 10^(−0.4 (m − ZP)) e⁻ s⁻¹. ZP is DR3's (Riello et
+    al. 2021): DR4's are not yet filled in (``design/dr4_assumptions.md`` B2); a change δZP scales the ratio by
+    10^(−0.4 δZP), 1 % for 0.01 mag."""
+    from gaia_asteroseismology.observations.photometric_systems import GAIA_DR3
+    band_key = {"Gfov": "G", "Gccd": "G", "Bp": "BP", "Rp": "RP"}[band]
+    zp = GAIA_DR3.zero_point(band_key, "vega")
+    mt, a = renormalisation_table(band)
+    m = np.asarray(m, float)
+    return np.interp(m, mt, a) / 10 ** (-0.4 * (m - zp))
+
+
+def renormalisation_figure(write: bool = True) -> dict:
+    """ren01: Gaia's error renormalisation for DR4's epoch photometry (DPAC CU5, Evans et al.; published 2026-12-02)
+    against our own noise. Left, at T1's G, a/F per transit beside the quiet stars' jitter j₀
+    (``dr4-quiet-refit-v0/unflagged``, pooled over colour as √(Σ n j₀² / Σ n); s = 1 there, so j₀ and a/F are the
+    same quantity). Right, the giants (their own j is not drawn: on the c–j ridge it trades with s and collapses in
+    some bins, so only their total is compared): one dot per bin, the noise per epoch over the reported σ at the
+    bin's median σ, ours √(s + j²/σ²) (v1, M1/M2 at σ_ref) against Gaia's √(1 + a²/σ²). Numbers ``ren``: the added error's range
+    in T1's G, the transit/CCD ratio and the share of the added variance common to a transit's CCDs (ρ, from
+    a_fov² = a_ccd² (ρ + (1 − ρ)/N)), the ratio to our j₀, and the noise ratios."""
+    import matplotlib.pyplot as plt
+
+    v1 = json.loads((support.DATA / "runs" / NOISE_SCALE_V1 / "summary" / "summary.json").read_text())["bins"]
+    quiet = json.loads((support.DATA / "runs" / "dr4-quiet-refit-v0" / "unflagged" / "summary.json").read_text())
+    # the quiet stars' jitter by G bin and colour
+    ge = np.array(quiet["g_edges"])
+    q_mid = 0.5 * (ge[1:] + ge[:-1])
+    j0 = np.array([[np.nan if x is None else x for x in r] for r in quiet["j0"]], float)
+    n_q = np.array(quiet["n_bin"], float)
+    # the giants' v1 bins
+    g_mid = np.array([0.5 * sum(b["g_range"]) for b in v1])
+    ci = np.array([sorted({tuple(x["colour_range"]) for x in v1}).index(tuple(b["colour_range"])) for b in v1])
+    colours = sorted({tuple(x["colour_range"]) for x in v1})
+    sr = np.array([b["sigma_ref"] for b in v1])
+    j_rel = np.array([b["j_rel"] for b in v1])                 # j over σ_ref; on the c–j ridge it can collapse to 0
+    s_ref = np.array([b["s_ref"] for b in v1])
+    ours = np.sqrt(s_ref + j_rel**2)
+    a_g = renormalisation_relative(g_mid)
+    gaia = np.sqrt(1 + (a_g / sr) ** 2)
+    # the added error per transit against per CCD
+    t1 = np.arange(8.25, 13.0, 0.5)
+    ratio = renormalisation_relative(t1, "Gfov") / renormalisation_relative(t1, "Gccd")
+    rho = (ratio**2 - 1 / AF_CCDS) / (1 - 1 / AF_CCDS)
+    pooled = np.sqrt(np.nansum(np.where(n_q >= 20, n_q * j0**2, 0), 1) / np.sum(np.where(n_q >= 20, n_q, 0), 1))
+    with ps.style():
+        fig, axs = plt.subplots(1, 2, figsize=(1.25 * ps.WIDTH, 0.55 * ps.WIDTH))
+        gg = np.linspace(7.5, 13.5, 200)
+        axs[0].plot(gg, 1e3 * renormalisation_relative(gg), color="k", lw=2.5, label="Gaia")
+        axs[0].plot(q_mid, 1e3 * pooled, "o-", ms=8, lw=2.5, color=ps.COLOURS[0], label="Ours")
+        axs[0].set_xlabel("$G$ [mag]")
+        axs[0].set_ylabel("Added noise per epoch [ppt]")
+        axs[0].set_ylim(0, None)
+        axs[0].set_title("Quiet stars")
+        axs[0].legend(frameon=False)
+        lim = [1, 3.6]
+        axs[1].plot(lim, lim, "k:", lw=1.5)
+        sc = axs[1].scatter(gaia, ours, c=[np.mean(colours[k]) for k in ci], cmap="RdYlBu_r", s=70,
+                            edgecolor="k", lw=0.5, vmin=1.0, vmax=4.0)
+        axs[1].text(3.5, 1.06, "ours lower", ha="right", va="bottom")
+        axs[1].text(2.6, 3.45, "ours higher", ha="center", va="top")
+        axs[1].set_xlim(lim)
+        axs[1].set_ylim(lim)
+        axs[1].set_xlabel("Gaia: noise / reported $\\sigma$")
+        axs[1].set_ylabel("Ours: noise / reported $\\sigma$")
+        axs[1].set_title("Giants")
+        fig.colorbar(sc, ax=axs[1], label="$BP-RP$ [mag]")
+        ps.save(fig, "ren01_gaia_renormalisation.pdf", write)
+    with ps.style():
+        fig, ax = plt.subplots(figsize=(0.65 * ps.WIDTH, 0.5 * ps.WIDTH))
+        m = np.linspace(5, 20, 400)
+        for k, (band, word) in enumerate(RENORMALISATION_BANDS):
+            ax.plot(m, 1e3 * renormalisation_relative(m, band), color=ps.COLOURS[k], lw=2, label=word)
+        ax.axvspan(8, 13, color="0.9", zorder=0)
+        ax.text(10.5, 0.75, "T1", ha="center")
+        ax.set_yscale("log")
+        ax.set_ylim(0.6, None)
+        ax.set_xlabel("Magnitude")
+        ax.set_ylabel("Gaia's added error [ppt]")
+        ax.legend(frameon=False)
+        ps.save(fig, "ren02_gaia_renormalisation_tables.pdf", write)
+    in_t1 = 1e3 * renormalisation_relative(t1)
+    a_q = renormalisation_relative(q_mid)
+    rq = (a_q[:, None] / j0)[n_q >= 20]
+    nums = {"renLo": f"{in_t1.min():.2f}", "renHi": f"{in_t1.max():.2f}",
+            "renCcdLo": f"{1e3 * renormalisation_relative(t1, 'Gccd').min():.2f}",
+            "renCcdHi": f"{1e3 * renormalisation_relative(t1, 'Gccd').max():.2f}",
+            "renTransitCcdLo": f"{ratio.min():.2f}", "renTransitCcdHi": f"{ratio.max():.2f}",
+            "renTransitCcdMedian": f"{np.median(ratio):.2f}", "renRhoMedian": f"{np.median(rho):.2f}",
+            "renIndependent": f"{1 / np.sqrt(AF_CCDS):.2f}",
+            "renOverQuietMedian": f"{np.median(rq):.1f}", "renOverQuietLo": f"{rq.min():.1f}",
+            "renOverQuietHi": f"{rq.max():.1f}",
+            "renRhoAtEleven": f"{rho[np.argmin(np.abs(t1 - 11.25))]:.1f}",
+            "renGaiaNoiseLo": f"{gaia.min():.1f}", "renGaiaNoiseHi": f"{gaia.max():.1f}",
+            "renOurNoiseLo": f"{ours.min():.1f}", "renOurNoiseHi": f"{ours.max():.1f}",
+            "renOursOverGaiaMedian": f"{np.median(ours / gaia):.2f}",
+            "renBlueOursLo": f"{ours[ci == 0].min():.1f}", "renBlueOursHi": f"{ours[ci == 0].max():.1f}",
+            "renBlueGaiaLo": f"{gaia[ci == 0].min():.1f}", "renBlueGaiaHi": f"{gaia[ci == 0].max():.1f}",
+            "renRedOursLo": f"{ours[ci == ci.max()].min():.1f}", "renRedOursHi": f"{ours[ci == ci.max()].max():.1f}",
+            "renRedGaiaLo": f"{gaia[ci == ci.max()].min():.1f}", "renRedGaiaHi": f"{gaia[ci == ci.max()].max():.1f}",
+            "renBlueSigmaLo": f"{1e3 * sr[ci == 0].min():.2f}", "renBlueSigmaHi": f"{1e3 * sr[ci == 0].max():.2f}",
+            "renRedSigmaLo": f"{1e3 * sr[ci == ci.max()].min():.2f}",
+            "renRedSigmaHi": f"{1e3 * sr[ci == ci.max()].max():.2f}",
+            "renSigmaLo": f"{1e3 * sr.min():.2f}", "renSigmaHi": f"{1e3 * sr.max():.2f}",
+            "renSrefLo": f"{s_ref.min():.1f}", "renSrefHi": f"{s_ref.max():.1f}"}
+    print(json.dumps(nums, indent=1))
+    print("transit/ccd by G", dict(zip(t1, np.round(ratio, 2))), "rho", np.round(rho, 2))
+    if write:
+        support.replace_numbers("ren", nums)
+    return nums
+
+
 def noise_model_figures(write: bool = True) -> dict:
     """nsc04, how the forms differ in two bins (a bright and a faint one): the noise each predicts over Gaia's error,
     sqrt(v(σ))/σ against σ for M0–M2 (v = s(σ)σ² + j², j the population's median), and the held-out var z by σ quartile
@@ -988,6 +1212,236 @@ def noise_model_figures(write: bool = True) -> dict:
             "nmcFaintMOneLo": f"{quart[shown[1], 'M1'][0]:.2f}", "nmcFaintMTwoLo": f"{quart[shown[1], 'M2'][0]:.2f}"}
     if write:
         support.replace_numbers("nmc", nums)
+    return nums
+
+
+def _campaign(name: str) -> dict:
+    """One noise-scale campaign as fetched: its summary's judged bins (by bin), the real fits and the injections."""
+    root = support.DATA / "runs" / name
+    summ = json.loads((root / "summary" / "summary.json").read_text())
+    return {"summary": summ, "judged": {b["bin"]: b for b in summ["bins"]},
+            "verdict": json.loads((root / "verdict" / "verdict.json").read_text()),
+            "real": [json.loads(p.read_text()) for p in sorted((root / "fit").glob("bin_*.json"))],
+            "inject": [json.loads(p.read_text()) for p in sorted((root / "inject").glob("bin_*.json"))]}
+
+
+def _tail_ratio(c3: dict) -> float:
+    """C3's larger of the two sides' |z| > 3 shares over the prediction."""
+    return max(c3["above_3"], c3["below_3"]) / c3["pred_3_each_side"]
+
+
+def noise_scale_v1_figures(write: bool = True) -> dict:
+    """The second campaign, ``dr4-noise-scale-v1`` (z from E[V], the likelihood-change stopping rule, the 6 h pairs
+    in every bin and injection), beside v0. nsv01: the checks per bin, v0 open and dashed, v1 filled: held-out var z,
+    C1's worst σ quartile, C3's |z| > 3 excess (each of the chosen form). nsv02: M2's fit, v1 against v0, per bin: s at
+    σ_ref, c, and ln v at the bin's median σ. nsv03: the injections' pulls, v0 against v1: ln v at the three σ
+    percentiles and (v1) the 6 h pairs' f. nsv04: the 6 h pairs on the cluster: f by G and colour on the real bins,
+    errors scaled by the injections' pull width, and the injections' f (truth 0) by colour. Numbers ``nsv``."""
+    import matplotlib.pyplot as plt
+    v0, v1 = _campaign(NOISE_SCALE), _campaign(NOISE_SCALE_V1)
+    real = v1["real"]
+    G_mid = np.array([0.5 * sum(r["g_range"]) for r in real])
+    ci = np.array([r["ci"] for r in real])
+    colours = sorted({tuple(r["colour_range"]) for r in real})
+    bins = [r["bin"] for r in real]
+    labels = [f"$BP-RP$ {cr[0]:.1f}--{cr[1]:.1f}" for cr in colours]
+
+    def per_bin(run, fn):
+        return np.array([fn(run["judged"][b]) for b in bins], float)
+
+    checks = (("Held-out variance of $z$", lambda j: j["var_z"], (0.97, 1.03)),
+              ("Worst $\\sigma$ quartile's $|\\mathrm{var}\\,z-1|$", lambda j: abs(j["c1_worst_quartile"]), (0, 0.03)),
+              ("$|z|>3$ over the prediction", lambda j: max(j["c3_ratios"][:2]), (1 / 1.5, 1.5)))
+    with ps.style():
+        fig, axs = plt.subplots(1, 3, figsize=(1.5 * ps.WIDTH, 0.45 * ps.WIDTH))
+        for ax, (label, fn, band) in zip(axs, checks, strict=True):
+            y0, y1 = per_bin(v0, fn), per_bin(v1, fn)
+            for k in range(len(colours)):
+                m = ci == k
+                ax.plot(G_mid[m], y0[m], "o--", ms=6, mfc="white", lw=1, color=ps.COLOURS[k])
+                ax.plot(G_mid[m], y1[m], "o-", ms=6, lw=1.5, color=ps.COLOURS[k], label=labels[k])
+            ax.axhspan(*band, color="0.88", zorder=0)
+            ax.set_xlabel("$G$ [mag]")
+            ax.set_ylabel(label)
+        axs[0].set_title("v0 open, v1 filled", fontsize="medium")
+        h, lab = axs[0].get_legend_handles_labels()
+        fig.legend(h, lab, loc="upper center", ncol=len(colours), frameon=False, bbox_to_anchor=(0.5, 1.1))
+        ps.save(fig, "nsv01_v1_checks.pdf", write)
+
+    def m2(run):
+        return [next(r for r in run["real"] if r["bin"] == b)["forms"]["M2"] for b in bins]
+    f0, f1 = m2(v0), m2(v1)
+    pars = (("$s$ at median $\\sigma$", lambda f: f["fit"]["s_ref"], "log"),
+            ("Slope $c$", lambda f: f["fit"]["c"], None),
+            ("$\\ln v$ at median $\\sigma$", lambda f: f["ln_v"][1], None))
+    with ps.style():
+        fig, axs = plt.subplots(1, 3, figsize=(1.5 * ps.WIDTH, 0.48 * ps.WIDTH))
+        for ax, (label, fn, scale) in zip(axs, pars, strict=True):
+            x, y = np.array([fn(f) for f in f0]), np.array([fn(f) for f in f1])
+            for k in range(len(colours)):
+                m = ci == k
+                ax.plot(x[m], y[m], "o", ms=7, color=ps.COLOURS[k], label=labels[k])
+            lim = [min(x.min(), y.min()), max(x.max(), y.max())]
+            ax.plot(lim, lim, "k:", lw=1)
+            ax.set_xlabel(f"v0: {label}")
+            ax.set_ylabel(f"v1: {label}")
+            if scale:
+                ax.set_xscale(scale)
+                ax.set_yscale(scale)
+        h, lab = axs[0].get_legend_handles_labels()
+        fig.legend(h, lab, loc="upper center", ncol=len(colours), frameon=False, bbox_to_anchor=(0.5, 1.1))
+        ps.save(fig, "nsv02_v1_fits.pdf", write)
+
+    def pulls(run):
+        out = []
+        for r in run["inject"]:
+            m = r["forms"]["M2"]
+            out.append((np.array(m["ln_v"]) - np.array(r["truth"]["ln_v"])) / np.array(m["ln_v_err"]))
+        return np.array(out)
+    p0, p1 = pulls(v0), pulls(v1)
+    inj = v1["inject"]
+    f_inj = np.array([r["six_hour"]["fit"]["fov_ln_ratio"] for r in inj])
+    fe_inj = np.array([r["six_hour"]["errors"]["fov_ln_ratio"] for r in inj])
+    ci_inj = np.array([r["ci"] for r in inj])
+    width = float(np.std(f_inj / fe_inj, ddof=1))
+    edges = np.linspace(-8, 6, 29)
+    with ps.style():
+        fig, axs = plt.subplots(1, 4, figsize=(1.6 * ps.WIDTH, 0.42 * ps.WIDTH), sharey=True)
+        for q, ax in enumerate(axs[:3]):
+            ax.hist(np.clip(p0[:, q], -8, 6), edges, histtype="step", lw=1.5, color="0.5", ls="--", label="v0")
+            ax.hist(np.clip(p1[:, q], -8, 6), edges, histtype="step", lw=2, color=ps.COLOURS[0], label="v1")
+            ax.axvline(0, color="k", lw=1, ls=":")
+            ax.set_xlabel(f"$\\ln v$ pull, {(10, 50, 90)[q]}th pct.")
+        axs[3].hist(np.clip(f_inj / fe_inj, -8, 6), edges, histtype="step", lw=2, color=ps.COLOURS[2])
+        axs[3].axvline(0, color="k", lw=1, ls=":")
+        axs[3].set_xlabel("6\\,h pairs' $f$ pull")
+        axs[0].set_ylabel("Injections")
+        axs[0].legend(frameon=False)
+        ps.save(fig, "nsv03_v1_injections.pdf", write)
+
+    six = [v1["judged"][b] for b in bins]
+    f = np.array([j["fov_ln_ratio"] for j in six])
+    fe = np.array([j["fov_err"] for j in six]) * width
+    with ps.style():
+        fig, axs = plt.subplots(1, 2, figsize=(1.3 * ps.WIDTH, 0.5 * ps.WIDTH), sharey=True)
+        for k in range(len(colours)):
+            m = ci == k
+            axs[0].errorbar(G_mid[m] + 0.06 * (k - 2), f[m], fe[m], fmt="o-", ms=6, lw=1.5, color=ps.COLOURS[k],
+                            label=labels[k])
+            mi = ci_inj == k
+            gi = np.array([0.5 * sum(r["g_range"]) for r in inj])[mi]
+            axs[1].errorbar(gi + 0.06 * (k - 2), f_inj[mi], fe_inj[mi] * width, fmt="o", ms=5, lw=1,
+                            color=ps.COLOURS[k])
+        for ax in axs:
+            ax.axhline(0, color="k", ls=":", lw=1)
+            ax.set_xlabel("$G$ [mag]")
+        axs[0].set_ylabel("$f=\\ln(s_2/s_1)$, 6\\,h pairs")
+        axs[0].set_title("Data", fontsize="medium")
+        axs[1].set_title("Injections (true $f=0$)", fontsize="medium")
+        h, lab = axs[0].get_legend_handles_labels()
+        fig.legend(h, lab, loc="upper center", ncol=3, frameon=False, bbox_to_anchor=(0.5, 1.15))
+        ps.save(fig, "nsv04_v1_six_hour.pdf", write)
+
+    vz0, vz1 = per_bin(v0, lambda j: j["var_z"]), per_bin(v1, lambda j: j["var_z"])
+    wq1 = per_bin(v1, lambda j: abs(j["c1_worst_quartile"]))
+    t1 = per_bin(v1, lambda j: max(j["c3_ratios"][:2]))
+    t1lo = per_bin(v1, lambda j: min(j["c3_ratios"][:2]))
+    five = np.array([v1["judged"][b]["c3_ratios"][2] for b in bins if b != 4])
+    inj_t = np.array([_tail_ratio(r["forms"]["M2"]["c3"]) for r in inj])
+    s0 = np.array([x["fit"]["s_ref"] for x in f0])
+    s1 = np.array([x["fit"]["s_ref"] for x in f1])
+    lv = np.array([x["ln_v"][1] for x in f1]) - np.array([x["ln_v"][1] for x in f0])
+    c5 = v1["summary"]["c5"]
+    by_colour = [f_inj[ci_inj == k].mean() for k in range(len(colours))]
+    sig = np.abs(f) > 3 * fe
+    names = ("One", "Two", "Three", "Four", "Five")
+    passes = v1["verdict"]["passes"]
+    nums = {"nsvPassed": str(sum(bool(v) for v in passes.values())), "nsvChecks": str(len(passes)),
+            "nsvVarZLo": f"{vz1.min():.2f}", "nsvVarZHi": f"{vz1.max():.2f}", "nsvVarZMedian": f"{np.median(vz1):.3f}",
+            "nsvVarZOldLo": f"{vz0.min():.2f}", "nsvVarZOldHi": f"{vz0.max():.2f}",
+            "nsvWorstQLo": f"{100 * wq1.min():.0f}", "nsvWorstQHi": f"{100 * wq1.max():.0f}",
+            "nsvWorstQMedian": f"{100 * np.median(wq1):.0f}",
+            "nsvTailLo": f"{t1lo.min():.1f}", "nsvTailHi": f"{t1.max():.1f}", "nsvTailMedian": f"{np.median(t1):.1f}",
+            "nsvFiveLo": f"{five.min():.1f}", "nsvFiveHi": f"{five.max():.1f}",
+            "nsvInjTailLo": f"{inj_t.min():.1f}", "nsvInjTailHi": f"{inj_t.max():.1f}",
+            "nsvSChangeMedian": f"{100 * np.median(np.abs(s1 / s0 - 1)):.0f}",
+            "nsvSChangeMax": f"{100 * np.max(np.abs(s1 / s0 - 1)):.0f}",
+            "nsvLnVChangeMedian": f"{100 * np.median(np.abs(lv)):.1f}",
+            "nsvPullTen": f"{c5['ln_v_q10']['mean']:+.1f}", "nsvPullFifty": f"{c5['ln_v_q50']['mean']:+.1f}",
+            "nsvPullNinety": f"{c5['ln_v_q90']['mean']:+.1f}",
+            "nsvWidthTen": f"{c5['ln_v_q10']['width']:.1f}", "nsvWidthFifty": f"{c5['ln_v_q50']['width']:.1f}",
+            "nsvWidthNinety": f"{c5['ln_v_q90']['width']:.1f}",
+            "nsvFPull": f"{c5['six_hour_f_pulls']['mean']:+.2f}", "nsvFWidth": f"{width:.1f}",
+            "nsvFInjSd": f"{f_inj.std(ddof=1):.3f}", "nsvFInjColLo": f"{min(by_colour):+.3f}",
+            "nsvFInjColHi": f"{max(by_colour):+.3f}",
+            "nsvFLo": f"{f.min():+.2f}", "nsvFHi": f"{f.max():+.2f}", "nsvSignificant": str(int(sig.sum())),
+            "nsvBins": str(len(bins)), "nsvInjections": str(len(inj)),
+            "nsvChosenMOne": str(v1["summary"]["forms_chosen"]["M1"]),
+            "nsvChosenMTwo": str(v1["summary"]["forms_chosen"]["M2"]),
+            "nsvSkyImproved": str(v1["verdict"]["sky_term"]["bins_improved"]),
+            "nsvCSixStars": str(v1["verdict"]["c6"]["stars"]),
+            "nsvCSixNew": f"{v1['verdict']['c6']['new_chi2_median']:.2f}",
+            "nsvFailFour": str(sum(not v1["judged"][b]["c4_ok"] for b in bins)),
+            "nsvPassTwo": str(sum(bool(v1["judged"][b]["c2"]) for b in bins)),
+            "nsvPassLag": str(sum(bool(v1["judged"][b]["c1_lag"]) for b in bins)),
+            "nsvPassLagOld": str(sum(bool(v0["judged"][b]["c1_lag"]) for b in bins))}
+    for k in range(len(colours)):
+        m = ci == k
+        nums[f"nsvColour{names[k]}Lo"] = f"{f[m].min():+.2f}"
+        nums[f"nsvColour{names[k]}Hi"] = f"{f[m].max():+.2f}"
+    nums = _signed(nums)
+    print(json.dumps(nums, indent=1))
+    if write:
+        support.replace_numbers("nsv", nums)
+    return nums
+
+
+def quiet_refit_jitter_figure(write: bool = True) -> dict:
+    """gwn09: the cluster's two quiet-star fits (``dr4-quiet-refit-v0``), every quiet star (``all``) and without the
+    binaries and blends (``unflagged``): left, j₀ by G and colour, both; right, the share of stars the fit calls
+    variable, both. Numbers ``gwj``."""
+    import matplotlib.pyplot as plt
+    root = support.DATA / "runs" / "dr4-quiet-refit-v0"
+    A, U = (json.loads((root / w / "summary.json").read_text()) for w in ("all", "unflagged"))
+
+    def arr(s, k):
+        return np.array([[np.nan if x is None else x for x in r] for r in s[k]], float)
+    ge = np.array(A["g_edges"])
+    mid = 0.5 * (ge[1:] + ge[:-1])
+    ok = arr(A, "n_bin") >= 20
+    words = ("$BP-RP<0.85$", "0.85--1.3", "$>1.3$")
+    with ps.style():
+        fig, axs = plt.subplots(1, 2, figsize=(1.2 * ps.WIDTH, 0.5 * ps.WIDTH))
+        for k in range(3):
+            m = ok[:, k]
+            for s, style, lab in ((A, "o--", None), (U, "o-", words[k])):
+                y = (1e3 * arr(s, "j0"), arr(s, "variable"))
+                kw = dict(ms=6, lw=1.5 if s is U else 1, color=ps.COLOURS[k], mfc=None if s is U else "white")
+                axs[0].plot(mid[m], y[0][m, k], style, label=lab, **kw)
+                axs[1].plot(mid[m], y[1][m, k], style, **kw)
+        axs[0].set_ylabel("Jitter $j_0$ [ppt]")
+        axs[1].set_ylabel("Share flagged variable")
+        axs[0].set_ylim(0, None)
+        axs[1].set_ylim(0, 1)
+        for ax in axs:
+            ax.set_xlabel("$G$ [mag]")
+        axs[0].set_title("all open, unflagged filled", fontsize="medium")
+        axs[0].legend(frameon=False)
+        ps.save(fig, "gwn09_quiet_refit_jitter.pdf", write)
+    r = (arr(U, "j0") / arr(A, "j0"))[ok]
+    va, vu = arr(A, "variable")[ok], arr(U, "variable")[ok]
+    nums = {"gwjStarsAll": f"{A['stars']:,}".replace(",", "\\,"), "gwjStarsUnflagged": f"{U['stars']:,}".replace(",", "\\,"),
+            "gwjLeftOut": f"{U['flagged_left_out']:,}".replace(",", "\\,"),
+            "gwjRatioLo": f"{100 * (r.min() - 1):+.1f}", "gwjRatioHi": f"{100 * (r.max() - 1):+.1f}",
+            "gwjRatioMedian": f"{100 * (np.median(r) - 1):+.1f}",
+            "gwjEpsMedian": f"{100 * (np.nanmedian(arr(U, 'eps')[ok] / arr(A, 'eps')[ok]) - 1):+.0f}",
+            "gwjEtaAll": f"{A['eta_rms']:.3f}", "gwjEtaUnflagged": f"{U['eta_rms']:.3f}",
+            "gwjVariableDrop": f"{100 * np.median(va - vu):.0f}",
+            "gwjVariableAllLo": f"{va.min():.2f}", "gwjVariableAllHi": f"{va.max():.2f}"}
+    nums = _signed(nums)
+    print(json.dumps(nums, indent=1))
+    if write:
+        support.replace_numbers("gwj", nums)
     return nums
 
 
@@ -1476,6 +1930,14 @@ if __name__ == "__main__":
         noise_scale_figures()
     elif sys.argv[1:2] == ["six-hour"]:
         six_hour_check()
+    elif sys.argv[1:2] == ["noise-scale-v1-figures"]:
+        noise_scale_v1_figures()
+    elif sys.argv[1:2] == ["quiet-refit-jitter"]:
+        quiet_refit_jitter_figure()
+    elif sys.argv[1:2] == ["extinction"]:
+        extinction_figure()
+    elif sys.argv[1:2] == ["renormalisation"]:
+        renormalisation_figure()
     elif sys.argv[1:2] == ["noise-model-figures"]:
         noise_model_figures()
     else:

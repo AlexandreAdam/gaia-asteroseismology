@@ -628,6 +628,47 @@ def fit_by_luminosity_and_latitude(stars: dict, ell, b, b_edges=B_EDGES, **kw) -
     return out
 
 
+EXTINCTION_MASS = 1.2           # [M_sun]: only for log g in each star's E(BP − RP)
+
+
+def extinction_colour_excess(a0, teff, ell, feh, grid=None) -> np.ndarray:
+    """Each star's E(BP − RP) = A_BP − A_RP for its own spectrum (``SyntheticPhotometry.extinction``, extrapolated
+    beyond the grid's E(B − V)), E(B − V) = A₀/3.1, log g = log M + 4 log(T_eff/5772 K) − ℓ + 4.438 with
+    M = ``EXTINCTION_MASS``; NaN outside the grid."""
+    from ..stars.synthetic_photometry import SyntheticPhotometry
+    sp = SyntheticPhotometry(grid)
+    logg = np.log10(EXTINCTION_MASS) + 4 * np.log10(np.asarray(teff, float) / 5772.0) - np.asarray(ell, float) + 4.438
+    ebv = np.asarray(a0, float) / 3.1
+    return (sp.extinction("BP", teff, logg, feh, ebv, extrapolate=True)
+            - sp.extinction("RP", teff, logg, feh, ebv, extrapolate=True))
+
+
+def fit_by_extinction(stars: dict, a0, e_bprp, ell, **kw) -> dict:
+    """Experiment 2: ``fit_by_luminosity`` with A₀ in ℓ's place (thirds of A₀ in each (G, colour) bin), and in each
+    third the median E(BP − RP), intrinsic colour (BP − RP)₀ = BP − RP − E(BP − RP), observed colour and ℓ. At fixed
+    observed colour a dustier star is intrinsically bluer: a noise that follows the observed colour (the instrument)
+    does not change across the thirds, one that follows the intrinsic colour (the stars) does."""
+    a0, e_bprp, ell = (np.asarray(x, float) for x in (a0, e_bprp, ell))
+    t = fit_by_luminosity(stars, a0, **kw)
+    G, c = np.asarray(stars["G"], float), np.asarray(stars["bp_rp"], float)
+    shape = t["j0"].shape
+    extra = {k: np.full(shape, np.nan) for k in ("e_bprp", "c0", "colour", "ell_star")}
+    g_edges, c_edges = t["g_edges"], t["colour_edges"]
+    for gi, (lo, hi) in enumerate(zip(g_edges[:-1], g_edges[1:], strict=True)):
+        for ci, (p, q) in enumerate(zip(c_edges[:-1], c_edges[1:], strict=True)):
+            if not np.isfinite(t["j0"][gi, ci]).any():
+                continue
+            idx = np.flatnonzero((G >= lo) & (G < hi) & (c >= p) & (c < q) & np.isfinite(a0))
+            edges = np.quantile(a0[idx], np.linspace(0, 1, shape[2] + 1))
+            for k in range(shape[2]):
+                sel = idx[(a0[idx] >= edges[k]) & ((a0[idx] < edges[k + 1]) if k < shape[2] - 1 else True)]
+                extra["e_bprp"][gi, ci, k] = np.median(e_bprp[sel])
+                extra["c0"][gi, ci, k] = np.median(c[sel] - e_bprp[sel])
+                extra["colour"][gi, ci, k] = np.median(c[sel])
+                extra["ell_star"][gi, ci, k] = np.nanmedian(ell[sel])
+    return {**t, **extra, "a0": t["ell"]}
+
+
 def luminosity_trends(t: dict) -> dict:
     """Per (G, colour) bin, the trend d ln j(0)/dℓ: the ordinary least-squares line through the quantiles' (ℓ, ln j(0))
     where j(0) > 0, its error propagated from each quantile's σ(ln j(0)) (``j0_err``), and ℓ's span. Unweighted: the
@@ -657,9 +698,11 @@ def luminosity_trends(t: dict) -> dict:
 @task("short-lag-luminosity")
 def short_lag_luminosity(ctx, from_dir: str = "", from_count: int = 0, thermometer: str = "",
                          hold_out_sky: str = HELD_OUT, n_l: int = N_LUMINOSITY, max_stars: int = 20000,
-                         b_edges: str = ""):
+                         b_edges: str = "", split: str = "ell", bc_grid: str = ""):
     """Experiment 1 (module docstring); with ``b_edges`` (|b| edges in degrees, comma-separated), experiment 1b: the same
-    within each latitude bin (``fit_by_luminosity_and_latitude``), written to ``short_lag_luminosity_b.npz``."""
+    within each latitude bin (``fit_by_luminosity_and_latitude``), written to ``short_lag_luminosity_b.npz``; with
+    ``split="a0"``, experiment 2: thirds of A₀ instead of ℓ (``fit_by_extinction``; ``bc_grid``, MARCS's tables for
+    each star's E(BP − RP)), written to ``short_lag_extinction.npz``."""
     from ..validation.held_out_sky import leave_out
     from .runner import missing_indices
     if not from_dir or from_count < 1 or not thermometer:
@@ -672,14 +715,25 @@ def short_lag_luminosity(ctx, from_dir: str = "", from_count: int = 0, thermomet
     n_read = int(stars["G"].size)
     stars = subset(stars, ~leave_out(stars["source_id"], hold_out_sky))
     sid = np.asarray(stars["source_id"], np.int64)
+    if split not in ("ell", "a0"):
+        raise ValueError(f"split must be 'ell' or 'a0', not {split!r}")
     with np.load(_path(ctx, thermometer), allow_pickle=False) as f:
-        th_sid, th_ell, th_ok = np.asarray(f["source_id"], np.int64), np.asarray(f["ell"], float), np.asarray(f["status"]) == 0
+        th_sid, th_ok = np.asarray(f["source_id"], np.int64), np.asarray(f["status"]) == 0
+        cols = {k: np.asarray(f[k], float) for k in (("ell",) if split == "ell" else ("ell", "a0", "teff", "feh"))}
     o = np.argsort(th_sid)
     pos = np.clip(np.searchsorted(th_sid[o], sid), 0, th_sid.size - 1)
     hit = (th_sid[o][pos] == sid) & th_ok[o][pos]
-    ell = np.where(hit, th_ell[o][pos], np.nan)
+    star_cols = {k: np.where(hit, v[o][pos], np.nan) for k, v in cols.items()}
+    ell = star_cols["ell"]
     ctx.output_dir.mkdir(parents=True, exist_ok=True)
-    if b_edges:
+    if split == "a0":
+        e_bprp = extinction_colour_excess(star_cols["a0"], star_cols["teff"], ell, star_cols["feh"],
+                                          str(_path(ctx, bc_grid)) if bc_grid else None)
+        a0 = np.where(np.isfinite(e_bprp), star_cols["a0"], np.nan)
+        table = fit_by_extinction(stars, a0, e_bprp, ell, n_l=n_l, max_stars=max_stars)
+        np.savez(ctx.output_dir / "short_lag_extinction.npz", **table)
+        ell = a0                                                         # the summary counts stars with the split
+    elif b_edges:
         edges = tuple(float(x) for x in b_edges.split(","))
         table = fit_by_luminosity_and_latitude(stars, ell, galactic_latitude_of(sid), edges, n_l=n_l,
                                                max_stars=max_stars)
@@ -688,7 +742,7 @@ def short_lag_luminosity(ctx, from_dir: str = "", from_count: int = 0, thermomet
         table = fit_by_luminosity(stars, ell, n_l=n_l, max_stars=max_stars)
         np.savez(ctx.output_dir / "short_lag_luminosity.npz", **table)
     ok = np.isfinite(table["trend"])
-    summary = {"stars_read": n_read, "stars": int(sid.size), "with_ell": int(np.isfinite(ell).sum()),
+    summary = {"stars_read": n_read, "stars": int(sid.size), "split": split, "with_ell": int(np.isfinite(ell).sum()),
                "bins": int(ok.sum()),
                "trend": np.round(table["trend"], 3).tolist(), "trend_err": np.round(table["trend_err"], 3).tolist(),
                "trend_significance_median": float(np.median(np.abs(table["trend"][ok] / table["trend_err"][ok])))

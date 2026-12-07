@@ -362,3 +362,32 @@ def test_old_shards_without_epochs_are_refused(tmp_path):
              short_d=np.zeros(2), short_s2=np.ones(2), short_count=np.array([2]), short_start=np.array([0]))
     with pytest.raises(ValueError, match="rerun short-lag"):
         sl.read_pair_rows([tmp_path / "old.npz"])
+
+
+def test_experiment_two_tells_the_stars_colour_from_the_instruments():
+    """At fixed observed G and colour, thirds of A₀: a dustier star is intrinsically bluer by E(BP − RP). White noise
+    set by the observed colour (the instrument) is the same in every third; set by the intrinsic colour (the stars), it
+    falls with A₀. Each third carries its median E(BP − RP) and intrinsic colour."""
+    rng = np.random.default_rng(23)
+    n = 1800
+    a0 = rng.uniform(0.0, 2.0, n)
+    e_bprp = 0.45 * a0
+    instrument, _ = _lum_stars(rng, n, lambda e: 1e-3)
+    stars_by_c0, _ = _lum_stars(rng, n, lambda e: 0.0)
+    c0 = 2.0 - e_bprp
+    for i in range(n):                                     # j rising tenfold per magnitude of intrinsic colour
+        j = 1e-3 * 10 ** (c0[i] - 1.55)
+        for name in ("short", "next"):
+            s2 = stars_by_c0[name][i][1]
+            stars_by_c0[name][i] = (rng.normal(0, np.sqrt(s2 + 2 * j**2 + 4e-4**2 * sl.LAGS[name] * 24)), s2)
+    kw = {"g_edges": (10.0, 12.0), "colour_edges": (1.5, 2.5), "min_stars": 100}
+    ell = np.full(n, 2.5)
+    ti = sl.fit_by_extinction(instrument, a0, e_bprp, ell, **kw)
+    ts = sl.fit_by_extinction(stars_by_c0, a0, e_bprp, ell, **kw)
+    d_inst = np.log(ti["j0"][0, 0, -1] / ti["j0"][0, 0, 0])
+    d_star = np.log(ts["j0"][0, 0, -1] / ts["j0"][0, 0, 0])
+    d_c0 = ts["c0"][0, 0, -1] - ts["c0"][0, 0, 0]
+    assert abs(d_inst) < 0.15
+    assert abs(d_c0 + 0.45 * (ts["a0"][0, 0, -1] - ts["a0"][0, 0, 0])) < 0.02
+    assert abs(d_star - np.log(10) * d_c0) < 0.35                 # Δ ln j = ln 10 · Δ(BP − RP)₀ ≈ −1.4
+    assert np.allclose(ts["colour"][0, 0], 2.0) and np.allclose(ts["e_bprp"][0, 0] + ts["c0"][0, 0], 2.0)
