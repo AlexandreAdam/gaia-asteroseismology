@@ -70,7 +70,7 @@ def star_checks(ctx, stars: str = "", lightcurves: str = "", instrument: str = "
     from ..star_inference import predictive_checks as pc
     from ..star_inference import star_stage as ss
     from ..star_inference.evidence_pipeline import star_data
-    from ..star_inference.grid_evaluator import CellEvaluator, GridPriors
+    from ..star_inference.grid_evaluator import CellEvaluator, GridPriors, forget_compiled
     from ..star_inference.instrument_fit import InstrumentFit
     from ..star_inference.instrument_model import likelihood_instrument
     from ..validation.held_out_sky import leave_out
@@ -139,6 +139,8 @@ def star_checks(ctx, stars: str = "", lightcurves: str = "", instrument: str = "
         except Exception as error:                     # noqa: BLE001  (one star's failure must not stop the task)
             errors[j] = f"{error!r:.200}"
             print(f"star {sid}: failed, {errors[j]}", flush=True)
+        finally:
+            forget_compiled()                          # each star compiles its own likelihood: free it
         out["G"][j] = float(st["G"][i]) if "G" in st else np.nan
         out["seconds"][j] = time.time() - t0
     ctx.output_dir.mkdir(parents=True, exist_ok=True)

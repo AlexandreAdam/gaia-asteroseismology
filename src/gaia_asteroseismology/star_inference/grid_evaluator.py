@@ -166,6 +166,14 @@ def node_sums(ll, a_hat, a_sd, log_wq, log_ws, delta=None):
     return log_like, per_s, at_best(a_hat), at_best(a_sd), per_node - log_like[:, None]
 
 
+def forget_compiled():
+    """Drops the compiled functions and JAX's own caches. The cache is keyed by the noise model's identity, and each star
+    builds its own, so a loop over stars must call this after each: otherwise every star keeps its compiled likelihood
+    (about 0.45 GB on CPU) until 16 have piled up (2026-12-07: star-checks killed at 8 GB after 10–13 stars)."""
+    _COMPILED.clear()
+    jax.clear_caches()
+
+
 def _compiled(noise, outliers: bool, newton_steps: int, refits: int, chunk: int, model=MODEL, blend: bool = False):
     """Two compiled functions, cached together: ``rows`` gives (log L, Â, σ_Â) at each row of a flat θ; ``cells`` takes
     θ shaped (cells, n_s, n_q, P) and sums over the nodes on the device (module docstring), returning per cell
