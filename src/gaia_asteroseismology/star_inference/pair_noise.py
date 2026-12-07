@@ -45,8 +45,14 @@ so a scale that differs between the fields would make the pairs' v(σ) wrong for
 Each star's pairs are split in two halves by **visit** (epochs more than ``VISIT_GAP`` apart start a new visit;
 alternate visits from a random start per star), so an epoch shared by a short and a next pair never sits in both
 halves; the forms are fitted on one half and judged on the other (``evaluate``: each star's joint predictive density
-of its held-out pairs under its posterior from the fitted half, and z = (d − ô_i)/√(V_k + var ô_i), V at the star's
-posterior means).
+of its held-out pairs under its posterior from the fitted half, and z = (d − ô_i)/√(E[V_k] + var ô_i), E[V_k] the
+pair's V averaged over the star's posterior: u + E[j_i²] (×2, or M3's scan-angle factors) + E[b_i] λ_k). Until
+2026-12-07 V was taken at the posterior means of ln j_i and ln b_i, e^{⟨ln j⟩} below √E[j²] by Jensen, and without M3's
+factor: var z came out 1.07–1.17 where E[V] gives 1.003 and 1.008 (bins 0 and 13, the noise-scale probes).
+
+**The stopping rule** (``fit_form``): L-BFGS stops when the total negative log likelihood has fallen by less than
+``tol`` (nats, the whole fit's) over the last ``WINDOW`` iterations. A gradient test (mean per pair < 1e-6, until
+2026-12-07) stopped on the c–j ridges after 3–13 iterations, 30–150 nats short of the optimum.
 
 The checks (design's C1–C5): ``cells`` (C1: var(z) by within-star σ quantile, scan angle, sky fold, ecliptic-latitude
 band and lag; the bands because the pairs per star follow the scanning law, about 46 short pairs at |β| 40–50° against
@@ -85,9 +91,11 @@ import numpy as np
 from .instrument_model import OUTLIER_DOF, OUTLIER_FLOOR, OUTLIER_SCALE
 
 FORMS = ("M0", "M1", "M2", "M3", "M4", "M5")
-LAGS = (106.5 / 1440.0, (360.0 - 106.5) / 1440.0)     # short, next [d] (``short_lag.LAGS``)
+LAGS = (106.5 / 1440.0, (360.0 - 106.5) / 1440.0, 0.25)  # short, next (``short_lag.LAGS``), one spin [d]
+SPIN = 2                                              # the lag index of a same-field difference (``same_field_table``)
 VISIT_GAP = 1.0                                       # [d] epochs further apart start a new visit
 NODES = 8                                             # Gauss–Hermite nodes per star term
+WINDOW = 20                                           # iterations the stopping rule looks back over
 EPOCH = ("sigma", "t", "psi", "transit")
 PARAMS = ("a", "c", "h", "f", "le", "mj", "lsj", "mb", "lsb", "g", "o")
 FREE = {"M0": ("le", "mj", "lsj", "mb", "lsb"), "M1": ("a", "le", "mj", "lsj", "mb", "lsb"),
@@ -186,11 +194,21 @@ def _nodes(k: int = NODES):
     return x, np.log(w / np.sqrt(2 * np.pi))
 
 
+def _fields(table, idx):
+    """Each epoch's field of view: (1, 2) for a pair, both the same for a same-field difference (``field1``,
+    ``field2``)."""
+    if "field1" not in table:
+        return np.ones(idx.size, np.int8), np.full(idx.size, 2, np.int8)
+    return np.asarray(table["field1"])[idx], np.asarray(table["field2"])[idx]
+
+
 def _arrays(table, idx, sigma_ref: float, var_o=None):
     import jax.numpy as jnp
     s1, s2, d, lam, w2 = (a[idx] for a in _units(table, sigma_ref))
     vo = np.zeros(idx.size) if var_o is None else np.asarray(var_o, float)[table["star"][idx]]
-    return {"d": jnp.asarray(d), "s1": jnp.asarray(s1), "s2": jnp.asarray(s2), "lam": jnp.asarray(lam),
+    f1, f2 = _fields(table, idx)
+    return {"fs1": jnp.asarray(np.where(f1 == 1, -1.0, 1.0)), "fs2": jnp.asarray(np.where(f2 == 1, -1.0, 1.0)),
+            "d": jnp.asarray(d), "s1": jnp.asarray(s1), "s2": jnp.asarray(s2), "lam": jnp.asarray(lam),
             "w2": jnp.asarray(w2), "p1": jnp.asarray(table["psi1"][idx]), "p2": jnp.asarray(table["psi2"][idx]),
             "star": jnp.asarray(table["star"][idx]), "vo": jnp.asarray(vo)}
 
@@ -209,8 +227,8 @@ def _star_grid(p, x, form, n, ell):
     a = p["a"] if form != "M0" else 0.0
     c = p["c"] if form in SLOPE_FORMS else 0.0
     half_f = 0.5 * p["f"] if form == "M5" else 0.0
-    u = (jnp.exp(a - half_f + c * jnp.log(x["s1"])) * x["s1"] ** 2
-         + jnp.exp(a + half_f + c * jnp.log(x["s2"])) * x["s2"] ** 2)
+    u = (jnp.exp(a + x["fs1"] * half_f + c * jnp.log(x["s1"])) * x["s1"] ** 2
+         + jnp.exp(a + x["fs2"] * half_f + c * jnp.log(x["s2"])) * x["s2"] ** 2)
     jfac = (_psi_factor(p["h"], x["p1"]) + _psi_factor(p["h"], x["p2"])) if form == "M3" else 2.0
     mean_j = p["mj"] + (p["g"] * ell if form == "M4" else 0.0 * ell)                    # (n,)
     lnj = mean_j[:, None] + jnp.exp(p["lsj"]) * xn[None, :]                              # (n, K)
@@ -253,10 +271,11 @@ def _start(table, idx, sigma_ref):
 
 
 def fit_form(table: dict, form: str, mask=None, start: dict | None = None, star_weight=None, max_iter: int = 3000,
-             sigma_ref: float | None = None, ell_ref: float = 0.0, tol: float = 1e-6, offsets=None) -> dict:
+             sigma_ref: float | None = None, ell_ref: float = 0.0, tol: float = 0.01, offsets=None) -> dict:
     """The form's maximum marginal likelihood on the pairs ``mask`` selects (all by default): the globals (σ_ref
     units; the populations of ln j_i and ln b_i integrated on the nodes), every star's offset, the negative log
-    likelihood and whether it converged. ``star_weight``: a weight per star (the bootstrap's counts). ``offsets``:
+    likelihood and whether it converged: the total negative log likelihood fell by less than ``tol`` nats over the
+    last ``WINDOW`` iterations, before ``max_iter``. ``star_weight``: a weight per star (the bootstrap's counts). ``offsets``:
     (o, var o) per star from pairs the fit does not see (``offsets``, cross-fitting): o is then fixed and its variance
     added to every V, which removes the bias a fitted offset puts on the variance (8 % on v with ~25 pairs a star,
     2026-12-06's injections). Parameters the form leaves fixed stay at their starting values."""
@@ -294,15 +313,18 @@ def fit_form(table: dict, form: str, mask=None, start: dict | None = None, star_
         updates, state = opt.update(grad, state, q, value=value, grad=grad, value_fn=nll)
         return optax.apply_updates(q, updates), state, value, optax.tree_utils.tree_l2_norm(grad)
 
-    value, gnorm, it = np.inf, np.inf, 0
+    value, gnorm, it, converged = np.inf, np.inf, 0, False
+    history = []                                                 # the total nll before each step
     for it in range(max_iter):  # noqa: B007  (the count is reported)
         q, state, value, gnorm = step(q, state)
-        if float(gnorm) < tol:
+        history.append(float(value) * n_pairs)
+        if len(history) > WINDOW and history[-1 - WINDOW] - history[-1] < tol:
+            converged = True
             break
     p = {**fixed, **q}
     out = {k: np.asarray(v) for k, v in p.items()}
-    out.update(nll=float(value) * n_pairs, pairs=int(idx.size), iterations=it + 1, grad_norm=float(gnorm),
-               converged=bool(float(gnorm) < 10 * tol), sigma_ref=sigma_ref, ell_ref=float(ell_ref), form=form,
+    out.update(nll=float(nll(q)) * n_pairs, pairs=int(idx.size), iterations=it + 1, grad_norm=float(gnorm),
+               converged=converged, sigma_ref=sigma_ref, ell_ref=float(ell_ref), form=form,
                lj=float(out["mj"]), var_o=None if offsets is None else np.asarray(offsets[1], float))
     return out
 
@@ -322,7 +344,8 @@ def _population_variance(table, fit, idx):
     """V of the pairs ``idx`` at the populations' medians (j = e^{μ_j}, b = e^{μ_b}; σ_ref units)."""
     s1, s2, _, lam, _ = (a[idx] for a in _units(table, fit["sigma_ref"]))
     sr = fit["sigma_ref"]
-    return (scale_at(fit, s1 * sr, 1) * s1 ** 2 + scale_at(fit, s2 * sr, 2) * s2 ** 2 + 2 * np.exp(2 * float(fit["mj"]))
+    f1, f2 = _fields(table, idx)
+    return (scale_at(fit, s1 * sr, f1) * s1 ** 2 + scale_at(fit, s2 * sr, f2) * s2 ** 2 + 2 * np.exp(2 * float(fit["mj"]))
             + np.exp(float(fit["mb"])) * lam)
 
 
@@ -409,20 +432,47 @@ def star_posterior(table: dict, fit: dict, mask) -> np.ndarray:
 
 
 def star_terms(table: dict, fit: dict, post) -> dict:
-    """Each star's posterior means of ln j_i and ln b_i (σ_ref units) from ``star_posterior``'s weights."""
+    """Each star's posterior means of ln j_i and ln b_i, and of j_i² and b_i, the terms V is linear in (σ_ref units),
+    from ``star_posterior``'s weights."""
     xn, _ = _nodes()
     ell = _ell(table, fit["ell_ref"])
     mean_j = float(fit["mj"]) + (float(fit["g"]) * ell if fit["form"] == "M4" else 0.0 * ell)
     lnj = mean_j[:, None] + np.exp(float(fit["lsj"])) * xn[None, :]
     lnb = float(fit["mb"]) + np.exp(float(fit["lsb"])) * xn
     w = np.exp(post)
-    return {"lnj_star": np.sum(w.sum(axis=2) * lnj, axis=1), "lnb_star": np.sum(w.sum(axis=1) * lnb[None, :], axis=1)}
+    wj, wb = w.sum(axis=2), w.sum(axis=1)
+    return {"lnj_star": np.sum(wj * lnj, axis=1), "lnb_star": np.sum(wb * lnb[None, :], axis=1),
+            "j2_star": np.sum(wj * np.exp(2 * lnj), axis=1), "b_star": np.sum(wb * np.exp(lnb)[None, :], axis=1)}
+
+
+def _j_factor(fit: dict, psi1, psi2) -> np.ndarray:
+    """What multiplies j_i² in a pair's V: 2, or under M3 the two epochs' scan-angle factors e^{h·f(ψ)}."""
+    if fit["form"] != "M3":
+        return 2.0 * np.ones(np.shape(psi1))
+    h = np.asarray(fit["h"], float)
+
+    def one(psi):
+        return np.exp(h[0] * np.cos(psi) + h[1] * np.sin(psi) + h[2] * np.cos(2 * psi) + h[3] * np.sin(2 * psi))
+    return one(np.asarray(psi1, float)) + one(np.asarray(psi2, float))
+
+
+def _mean_variance(table: dict, fit: dict, idx, terms) -> np.ndarray:
+    """Each pair's V averaged over its star's posterior: u + (j factor) E[j_i²] + E[b_i] λ_k, the variance of the
+    predictive density of d (a scale mixture of normals has the mixture's mean variance)."""
+    sr = fit["sigma_ref"]
+    s1, s2, _, lam, _ = (a[idx] for a in _units(table, sr))
+    star = table["star"][idx]
+    f1, f2 = _fields(table, idx)
+    u = scale_at(fit, s1 * sr, f1) * s1 ** 2 + scale_at(fit, s2 * sr, f2) * s2 ** 2
+    jf = _j_factor(fit, table["psi1"][idx], table["psi2"][idx])
+    return u + jf * terms["j2_star"][star] + terms["b_star"][star] * lam
 
 
 def evaluate(table: dict, fit: dict, mask=None, train=None, offsets=None) -> dict:
     """The fit judged on the pairs ``mask`` selects (the held-out half). With ``train`` (the pairs the fit saw), each
     star's (ln j_i, ln b_i) posterior from them: the held-out pairs' joint predictive log density per star
-    (``star_log_predictive``), and for each pair V at the star's posterior means and z = (d − ô_i)/√(V + var ô_i),
+    (``star_log_predictive``), and for each pair V averaged over the star's posterior (E[j_i²], E[b_i], and M3's
+    scan-angle factor: ``_mean_variance``) and z = (d − ô_i)/√(V + var ô_i),
     var ô_i = 1/Σ_train 1/V_k the offset's own error. Without ``train``, the population's prior over the nodes.
     ``offsets``: (o, var o) per star from pairs other than ``mask``'s (cross-fitting), in place of the fit's own and of
     the var ô above."""
@@ -442,21 +492,16 @@ def evaluate(table: dict, fit: dict, mask=None, train=None, offsets=None) -> dic
     seen = np.bincount(table["star"][idx], minlength=n) > 0
     star_lp = np.where(seen, logsumexp(post + S, axis=(1, 2)), 0.0)
     terms = star_terms(table, fit, post)
-    s1, s2, d, lam, w2 = (a[idx] for a in _units(table, fit["sigma_ref"]))
+    _, _, d, _, w2 = (a[idx] for a in _units(table, fit["sigma_ref"]))
     star = table["star"][idx]
-    V = (scale_at(fit, s1 * fit["sigma_ref"], 1) * s1 ** 2 + scale_at(fit, s2 * fit["sigma_ref"], 2) * s2 ** 2
-         + 2 * np.exp(2 * terms["lnj_star"][star]) + np.exp(terms["lnb_star"][star]) * lam)
+    V = _mean_variance(table, fit, idx, terms)
     var_o = np.zeros(n)
     if offsets is not None:
         var_o = np.asarray(offsets[1], float)
     elif train is not None:
         tr = np.flatnonzero(np.asarray(train, bool))
-        s1t, s2t, _, lamt, _ = (a[tr] for a in _units(table, fit["sigma_ref"]))
         st = table["star"][tr]
-        Vt = (scale_at(fit, s1t * fit["sigma_ref"], 1) * s1t ** 2
-              + scale_at(fit, s2t * fit["sigma_ref"], 2) * s2t ** 2
-              + 2 * np.exp(2 * terms["lnj_star"][st]) + np.exp(terms["lnb_star"][st]) * lamt)
-        prec = np.bincount(st, 1.0 / Vt, n)
+        prec = np.bincount(st, 1.0 / _mean_variance(table, fit, tr, terms), n)
         var_o = np.where(prec > 0, 1.0 / np.maximum(prec, 1e-300), 0.0)
     r = d - np.asarray(fo["o"])[star]
     return {"star_log_predictive": star_lp, "log_density": star_lp[seen], "V": V,
@@ -644,12 +689,62 @@ def star_lag_excess(table: dict, ev: dict, mask) -> dict:
     return out
 
 
+# --- the fields of view from same-field differences (closures) -----------------------------------------------------------------
+
+def same_field_table(table: dict, lag: float = LAGS[SPIN], lag_tol: float = 0.02) -> dict:
+    """Same-telescope differences from two pairs that share an epoch, a closure: every pair is FoV 1's epoch minus FoV
+    2's (d = y₁ − y₂ + o_i), so two pairs sharing their FoV 2 epoch differ by y₁ − y₁′, two FoV 1 epochs, and two
+    sharing their FoV 1 epoch by y₂′ − y₂, two FoV 2 epochs; the offset o_i and the shared epoch cancel. In a visit
+    (FoV 1 at t, FoV 2 at t + 106.5 min, FoV 1 at t + 6 h, FoV 2 at t + 6 h + 106.5 min) both kinds are one spin
+    apart, so the star's signal adds the same to each. Kept: differences ``lag`` ± ``lag_tol`` days apart. Returns a
+    table in ``read_bin``'s layout (lag index ``SPIN``, ``field1`` = ``field2`` the field, the stars as given), for
+    ``fit_form`` with the offsets fixed at zero (``field_fit``)."""
+    cols = ("star", "d", "sigma1", "sigma2", "t1", "t2", "psi1", "psi2", "transit1", "transit2", "field1")
+    out = {k: [] for k in cols}
+    star = np.asarray(table["star"])
+    d = np.asarray(table["d"], float)
+    for field, shared, other in ((1, "2", "1"), (2, "1", "2")):
+        key = star.astype(np.int64) << 40 | (np.asarray(table[f"transit{shared}"], np.int64) & ((1 << 40) - 1))
+        o = np.argsort(key, kind="stable")
+        same = np.flatnonzero(key[o][1:] == key[o][:-1])
+        a, b = o[same], o[same + 1]
+        t = np.asarray(table[f"t{other}"], float)
+        ok = (np.abs(np.abs(t[a] - t[b]) - lag) < lag_tol) & (table[f"transit{other}"][a] != table[f"transit{other}"][b])
+        a, b = a[ok], b[ok]
+        out["star"].append(star[a])
+        out["d"].append(d[a] - d[b])
+        for k, src in (("sigma", "sigma"), ("t", "t"), ("psi", "psi"), ("transit", "transit")):
+            out[f"{k}1"].append(np.asarray(table[f"{src}{other}"])[a])
+            out[f"{k}2"].append(np.asarray(table[f"{src}{other}"])[b])
+        out["field1"].append(np.full(a.size, field, np.int8))
+    new = {k: np.concatenate(v) for k, v in out.items()}
+    new["field2"] = new["field1"].copy()
+    new["lag"] = np.full(new["d"].size, SPIN, np.int8)
+    for k in ("source_id", "G", "bp_rp", "ell"):
+        if k in table:
+            new[k] = table[k]
+    new["n_stars"] = table["n_stars"]
+    return new
+
+
+def field_fit(table: dict, sigma_ref: float, start: dict | None = None, n_boot: int = 8, seed: int = 1,
+              max_iter: int = 3000) -> dict:
+    """M5 on ``same_field_table``'s differences, the offsets fixed at zero (they cancel): f = ln(s₂/s₁) seen directly,
+    each difference's two epochs in one field, with the stars' j_i and b_i integrated as for the pairs (b_i λ at one
+    spin). The fit (``f``, ``a``, …) and f's error from ``n_boot`` resamples of the stars."""
+    zeros = np.zeros(table["n_stars"])
+    fit = fit_form(table, "M5", start=start, sigma_ref=sigma_ref, offsets=(zeros, zeros), max_iter=max_iter)
+    draws = bootstrap(table, fit, np.ones(table["d"].size, bool), n=n_boot, seed=seed) if n_boot else []
+    fit["f_err"] = float(np.std([float(d["f"]) for d in draws])) if draws else float("nan")
+    return fit
+
+
 # --- injection (C5) ------------------------------------------------------------------------------------------------
 
 def simulate(table: dict, truth: dict, seed: int = 0) -> tuple[np.ndarray, dict]:
     """The pairs' differences d drawn again on the same epochs (σ, t, ψ, transit) from a known noise model and a star
     signal behind them: per epoch v = s(σ) σ² + j² (``truth``: s_ref, c, j as a share of σ_ref, eps per epoch; f, 0 by
-default, M5's ln ratio of FoV 2's scale to FoV 1's), an
+default, M5's ln ratio of FoV 2's scale to FoV 1's; j_spread, 0 by default, the spread of ln j_i about ln j), an
     outlier epoch drawn with probability eps from the likelihood's outlier density; per star an offset, and a signal
     with granulation (exponential kernel, timescale 1/(2π · 0.3 ν_max), rms 3383 ppm ν_max^−0.609, Kallinger et al.
     2014's scaling, times ``truth["signal"]``, 1 by default) and oscillations (a damped cosine at ν_max, half the
@@ -665,7 +760,8 @@ default, M5's ln ratio of FoV 2's scale to FoV 1's), an
     tau_o = 5.0 / nu
     offset = rng.normal(0.0, 2 * sr, n)
     d = np.empty(table["d"].size)
-    s_ref, c, j = truth["s_ref"], truth["c"], truth["j"] * sr
+    s_ref, c = truth["s_ref"], truth["c"]
+    j_star = truth["j"] * sr * np.exp(truth.get("j_spread", 0.0) * rng.standard_normal(n))
     order = np.argsort(table["star"], kind="stable")
     bounds = np.searchsorted(table["star"][order], np.arange(n + 1))
     for i in range(n):
@@ -683,7 +779,7 @@ default, M5's ln ratio of FoV 2's scale to FoV 1's), an
         K[np.diag_indices_from(K)] += 1e-12
         signal = np.linalg.cholesky(K) @ rng.standard_normal(uniq.size)
         field_f = np.where(first < rows.size, -0.5, 0.5) * truth.get("f", 0.0)     # epoch 1 is FoV 1's
-        v = s_ref * np.exp(field_f) * (s_e / sr) ** c * s_e ** 2 + j ** 2
+        v = s_ref * np.exp(field_f) * (s_e / sr) ** c * s_e ** 2 + j_star[i] ** 2
         noise = rng.normal(0.0, np.sqrt(v))
         out = rng.random(uniq.size) < truth["eps"]
         w = np.maximum(OUTLIER_SCALE * s_e, OUTLIER_FLOOR)
@@ -691,4 +787,4 @@ default, M5's ln ratio of FoV 2's scale to FoV 1's), an
         y = signal + noise
         e1, e2 = inv[:rows.size], inv[rows.size:]
         d[rows] = y[e1] - y[e2] + offset[i]
-    return d, {"numax_uhz": numax_uhz, "amp_osc": amp_osc, "offset": offset, "sigma_ref": sr}
+    return d, {"numax_uhz": numax_uhz, "amp_osc": amp_osc, "offset": offset, "sigma_ref": sr, "j": j_star}

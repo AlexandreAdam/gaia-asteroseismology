@@ -42,6 +42,13 @@ Usage:
     gaia-seismo-jobs submit dr4-quiet-flags-check --context --resources
     STUDY124_RUN=quiet-flags gaia-seismo-jobs plan studies/124_giants_white_noise.py --machine rusty  # after the check
     gaia-seismo-jobs submit dr4-quiet-flags-v0 --context --resources
+    STUDY124_RUN=quiet-refit gaia-seismo-jobs plan studies/124_giants_white_noise.py --machine rusty  # the refit
+    gaia-seismo-jobs submit dr4-quiet-refit-v0 --context --resources
+    python studies/124_giants_white_noise.py noise-scale-figures      # nsc01, nsc02 from dr4-noise-scale-v0
+    python studies/124_giants_white_noise.py noise-model-figures      # nsc04, nsc05: the forms compared
+    python studies/124_giants_white_noise.py same-field               # nsc06: each field's scale, same-field pairs
+    python studies/124_giants_white_noise.py noise-probe 0 profile -0.511 -1.204   # the campaign's injections again
+    python studies/124_giants_white_noise.py real-probe 13            # a real bin's z two ways
 
 **The cluster's table** (2026-12-04, ``dr4-short-lag-v0``, 903 546 giants in 25 G × colour bins): the white noise at
 zero lag rises with colour far past the jitter applied (~0.7 ppt): 0.3–0.8 ppt at BP − RP 1–1.6, 1–3 ppt at 2.5–3.2,
@@ -50,6 +57,16 @@ follows it (study 112's ``gpf`` by colour). **The floor** (``instrument_run``, `
 star's jitter max(j₀ e^η, the giants' j(0)) (``InstrumentFit.with_giants``); figure ``gwn02``, numbers ``gwc``. v0's
 table (and its floor, ``dr4-instrument-giants-v0``, retired) included DR4's held-out sky; v1 refits it from the same
 shards without it, and by sky fold (Alexandre, 2026-12-04: the held-out sky is kept even from the noise model).
+
+**The noise with the error scale s fitted** (``noise_scale_run``, ``STUDY124_RUN=noise-scale``, ``dr4-noise-scale-v0``;
+design ``giants_noise_v2.md``): per (G, colour) bin the forms M0–M5 of v(σ) = s(σ) σ² + j² fitted on the short- and
+next-lag pairs (``star_inference.pair_noise``), checks C1–C6 and injections (C5). Rejected 2026-12-07 (2 of 13 checks
+pass); read in the DR4 book, "The giants' noise with the error scale fitted" (``noise_scale_figures``, the probes
+``noise_probe`` and ``real_probe``). **The quiet stars' flags and refit** (``quiet_flags_run``, ``dr4-quiet-flags-v0``;
+``quiet_refit_run``, ``STUDY124_RUN=quiet-refit``, ``dr4-quiet-refit-v0``): DR4's binary and blend signs for the
+309 638 quiet stars of bright-v0's instrument fit (``mirror-match``, then a merge), then that fit again on the cluster
+without the flagged stars (``unflagged``, ``instrument-fit --leave-out-flagged``) and with them (``all``, the control):
+1 genx task each, 32 GB, 4 h. Figure gwn08 compares the quiet stars' sky term from each with the giants' own sky.
 
 **The pairs v1** (``pairs_v1_run``, ``STUDY124_RUN=pairs-v1``, ``dr4-short-lag-v2``; design ``giants_noise_v2.md``,
 2026-12-05): v0's pairs kept only σ₁² + σ₂²; v1 keeps each pair's two epochs' own reported error, time, scan angle,
@@ -106,6 +123,8 @@ def run(local: bool = False):
         return pairs_v1_run(local)
     if os.environ.get("STUDY124_RUN") == "noise-scale":
         return noise_scale_run(local)
+    if os.environ.get("STUDY124_RUN") == "noise-scale-v1":
+        return noise_scale_run(local, NOISE_SCALE_V1)
     if os.environ.get("STUDY124_RUN") == "quiet-refit":
         return quiet_refit_run(local)
     if os.environ.get("STUDY124_RUN") in ("quiet-flags", "quiet-flags-check"):
@@ -226,6 +245,7 @@ def pairs_v1_run(local: bool = False):
 
 
 NOISE_SCALE = "dr4-noise-scale-v0"     # the fits and checks with the error scale s (2026-12-06)
+NOISE_SCALE_V1 = "dr4-noise-scale-v1"  # the same with z from E[V] and the likelihood-change stopping rule (2026-12-07)
 QUIET_FLAGS = "dr4-quiet-flags-v0"     # the quiet stars' binary and blend flags (2026-12-06)
 QUIET_FLAGS_CHECK = "dr4-quiet-flags-check"
 QUIET_IDS = "dr4-campaign-v0/quiet/epochs.npz"          # the 309 638 quiet stars bright-v0's instrument fit read
@@ -290,9 +310,11 @@ NOISE_BINS = 25                        # short_lag.G_EDGES × COLOUR_EDGES
 NOISE_REPLICAS = 2                     # C5: injections per bin
 NOISE_STAR_TASKS = 20                  # C6: the grid pilot's 300 stars, 15 a task (as dr4-npe-pilot-v1)
 NOISE_CHECK_TASKS = 10                 # C6: 30 stars a task, 20–60 s a star
+FIT_TIME_V1 = "06:00:00"               # v1's fits: to be sized from the local refits of bins 7 and 22
+INJECT_TIME_V1 = "04:00:00"
 
 
-def noise_scale_run(local: bool = False):
+def noise_scale_run(local: bool = False, name: str = NOISE_SCALE):
     """The giants' noise with the error scale s fitted, and every check of it, in one campaign (``NOISE_SCALE``;
     ``STUDY124_RUN=noise-scale``; 2026-12-06, Alexandre: "plan the jobs for the noise fits, all to be done on the
     cluster in a single campaign"; design ``giants_noise_v2.md``, "The fits and checks with the scale s"):
@@ -318,7 +340,13 @@ def noise_scale_run(local: bool = False):
 
     Reads ``dr4-short-lag-v2``'s 32 shards (the held-out sky dropped in every fit), thermometer v5 for ℓ, the bright
     run's instrument as the base (as giants-v1 and errors-v0), ``dr4-npe-pilot-v1``'s merged stars for the old noise's
-    checks. The instrument written here is a candidate: ``dr4_inputs`` gains giants-v2 only if the verdict accepts."""
+    checks. The instrument written here is a candidate: ``dr4_inputs`` gains giants-v2 only if the verdict accepts.
+
+    ``name`` ``NOISE_SCALE_V1`` (``STUDY124_RUN=noise-scale-v1``; 2026-12-07, Alexandre: "let's run this on the
+    cluster", after the v0 read found C1's z at exp⟨ln j⟩ and fits stopped on ridges): the same campaign on the fixed
+    ``pair_noise`` (z from each star's posterior mean of V, M3's scan-angle factor in it, L-BFGS stopped on the
+    likelihood's change over ``pair_noise.WINDOW`` iterations); the old noise's checks are v0's (unchanged inputs), so
+    checks-old is not run again."""
     import importlib.util
 
     from gaia_asteroseismology.tasks import Run, Stage
@@ -336,35 +364,39 @@ def noise_scale_run(local: bool = False):
     n_inject = n_bins * NOISE_REPLICAS
     n_stars = 1 if local else NOISE_STAR_TASKS
     n_checks = 1 if local else NOISE_CHECK_TASKS
-    instrument = f"{NOISE_SCALE}/instrument/instrument.npz"
+    instrument = f"{name}/instrument/instrument.npz"
     old_stars = f"{s83.NPE_PILOT_V1}/merge1/stars.h5"
-    return Run(NOISE_SCALE, (
+    rerun_old = name == NOISE_SCALE
+    old_checks = f"{name if rerun_old else NOISE_SCALE}/checks-old-merge/checks.npz"
+    fit_time, inject_time = ("03:00:00", "02:00:00") if name == NOISE_SCALE else (FIT_TIME_V1, INJECT_TIME_V1)
+    return Run(name, (
         # a 3 000-star bin's crossed fit took 45–110 s a form on the laptop; 6 000 stars, 5 forms and 16 bootstrap
         # refits: about an hour at worst
-        Stage("fit", "noise-scale-fit", fit_opts, count=n_bins, resources=genx("8G", "03:00:00")),
+        Stage("fit", "noise-scale-fit", fit_opts, count=n_bins, resources=genx("8G", fit_time)),
         Stage("inject", "noise-scale-fit", {**fit_opts, "inject": True}, count=n_inject,
-              resources=genx("8G", "02:00:00")),
+              resources=genx("8G", inject_time)),
         Stage("summary", "noise-scale-summary", {"from_stage": "fit", "from_count": n_bins, "inject_stage": "inject",
                                                  "inject_count": n_inject},
               resources=genx("4G", "00:30:00"), depends_on=("fit", "inject")),
         Stage("instrument", "instrument-errors", {"instrument": i["base_instrument"],
-                                                  "errors": f"{NOISE_SCALE}/summary/noise_table.npz"},
+                                                  "errors": f"{name}/summary/noise_table.npz"},
               resources=genx("4G", "00:15:00"), depends_on=("summary",)),
         Stage("stars", "star-stage", {**stage0.config, "instrument": instrument}, count=n_stars,
               resources=stage0.resources, depends_on=("instrument",)),
         Stage("merge", "star-merge", {"from_stage": "stars", "from_count": n_stars},
               resources=genx("16G", "00:30:00"), depends_on=("stars",)),
-        Stage("checks-new", "star-checks", {"stars": f"{NOISE_SCALE}/merge/stars.h5"}, count=n_checks,
+        Stage("checks-new", "star-checks", {"stars": f"{name}/merge/stars.h5"}, count=n_checks,
               resources=genx("8G", "02:00:00"), depends_on=("merge",)),
         Stage("checks-new-merge", "star-checks-merge", {"from_stage": "checks-new", "from_count": n_checks},
               resources=genx("4G", "00:15:00"), depends_on=("checks-new",)),
-        Stage("checks-old", "star-checks", {"stars": old_stars}, count=n_checks, resources=genx("8G", "02:00:00")),
-        Stage("checks-old-merge", "star-checks-merge", {"from_stage": "checks-old", "from_count": n_checks},
-              resources=genx("4G", "00:15:00"), depends_on=("checks-old",)),
-        Stage("verdict", "noise-scale-verdict", {"summary": f"{NOISE_SCALE}/summary/summary.json",
-                                                 "checks_new": f"{NOISE_SCALE}/checks-new-merge/checks.npz",
-                                                 "checks_old": f"{NOISE_SCALE}/checks-old-merge/checks.npz"},
-              resources=genx("4G", "00:15:00"), depends_on=("checks-new-merge", "checks-old-merge")),
+        *((Stage("checks-old", "star-checks", {"stars": old_stars}, count=n_checks, resources=genx("8G", "02:00:00")),
+           Stage("checks-old-merge", "star-checks-merge", {"from_stage": "checks-old", "from_count": n_checks},
+                 resources=genx("4G", "00:15:00"), depends_on=("checks-old",))) if rerun_old else ()),
+        Stage("verdict", "noise-scale-verdict", {"summary": f"{name}/summary/summary.json",
+                                                 "checks_new": f"{name}/checks-new-merge/checks.npz",
+                                                 "checks_old": old_checks},
+              resources=genx("4G", "00:15:00"),
+              depends_on=("checks-new-merge", "checks-old-merge") if rerun_old else ("checks-new-merge",)),
     ), description="Study 124: the giants' noise with the error scale s fitted within stars (forms M0-M5 by bin), "
                    "checks C1-C5 on held-out pairs and injections, the candidate giants-v2 instrument, and C6 "
                    "(dr4-npe-pilot-v1's stage under it, predictive checks against the old noise)")
@@ -790,6 +822,167 @@ def _noise_scale_bins():
     return real, inj
 
 
+SAME_FIELD = "dr4-same-field-local"       # the fields' scales from same-field differences (2026-12-07)
+
+
+def same_field_check(write: bool = True) -> dict:
+    """The two fields of view's error scales from same-telescope differences (``pair_noise.same_field_table``: two
+    pairs sharing an epoch, a closure that cancels the star's offset and the shared epoch, both epochs one spin apart
+    in one field; Alexandre 2026-12-07: "add their difference"), fitted with M5 (``pair_noise.field_fit``: the stars'
+    j_i and b_i integrated, 8 bootstraps), per bin of the noise-scale campaign (its stars: held-out sky dropped, 6 000
+    at most, seed the bin), written to ``data/runs/SAME_FIELD/bins.json``; figure nsc06 (f by bin, the pairs' M5
+    beside it; the closures' f against M5's); numbers ``nsf``. A model-free version (median Δ² against σ², within
+    stars or pooled) failed on injections with the star's signal on, so the closures go through the likelihood."""
+    import matplotlib.pyplot as plt
+
+    from gaia_asteroseismology.star_inference import pair_noise as pn
+    from gaia_asteroseismology.tasks import noise_scale as ns
+    from gaia_asteroseismology.validation.held_out_sky import leave_out
+    out_dir = support.DATA / "runs" / SAME_FIELD
+    out_dir.mkdir(parents=True, exist_ok=True)
+    cache = out_dir / "bins.json"
+    if cache.exists():
+        rows = json.loads(cache.read_text())
+    else:
+        paths = [support.DATA / "runs" / PAIRS_V1 / "short-lag" / f"short_lag_{i:04d}.npz" for i in range(32)]
+        rows = []
+        for b in range(ns.N_BINS):
+            g_range, c_range, gi, ci = ns.bin_edges(b)
+            table = pn.read_bin(paths, g_range, c_range, keep=lambda s: ~leave_out(s, "test"), min_pairs=12,
+                                max_stars=6000, seed=b)
+            sr = float(np.median(np.r_[table["sigma1"], table["sigma2"]]))
+            same = pn.same_field_table(table)
+            fit = pn.field_fit(same, sr, seed=b)
+            g = ns._globals(fit)
+            rows.append({"bin": b, "g_range": list(g_range), "colour_range": list(c_range), "gi": gi, "ci": ci,
+                         "stars": table["n_stars"], "differences": int(same["d"].size),
+                         "field_1": int(np.sum(same["field1"] == 1)), "f": float(fit["f"]), "f_err": fit["f_err"],
+                         "converged": bool(fit["converged"]), "iterations": fit["iterations"], **g})
+            print(f"bin {b}: f {float(fit['f']):+.3f} ± {fit['f_err']:.3f}, s_ref {g['s_ref']:.2f}", flush=True)
+        cache.write_text(json.dumps(rows, indent=1))
+    real, _ = _noise_scale_bins()
+    f5 = np.array([r["forms"]["M5"]["fit"]["fov_ln_ratio"] for r in real])
+    f5_err = np.array([r["forms"]["M5"]["errors"]["fov_ln_ratio"] for r in real])
+    f, fe = np.array([r["f"] for r in rows]), np.array([r["f_err"] for r in rows])
+    G_mid = np.array([0.5 * sum(r["g_range"]) for r in rows])
+    ci = np.array([r["ci"] for r in rows])
+    colours = sorted({tuple(r["colour_range"]) for r in rows})
+    with ps.style():
+        fig, axs = plt.subplots(1, 2, figsize=(1.4 * ps.WIDTH, 0.6 * ps.WIDTH))
+        for k, cr in enumerate(colours):
+            m = ci == k
+            axs[0].errorbar(G_mid[m] + 0.06 * (k - 2), f[m], fe[m], fmt="o-", ms=6, lw=1.5, color=ps.COLOURS[k],
+                            label=f"$BP-RP$ {cr[0]:.1f}--{cr[1]:.1f}")
+            axs[1].errorbar(f5[m], f[m], fe[m], f5_err[m], fmt="o", ms=6, lw=1, color=ps.COLOURS[k])
+        axs[0].axhline(0, color="k", ls=":", lw=1)
+        axs[0].set_xlabel("$G$ [mag]")
+        axs[0].set_ylabel("$f=\\ln(s_2/s_1)$, same-field")
+        lim = [min(f.min(), f5.min()) - 0.1, max(f.max(), f5.max()) + 0.1]
+        axs[1].plot(lim, lim, "k:", lw=1)
+        axs[1].axhline(0, color="0.6", lw=0.8)
+        axs[1].axvline(0, color="0.6", lw=0.8)
+        axs[1].set_xlabel("$f$ from the pairs (M5)")
+        axs[1].set_ylabel("$f$ from same-field differences")
+        h, lab = axs[0].get_legend_handles_labels()
+        fig.legend(h, lab, loc="upper center", ncol=len(colours), frameon=False, bbox_to_anchor=(0.5, 1.1))
+        ps.save(fig, "nsc06_same_field_scales.pdf", write)
+    sig = np.abs(f) > 3 * fe
+    small = np.abs(f) <= np.maximum(0.05, 2 * fe)
+    nums = {"nsfBins": str(len(rows)), "nsfFLo": f"{f.min():+.2f}", "nsfFHi": f"{f.max():+.2f}",
+            "nsfSignificant": str(int(sig.sum())), "nsfPass": str(int(small.sum())),
+            "nsfMedianFErr": f"{np.median(fe):.3f}",
+            "nsfDifferences": f"{sum(r['differences'] for r in rows):,}".replace(",", "\\,"),
+            "nsfAgree": str(int(np.sum(np.abs(f - f5) < 2 * np.hypot(fe, f5_err)))),
+            "nsfCorr": f"{np.corrcoef(f, f5)[0, 1]:.2f}", "nsfMedianAbsF": f"{np.median(np.abs(f)):.2f}"}
+    nums = _signed(nums)
+    if write:
+        support.replace_numbers("nsf", nums)
+    return nums
+
+
+def noise_model_figures(write: bool = True) -> dict:
+    """nsc04, how the forms differ in two bins (a bright and a faint one): the noise each predicts over Gaia's error,
+    sqrt(v(σ))/σ against σ for M0–M2 (v = s(σ)σ² + j², j the population's median), and the held-out var z by σ quartile
+    (M0–M2, short lag) and by scan-angle sextant (M2, M3); nsc05, the held-out log likelihood each step adds, per bin. Numbers ``nmc``: the nested steps that
+    lose held-out likelihood, the forms' iterations, the two bins' quartiles."""
+    import matplotlib
+    import matplotlib.pyplot as plt
+    real, _ = _noise_scale_bins()
+    shown = (7, 22)
+    forms = ("M0", "M1", "M2")
+    col = {"M0": ps.COLOURS[5], "M1": ps.COLOURS[0], "M2": ps.COLOURS[3], "M3": ps.COLOURS[1]}
+    with ps.style():
+        fig, axs = plt.subplots(2, 3, figsize=(1.6 * ps.WIDTH, 0.9 * ps.WIDTH))
+        for row, b in zip(axs, shown, strict=True):
+            r = real[b]
+            sr = r["sigma_ref"]
+            lo, hi = r["sigma_quantiles"][0], r["sigma_quantiles"][2]
+            sig = np.geomspace(lo, hi, 100)
+            for m in forms:
+                f = r["forms"][m]["fit"]
+                v = f["s_ref"] * (sig / sr) ** f["c"] * sig ** 2 + (f["j_rel"] * sr) ** 2
+                row[0].plot(sig * 1e3, np.sqrt(v) / sig, lw=2, color=col[m], label=m)
+                q = [x[0] for x in r["forms"][m]["c1"]["sigma_quartile"][0]]
+                e = [x[1] for x in r["forms"][m]["c1"]["sigma_quartile"][0]]
+                row[1].errorbar(np.arange(1, 5), q, e, fmt="o-", ms=6, lw=2, color=col[m], label=m)
+            for m in ("M2", "M3"):
+                q = [x[0] for x in r["forms"][m]["c1"]["psi_sextant"]]
+                e = [x[1] for x in r["forms"][m]["c1"]["psi_sextant"]]
+                off = -0.08 if m == "M2" else 0.08
+                row[2].errorbar(np.arange(1, 7) + off, q, e, fmt="o-", ms=6, lw=2, color=col[m], label=m)
+            row[0].axhline(1, color="k", ls=":", lw=1)
+            row[0].set_xscale("log")
+            row[0].xaxis.set_major_locator(matplotlib.ticker.FixedLocator([0.3, 0.5, 0.7, 1.0, 1.5, 2.0]))
+            row[0].xaxis.set_major_formatter(matplotlib.ticker.FormatStrFormatter("%g"))
+            row[0].xaxis.set_minor_formatter(matplotlib.ticker.NullFormatter())
+            row[0].set_ylabel("Noise / Gaia's error")
+            g, c = r["g_range"], r["colour_range"]
+            row[0].set_title(f"$G$ {g[0]}--{g[1]}, $BP-RP$ {c[0]}--{c[1]}", loc="left")
+            for ax in row[1:]:
+                ax.axhspan(0.97, 1.03, color="0.85", zorder=0)
+                ax.axhline(1, color="k", ls=":", lw=1)
+                ax.set_ylabel("Held-out var $z$")
+            row[1].set_xticks(range(1, 5))
+            row[2].set_xticks(range(1, 7))
+        axs[1, 0].set_xlabel("Gaia's error $\\sigma$ [ppt]")
+        axs[1, 1].set_xlabel("Quartile of $\\sigma$ within star")
+        axs[1, 2].set_xlabel("Scan-angle sextant")
+        axs[0, 1].legend(frameon=False)
+        axs[0, 2].legend(frameon=False)
+        ps.save(fig, "nsc04_noise_models_compared.pdf", write)
+    steps = (("M1", "M0", "M1 over M0"), ("M2", "M1", "M2 over M1"), ("M3", "M2", "M3 over M2"),
+             ("M4", "M2", "M4 over M2"), ("M5", "M2", "M5 over M2"))
+    G_mid = np.array([0.5 * sum(r["g_range"]) for r in real])
+    with ps.style():
+        fig, ax = plt.subplots(figsize=(1.1 * ps.WIDTH, 0.6 * ps.WIDTH))
+        rng = np.random.default_rng(0)
+        for k, (a, b0, label) in enumerate(steps):
+            gain = np.array([r["forms"][a]["heldout_ll"] - r["forms"][b0]["heldout_ll"] for r in real])
+            x = k + rng.uniform(-0.2, 0.2, len(gain))
+            ax.scatter(x, gain, s=30, c=G_mid, cmap=ps.SEQUENTIAL, vmin=8, vmax=13, zorder=3)
+            ax.plot([k - 0.3, k + 0.3], [np.median(gain)] * 2, color="k", lw=2)
+        ax.axhline(0, color="k", ls=":", lw=1)
+        ax.set_yscale("symlog", linthresh=10)
+        ax.set_xticks(range(len(steps)), [s[2] for s in steps])
+        ax.set_ylabel("Held-out log likelihood gained")
+        sm = plt.cm.ScalarMappable(cmap=ps.SEQUENTIAL, norm=plt.Normalize(8, 13))
+        fig.colorbar(sm, ax=ax, label="Bin's $G$ [mag]")
+        ps.save(fig, "nsc05_noise_model_gains.pdf", write)
+    ll = {m: np.array([r["forms"][m]["heldout_ll"] for r in real]) for m in ("M1", "M2", "M3", "M4", "M5")}
+    nested = np.array([ll["M2"] - ll["M1"]] + [ll[m] - ll["M2"] for m in ("M3", "M4", "M5")])
+    iters = {m: np.array([r["forms"][m]["fit"]["iterations"] for r in real]) for m in ("M2", "M3")}
+    quart = {(b, m): [x[0] for x in real[b]["forms"][m]["c1"]["sigma_quartile"][0]] for b in shown for m in forms}
+    nums = {"nmcSteps": str(nested.size), "nmcLossFive": str(int(np.sum(nested < -5))),
+            "nmcLossAny": str(int(np.sum(nested < 0))), "nmcWorstLoss": f"{-nested.min():.0f}",
+            "nmcItersMTwo": f"{np.median(iters['M2']):.0f}", "nmcItersMThree": f"{np.median(iters['M3']):.0f}",
+            "nmcBrightMZeroLo": f"{quart[shown[0], 'M0'][0]:.2f}", "nmcBrightMZeroHi": f"{quart[shown[0], 'M0'][3]:.2f}",
+            "nmcFaintMZeroLo": f"{quart[shown[1], 'M0'][0]:.2f}", "nmcFaintMZeroHi": f"{quart[shown[1], 'M0'][3]:.2f}",
+            "nmcFaintMOneLo": f"{quart[shown[1], 'M1'][0]:.2f}", "nmcFaintMTwoLo": f"{quart[shown[1], 'M2'][0]:.2f}"}
+    if write:
+        support.replace_numbers("nmc", nums)
+    return nums
+
+
 def noise_scale_figures(write: bool = True) -> dict:
     """nsc01, the real bins under M2 (s at σ_ref, c, the population's median j and the held-out var z, by G and
     colour; open markers where the population of ln j_i is wider than 1); nsc02, the injections' ln v error at the
@@ -927,6 +1120,7 @@ def noise_scale_figures(write: bool = True) -> dict:
     nums.update({"nscThirteenMu": f"{b13['ln_j']:.0f}", "nscThirteenSig": f"{b13['sigma_j']:.0f}",
                  "nscThirteenJSix": f"{jn[5]:.1f}", "nscThirteenS": f"{b13['s_ref']:.1f}",
                  "nscThirteenC": f"{b13['c']:+.2f}"})
+    nums.update({"nscChosenMOne": str(summ["forms_chosen"]["M1"]), "nscChosenMTwo": str(summ["forms_chosen"]["M2"])})
     nums = _signed(nums)
     if write:
         support.replace_numbers("nsc", nums)
@@ -971,6 +1165,18 @@ def noise_probe_numbers(write: bool = True) -> dict:
                          f"nsp{key}CTrue": f"{r['truth']['c']:+.2f}", f"nsp{key}B": f"{r['b_rel']:.1f}",
                          f"nsp{key}Ten": f"{100 * r['dlnv'][0]:+.1f}", f"nsp{key}Fifty": f"{100 * r['dlnv'][1]:+.1f}",
                          f"nsp{key}Ninety": f"{100 * r['dlnv'][2]:+.1f}"})
+    prof = root / "inject_0_profile.jsonl"
+    if prof.exists():
+        rows = [json.loads(x) for x in prof.read_text().splitlines()]
+        free = next(r for r in rows if r["tag"] == "free")
+        nums["nspProfFreeNll"] = f"{free['nll_train']:.1f}"
+        nums["nspProfFreeMatches"] = "yes" if abs(free["nll_train"] - by_index[0]["fit"]["nll"]) < 0.5 else "no"
+        for r in rows:
+            if "mj_fixed" in r:
+                w = {"-0.511": "Six", "-1.204": "Three", "-2.303": "One", "-4.605": "Hundredth"}[f"{r['mj_fixed']:.3f}"]
+                nums.update({f"nspProf{w}Delta": f"{r['nll_train'] - free['nll_train']:.0f}",
+                             f"nspProf{w}It": str(r["iterations"]), f"nspProf{w}B": f"{r['b_rel']:.1f}",
+                             f"nspProf{w}Fifty": f"{100 * r['dlnv'][1]:+.1f}"})
     for b, word in ((0, "Zero"), (13, "Thirteen")):
         p = root / f"real_{b}.json"
         if p.exists():
@@ -1260,5 +1466,9 @@ if __name__ == "__main__":
         real_probe(int(sys.argv[2]))
     elif sys.argv[1:2] == ["noise-scale-figures"]:
         noise_scale_figures()
+    elif sys.argv[1:2] == ["same-field"]:
+        same_field_check()
+    elif sys.argv[1:2] == ["noise-model-figures"]:
+        noise_model_figures()
     else:
         main()

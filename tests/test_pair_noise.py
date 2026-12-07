@@ -7,7 +7,7 @@ import pytest
 
 from gaia_asteroseismology.star_inference import pair_noise as pn
 
-SHORT, NEXT = pn.LAGS
+SHORT, NEXT, _ = pn.LAGS
 
 
 def synthetic_table(n_stars=300, visits=20, seed=0):
@@ -176,6 +176,25 @@ def test_study_124_noise_scale_campaign_is_wired_as_planned(monkeypatch):
         assert s.resources["cpus_per_task"] == 1
 
 
+def test_study_124_noise_scale_v1_reuses_v0_s_old_checks(monkeypatch):
+    import importlib.util
+    from pathlib import Path
+    monkeypatch.setenv("STUDY124_RUN", "noise-scale-v1")
+    spec = importlib.util.spec_from_file_location("s124", Path(__file__).parent.parent / "studies" /
+                                                  "124_giants_white_noise.py")
+    s124 = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(s124)
+    run = s124.run()
+    st = {s.name: s for s in run.stages}
+    assert run.name == "dr4-noise-scale-v1" and "checks-old" not in st and "checks-old-merge" not in st
+    assert st["instrument"].config["errors"] == "dr4-noise-scale-v1/summary/noise_table.npz"
+    assert st["stars"].config["instrument"] == "dr4-noise-scale-v1/instrument/instrument.npz"
+    assert st["verdict"].config["checks_old"] == "dr4-noise-scale-v0/checks-old-merge/checks.npz"
+    assert st["verdict"].depends_on == ("checks-new-merge",)
+    for s in run.stages:
+        assert s.resources["cpus_per_task"] == 1
+
+
 @pytest.mark.parametrize("which", ["quiet-flags", "quiet-flags-check"])
 def test_study_124_quiet_flags_run_is_wired_as_planned(monkeypatch, which):
     import importlib.util
@@ -196,3 +215,74 @@ def test_study_124_quiet_flags_run_is_wired_as_planned(monkeypatch, which):
     assert st["merge"].depends_on == ("match",) and st["merge"].config["from_count"] == st["match"].count
     for s in run.stages:
         assert s.resources["partition"] == "genx" and s.resources["cpus_per_task"] == 1
+
+
+def test_held_out_z_has_unit_variance_when_the_stars_white_noise_differs():
+    """z with V averaged over each star's posterior (E[j_i²], not e^{2⟨ln j_i⟩}) is calibrated when j_i spreads."""
+    t = synthetic_table(seed=6)
+    t["d"], _ = pn.simulate(t, {"s_ref": 2.0, "c": 0.0, "j": 1.0, "j_spread": 1.0, "eps": 0.0, "signal": 0.0}, seed=7)
+    half = pn.split_by_visit(t, seed=0)
+    train, test = half == 0, half == 1
+    fit = pn.fit_crossed(t, "M2", train, test, max_iter=1500)
+    ev = pn.evaluate(t, fit, test, train=train, offsets=pn.offsets(t, fit, train))
+    assert np.var(ev["z"]) == pytest.approx(1.0, abs=0.04)
+    assert np.all(ev["j2_star"] >= np.exp(2 * ev["lnj_star"]) * (1 - 1e-9))        # Jensen
+
+
+def test_m3_s_scan_angle_factor_enters_the_held_out_variance(table):
+    half = pn.split_by_visit(table, seed=0)
+    fit = pn.fit_crossed(table, "M2", half == 0, half == 1, max_iter=1500)
+    psi = table["psi1"][:5]
+    assert np.allclose(pn._j_factor(fit, psi, psi), 2.0)
+    m3 = {**fit, "form": "M3", "h": np.array([0.5, 0.0, 0.0, 0.0])}
+    assert np.allclose(pn._j_factor(m3, psi, psi), 2 * np.exp(0.5 * np.cos(psi)))
+
+
+def test_the_fit_stops_only_once_the_likelihood_stops_falling(table):
+    """From M2's optimum, M3 runs at least the window, and a restart from where it stopped gains under the tolerance's
+    order."""
+    half = pn.split_by_visit(table, seed=0)
+    m2 = pn.fit_form(table, "M2", half == 0, max_iter=1500)
+    assert m2["converged"]
+    m3 = pn.fit_form(table, "M3", half == 0, start=pn._params(m2), max_iter=1500)
+    assert m3["iterations"] > pn.WINDOW and m3["nll"] <= m2["nll"] + 1e-6
+    again = pn.fit_form(table, "M3", half == 0, start=pn._params(m3), max_iter=1500)
+    assert m3["nll"] - again["nll"] < 1.0
+
+
+def four_epoch_table(n_stars=300, visits=15, seed=0):
+    """Visits of two spins: FoV 1 at t, FoV 2 at t + 106.5 min, FoV 1 at t + 6 h, FoV 2 at t + 6 h + 106.5 min, as
+    three pairs (short, next, short), so both fields have a same-field difference one spin apart."""
+    rng = np.random.default_rng(seed)
+    cols = {k: [] for k in ("star", "lag", "d", "sigma1", "sigma2", "t1", "t2", "psi1", "psi2", "transit1",
+                            "transit2")}
+    transit = 0
+    for i in range(n_stars):
+        base = rng.uniform(4e-4, 6e-4)
+        for v in range(visits):
+            t = 30.0 * v + rng.uniform(0, 5)
+            s = base * np.exp(rng.normal(0, 0.4, 4))
+            times = (t, t + SHORT, t + 0.25, t + 0.25 + SHORT)
+            for lag, a, b in ((0, 0, 1), (1, 2, 1), (0, 2, 3)):
+                for k, val in (("star", i), ("lag", lag), ("d", 0.0), ("sigma1", s[a]), ("sigma2", s[b]),
+                               ("t1", times[a]), ("t2", times[b]), ("psi1", 0.0), ("psi2", 0.0),
+                               ("transit1", transit + a), ("transit2", transit + b)):
+                    cols[k].append(val)
+            transit += 4
+    table = {k: np.asarray(v) for k, v in cols.items()}
+    table["lag"] = table["lag"].astype(np.int8)
+    table["n_stars"] = n_stars
+    return table
+
+
+@pytest.mark.parametrize("f", [0.0, 0.4])
+def test_same_field_differences_measure_each_field_s_scale(f):
+    """The closures cancel the offset; M5 on them recovers the fields' ratio with the stars' signal on."""
+    t = four_epoch_table()
+    t["d"], _ = pn.simulate(t, {"s_ref": 2.0, "c": 0.0, "j": 0.6, "eps": 0.0, "signal": 1.0, "f": f}, seed=3)
+    same = pn.same_field_table(t)
+    assert np.sum(same["field1"] == 1) == np.sum(same["field1"] == 2) == 300 * 15     # one of each per visit
+    assert np.all(same["field1"] == same["field2"]) and np.all(same["lag"] == pn.SPIN)
+    sr = float(np.median(np.r_[t["sigma1"], t["sigma2"]]))
+    r = pn.field_fit(same, sr, n_boot=4)
+    assert abs(float(r["f"]) - f) < max(0.1, 3 * r["f_err"])

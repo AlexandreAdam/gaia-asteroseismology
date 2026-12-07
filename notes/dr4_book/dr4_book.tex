@@ -968,14 +968,49 @@ z_k=\frac{d_k-\hat o_i}{\sqrt{V_k\big|_{\ln j_i=\langle\ln j_i\rangle,\ \ln b_i=
 \end{equation}
 $\langle\cdot\rangle$ the star's posterior mean from half 0.
 
-\paragraph{The checks} (design \code{giants\_noise\_v2.md}; each must pass in every bin):
-C1, $\mathrm{var}(z)=1$ within 3\,\% in every cell (within-star $\sigma$ quartile, scan-angle sextant, sky fold, lag,
-ecliptic-latitude band), the chosen form beating M0 on held-out likelihood; C2, the single-epoch slope (an epoch in
-both a short and a next pair: $E[(d_{\rm s}-o)(d_{\rm n}-o)]=v(\sigma)$, regressed on $\sigma^2$ within stars) agreeing
-with the fit; C3, the rate of $|z|>3$ and $|z|>5$ within 1.5 times the mixture's prediction; C4, no lag excess growing
-with luminosity; C5, the injections (below); F3, $\ln v(\sigma_{\rm ref})$ smooth over the bins; the FoV check, M5's
-$|f|\le0.05$ or within two errors; C6, the 300 grid-pilot giants' posterior predictive checks better under the new
-noise than the old.
+\paragraph{Models and checks: how to read the labels.} The labels name two different things. M0--M5 are
+\emph{candidate noise models}: formulas for an epoch's variance, each fitted to the data. C1--C6 are \emph{tests}: each
+asks whether the fitted model is right, in one way it could be wrong. In each of the 25 bins every model is fitted on
+half of each star's pairs; the model that best predicts the other half wins the bin (among M0--M2, the forms an
+instrument file can hold: M2 in \nscChosenMTwo{} bins, M1 in \nscChosenMOne); the tests are applied to the winner.
+giants-v2 is written only if every test passes in every bin (design \code{giants\_noise\_v2.md}).
+\begin{center}
+\begin{tabular}{@{}lp{0.40\textwidth}p{0.42\textwidth}@{}}
+\toprule
+& the error scale $s$ in $v(\sigma)=s(\sigma)\,\sigma^2+j^2$ & what it asks \\
+\midrule
+M0 & 1: Gaia's errors as reported & the model in use \\
+M1 & one number per bin & are Gaia's errors uniformly too small? \\
+M2 & $e^{a}(\sigma/\sigma_{\rm ref})^{c}$ & does the scale change with $\sigma$ within a bin? \\
+M3 & M2, $j$ depending on the scan angle & does the scan angle matter? \\
+M4 & M2, $j$ depending on the luminosity & is part of $j$ the star's own? \\
+M5 & M2, a different $s$ in each field of view & a check, never written to the instrument \\
+\bottomrule
+\end{tabular}
+\end{center}
+\begin{center}
+\begin{tabular}{@{}l>{\raggedright\arraybackslash}p{0.38\textwidth}>{\raggedright\arraybackslash}p{0.18\textwidth}>{\raggedright\arraybackslash}p{0.30\textwidth}@{}}
+\toprule
+& what it does & catches & passes if \\
+\midrule
+C1 & predicts the held-out half: $z$ (Eq.~\ref{eq:drb_nsc_z}) should have unit variance overall and in every subgroup (within-star
+  $\sigma$ quartile, scan-angle sextant, sky fold, lag, ecliptic-latitude band); the winner should beat M0
+  & a noise level wrong somewhere; the $\sigma$ quartiles test $s(\sigma)$ & every cell within 3\,\% (or 2 errors) \\
+C2 & the scale without a model of the star: an epoch in a short and a next pair has
+  $E[(d_{\rm s}-o)(d_{\rm n}-o)]=v(\sigma)$, regressed on $\sigma^2$ within stars
+  & a fit that blames the star for noise, or the reverse & the slope agrees with the fit's within 2 errors \\
+C3 & counts $|z|>3$ and $|z|>5$ against the mixture's prediction & tails the model lacks & within 1.5 times \\
+C4 & the excess variance at the longer lag against luminosity & the star's oscillations leaking into the noise
+  & no trend beyond 3 errors \\
+C5 & injections: the real pairs redrawn under a known truth, refitted & a biased fitter
+  & pulls of $\ln v$ with mean within 0.2, width 0.7--1.3 \\
+C6 & the 300 grid-pilot giants refitted with the new noise & whether it helps where it matters
+  & posterior predictive checks better than under the old noise \\
+F3 & $\ln v(\sigma_{\rm ref})$ across the bins & steps at the bin edges & $\chi^2/\mathrm{dof}\le2$ about a smooth surface \\
+FoV & M5's ratio $e^f$ of the fields' scales & a field the pairs average over & $|f|\le0.05$ or within 2 errors \\
+\bottomrule
+\end{tabular}
+\end{center}
 
 \subsection*{The results}
 \begin{center}
@@ -1016,6 +1051,44 @@ likelihood over M0. Letting $s$ depend on $\sigma$ (M2) gains \nscGainMTwo{} mor
 the luminosity (M4) \nscGainMFour{} and a scale per field (M5) \nscGainMFive. So the reported errors are too small by a
 factor that grows with colour, $s$ from \nscSLo{} to \nscSHi{} (nsc01), and the giants' noise follows $\sigma$ more
 than the model in use allows. C6 agrees: on the pilot's stars the new noise fits the light curves better.
+
+\begin{figure}[htbp]
+\centering
+\drbFigure{1}{nsc04_noise_models_compared}
+\caption{nsc04, the forms compared in a bright bin (top) and a faint one (bottom). Left: the noise each form predicts
+over Gaia's error, $\sqrt{v(\sigma)}/\sigma$ with $j$ the population's median, across the bin's 10th to 90th percentile
+of $\sigma$. Middle: the held-out $\mathrm{var}(z)$ by quartile of $\sigma$ within star (C1, short lag), for M0--M2.
+Right: the same by scan-angle sextant, for M2 and M3. The grey band is the target.}\label{fig:drb_nsc04}
+\end{figure}
+
+\begin{figure}[htbp]
+\centering
+\drbFigure{0.75}{nsc05_noise_model_gains}
+\caption{nsc05, the held-out log likelihood each added term buys, one dot per bin (coloured by the bin's $G$), the bar
+the median. The axis is logarithmic beyond $\pm10$.}\label{fig:drb_nsc05}
+\end{figure}
+
+\paragraph{How the forms differ.} Each form adds a dependence on one variable, so the clearest view is the held-out
+$\mathrm{var}(z)$ against that variable, one line per form (nsc04).
+\begin{itemize}
+\item \emph{M0 against M1: where the excess goes.} With $s=1$, M0 can only grow $j$, a noise the same at every $\sigma$:
+it predicts far more noise than Gaia's error at small $\sigma$ (left). The quartiles show it is the wrong shape: in the
+bright bin $\mathrm{var}(z)$ climbs from \nmcBrightMZeroLo{} in the smallest quartile to \nmcBrightMZeroHi{} in the
+largest, in the faint one from \nmcFaintMZeroLo{} to \nmcFaintMZeroHi. The excess scales with $\sigma$; M1's single
+scale of about 2 takes most of it, and gains thousands in log likelihood (nsc05).
+\item \emph{M1 against M2: the slope.} In the bright bin M1 and M2 are nearly one line. In the faint one M2 bends, and
+the smallest quartile drops from \nmcFaintMOneLo{} to \nmcFaintMTwoLo; a gain of about a hundred. Neither reaches the
+band: both leave every quartile about 5--25\,\% high, the offset that degeneracy 4 below accounts for.
+\item \emph{M2 against M3: the scan angle.} The sextants differ by up to 10\,\%, in a pattern of their own in each bin.
+M3's $j$ varies with the scan angle, but its line lies on M2's: the pattern does not move.
+\end{itemize}
+Across the bins (nsc05) each step buys about ten times less than the one before, and M4 and M5 buy a few units, about
+nothing. Two things in nsc05 are not about the noise but about the fitter. The forms are nested (M1 is M2 with $c=0$, M2
+is M3--M5 with the new term at zero), so a step can lose held-out likelihood only by a fraction of a unit per added
+parameter; yet \nmcLossAny{} of the \nmcSteps{} steps lose, \nmcLossFive{} by more than 5, the worst by
+\nmcWorstLoss. And M3--M5 start from M2's optimum and stop after a median of \nmcItersMThree{} iterations, against
+\nmcItersMTwo{} for M2. That is the stopping rule halting on a ridge (fix (iv) below), and it means
+nsc05 understates what M3--M5 could gain: M3's unchanged sextants may be the fitter's, not the data's.
 
 \paragraph{But the fit is not calibrated.} On the held-out half, $z$ is \nscVarZLo--\nscVarZHi{} times too wide in every
 bin, and not flat in $\sigma$ (every bin fails C1's quartiles). The excess sits at moderate $|z|$: $|z|>3$ is 2--4 times
@@ -1074,10 +1147,14 @@ times, and the real data sit at $j=0$ in the \nscZeroJBins{} bins of $G$ 10.8--1
 (the gating changes within it), so there the trade is not harmless.
 Removing the star signal does not remove the trade: injection 18 drawn again without any signal still lands at
 $j=\nspEighteenNoSigJ$ (true 0.6), $s=\nspEighteenNoSigS$ (true \nspEighteenNoSigSTrue), $c=\nspEighteenNoSigC$ (true
-\nspEighteenNoSigCTrue), and $v$ \nspEighteenNoSigTen\,\% off at the 10th percentile. \textbf{Pending}: the profile of the
-likelihood in $\mu_j$ on injection 0 (the fit redone with $\mu_j$ held at $\ln 0.6$, $\ln 0.3$, $\ln 0.1$ and
-$\ln 0.01$), which says whether $j=0$ is as likely as the truth (a flat ridge) or less likely (the optimiser stopping
-early, next).
+\nspEighteenNoSigCTrue), and $v$ \nspEighteenNoSigTen\,\% off at the 10th percentile. The profile of the likelihood in $\mu_j$ on injection 0 was to say whether $j=0$ is as likely as the truth (a flat
+ridge) or less likely (the optimiser stopping early). The laptop's free fit reproduces the cluster's ($j\to0$, the same
+log likelihood). With $\mu_j$ held at $\ln0.6$, $\ln0.3$, $\ln0.1$ and $\ln0.01$, the fits end
+\nspProfSixDelta, \nspProfThreeDelta, \nspProfOneDelta{} and \nspProfHundredthDelta{} worse in log likelihood, each after
+\nspProfHundredthIt{} iterations. The last is the free fit's own model ($j=0.01\,\sigma_{\rm ref}$ adds nothing to the
+variance), yet it ends \nspProfHundredthDelta{} worse: the held fits stop before their optimum, so these numbers bound
+nothing. At the true $j$ the fit put $b=\nspProfSixB$ and left $v$ \nspProfSixFifty\,\% high at the median. So where
+these fits land is set by the optimiser as much as by the likelihood; the profile waits for fits that converge (below).
 
 \paragraph{2. The extra noise and the lag term, $j$ and $b$.} In Eq.~\ref{eq:drb_nsc_variance}, $2j_i^2$ is the same at
 both lags and $b_i\lambda_k$ grows with the lag. With two lags only, they are told apart by the difference between the
