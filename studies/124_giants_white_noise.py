@@ -485,17 +485,23 @@ def extinction_run(local: bool = False):
                    "instrument the same, the stars' intrinsic colour not)")
 
 
+EXTINCTION_ROW = 1                     # gwn10's G bin, 9.5–10.8: every colour measured, j(0) from 0.4 to 5.5 ppt
+
+
 def extinction_figure(write: bool = True) -> dict:
-    """gwn10: experiment 2 (``extinction_run``, fetched), one dot per (G, colour) bin. Left, the measured Δ ln j(0) between
-    the dustiest and the least dusty third against the stars' prediction S_c Δ(BP − RP)₀: on the 1:1 line the noise
-    follows the stars' intrinsic colour, on 0 the observed colour (the instrument). Right, the same against the
-    intrinsic colour shift Δ(BP − RP)₀ alone. Numbers ``gwx``: the slope through the origin of measured on predicted
-    (1 the stars', 0 the instrument's), the medians of each shift, and j at the short lag alone as a check."""
+    """gwn10: experiment 2 (``extinction_run``, fetched), in one G bin (``EXTINCTION_ROW``): each colour bin's three
+    thirds by A₀, j(0) against the observed BP − RP (left) and against the intrinsic (BP − RP)₀ (right), the grey line
+    through the least dusty thirds at each panel's colour, a thin line joining each bin's thirds. If the noise is the instrument's the thirds
+    sit on one curve on the left and the dusty ones stand above it on the right (bluer, as noisy); if the stars', the
+    reverse. Numbers ``gwx`` over every bin: the change from the least to the most dusty third measured and as the
+    stars' intrinsic colour predicts (S_c Δ(BP − RP)₀, S_c the across-bin slope at fixed G), the slope through the origin
+    of one on the other (1 the stars', 0 the instrument's), the medians of each shift, and j at each lag alone."""
     import matplotlib.pyplot as plt
     with np.load(support.DATA / "runs" / EXTINCTION_RUN / "extinction" / "short_lag_extinction.npz") as z:
         t = dict(z)
     ln_j = np.log(np.where(t["j0"] > 0, t["j0"], np.nan))
-    level = np.nanmean(ln_j, axis=2)                       # each bin's mean ln j(0)
+    with np.errstate(all="ignore"):
+        level = np.nanmean(ln_j, axis=2)                   # each bin's mean ln j(0)
     col = np.nanmean(t["colour"], axis=2)
     nG, nC = level.shape
     s_c = np.full((nG, nC), np.nan)
@@ -510,29 +516,31 @@ def extinction_figure(write: bool = True) -> dict:
     d_ell = t["ell_star"][:, :, -1] - t["ell_star"][:, :, 0]
     js = np.log(t["j_short"])
     meas_short = js[:, :, -1] - js[:, :, 0]
-    c_edges = t["colour_edges"]
     ok = np.isfinite(meas) & np.isfinite(pred)
+    gi = EXTINCTION_ROW
+    shades = ("#f2c48d", "#c8742c", "#5c2a0b")              # least to most dusty third
+    words = ("least dusty third", "middle third", "most dusty third")
+    j_ppt = 1e3 * t["j0"][gi]
     with ps.style():
-        fig, axs = plt.subplots(1, 2, figsize=(1.25 * ps.WIDTH, 0.55 * ps.WIDTH))
-        for ci in range(nC):
-            m = ok[:, ci]
-            axs[0].plot(pred[m, ci], meas[m, ci], "o", ms=8, color=ps.COLOURS[ci],
-                        label=f"$BP-RP$ {c_edges[ci]:.1f}--{c_edges[ci + 1]:.1f}")
-        lim = [min(np.nanmin(pred[ok]), np.nanmin(meas[ok]), 0) - 0.1, max(np.nanmax(meas[ok]), 0) + 0.1]
-        axs[0].plot(lim, lim, "k:", lw=1.5, label="the stars'")
-        axs[0].axhline(0, color="k", lw=1.5, ls="--", label="the instrument's")
-        axs[0].set_xlabel("Predicted if the stars': $\\Delta\\ln j(0)$")
-        axs[0].set_ylabel("Measured $\\Delta\\ln j(0)$")
-        axs[0].set_title("Dustiest third minus least dusty")
-        for ci in range(nC):
-            m = ok[:, ci]
-            axs[1].plot(d_c0[m, ci], meas[m, ci], "o", ms=8, color=ps.COLOURS[ci])
-        axs[1].axhline(0, color="k", lw=1.5, ls="--")
-        axs[1].set_xlabel("$\\Delta(BP-RP)_0$ [mag]")
-        axs[1].set_ylabel("Measured $\\Delta\\ln j(0)$")
-        axs[1].set_title("Against the intrinsic colour shift")
-        h, lab = axs[0].get_legend_handles_labels()
-        fig.legend(h, lab, loc="upper center", ncol=4, frameon=False, bbox_to_anchor=(0.5, 1.13))
+        fig, axs = plt.subplots(1, 2, figsize=(1.25 * ps.WIDTH, 0.55 * ps.WIDTH), sharey=True)
+        for ax, xs, title in ((axs[0], t["colour"][gi], "Against the colour Gaia sees"),
+                              (axs[1], t["c0"][gi], "Against the star's own colour")):
+            keep = np.isfinite(j_ppt[:, 0])
+            ax.plot(xs[keep, 0], j_ppt[keep, 0], "-", color="0.6", lw=2, zorder=0)
+            for ci in np.flatnonzero(keep):
+                ax.plot(xs[ci], j_ppt[ci], "-", color="0.75", lw=1, zorder=1)
+            for k in range(3):
+                ax.plot(xs[keep, k], j_ppt[keep, k], "o", ms=9, color=shades[k], mec="k", mew=0.5, label=words[k],
+                        zorder=2)
+            ax.set_yscale("log")
+            ax.set_yticks([0.5, 1, 2, 5])
+            ax.set_yticklabels(["0.5", "1", "2", "5"])
+            ax.minorticks_off()
+            ax.set_title(title)
+        axs[0].set_xlabel("Observed $BP-RP$ [mag]")
+        axs[1].set_xlabel("Intrinsic $(BP-RP)_0$ [mag]")
+        axs[0].set_ylabel("Extra white noise $j(0)$ [ppt]")
+        axs[0].legend(frameon=False, loc="upper left")
         ps.save(fig, "gwn10_white_noise_by_extinction.pdf", write)
     x, y = pred[ok], meas[ok]
     slope = float(np.sum(x * y) / np.sum(x * x))           # through the origin: 1 the stars', 0 the instrument's
@@ -541,6 +549,10 @@ def extinction_figure(write: bool = True) -> dict:
             "gwxPredMedian": f"{np.median(x):+.2f}", "gwxDcMedian": f"{np.median(d_c0[ok]):+.2f}",
             "gwxDaMedian": f"{np.median(d_a0[ok]):.2f}", "gwxDellMedian": f"{np.median(d_ell[ok]):+.2f}",
             "gwxShortMedian": f"{np.nanmedian(meas_short[ok]):+.2f}",
+            "gwxNextMedian": f"{np.nanmedian((np.log(t['j_next'][:, :, -1]) - np.log(t['j_next'][:, :, 0]))[ok]):+.2f}",
+            "gwxPerThird": f"{np.nanmedian(t['stars']):,.0f}".replace(",", "\\,"),
+            "gwxMeasLo": f"{y.min():+.2f}", "gwxMeasHi": f"{y.max():+.2f}",
+            "gwxPredLo": f"{x.min():+.2f}", "gwxPredHi": f"{x.max():+.2f}",
             "gwxScMedian": f"{np.nanmedian(s_c[ok]):.2f}",
             "gwxPositive": str(int(np.sum(y > 0))),
             "gwxCloser": str(int(np.sum(np.abs(y - x) < np.abs(y))))}
@@ -1129,6 +1141,468 @@ def renormalisation_figure(write: bool = True) -> dict:
     print("transit/ccd by G", dict(zip(t1, np.round(ratio, 2))), "rho", np.round(rho, 2))
     if write:
         support.replace_numbers("ren", nums)
+    return nums
+
+
+RENORM_TEST = "dr4-renormalisation-test-local"   # the quiet stars' noise against lag, the four noise models (2026-12-07)
+RT_G = ((7.5, 9.5), (9.5, 10.8), (10.8, 11.6), (11.6, 12.5), (12.5, 13.5))   # its G groups (T1's bins, the quiet range)
+RT_LAGS = np.array([0.06, 0.09, 0.15, 0.2, 0.3, 1, 3, 10, 30, 100, 300, 3000])   # its lag bins [d]
+RT_STARS = 2000                                   # quiet stars drawn per G group
+RT_MODELS = (("white", "$\\sigma^2 + j_0^2$"), ("drift", "$\\sigma^2 + j_0^2$, drift"),
+             ("gaia", "$\\sigma^2 + a^2$"), ("both", "$\\sigma^2 + a^2 + j_0^2$"))
+RT_COLOURS = (0.5, 0.85, 1.0, 1.3, 1.6, 2.0, 2.5, 4.0)   # the pilot's colour bins
+RT_PILOT_G = (9.5, 10.8, 11.6, 12.5, 13.5)               # its G bins
+RT_Z = np.linspace(0, 10, 4001)                          # |z| histogram edges
+
+
+def _robust_excess(d, v, offset=False):
+    """Half the robust variance of pair differences d (MAD, its median removed if ``offset``) minus half the median
+    of their reported variances v = σ_i² + σ_j²: the noise the reported errors miss, at the pairs' lag."""
+    q = d - np.median(d) if offset else d
+    return 0.5 * ((1.4826 * np.median(np.abs(q))) ** 2 - np.median(v))
+
+
+def renormalisation_test(write: bool = True) -> dict:
+    """The quiet stars' noise against lag, and four noise models checked lag by lag (2026-12-07; laptop, numpy).
+
+    Quiet stars of ``dr4-campaign-v0/quiet`` (the held-out sky left out), RT_STARS drawn per G group of RT_G. For every
+    pair of a star's epochs i < j at lag τ = t_j − t_i:
+
+    * the excess X(τ) = ½ MAD²(y_j − y_i) − ½ median(σ_i² + σ_j²), per star and lag bin (RT_LAGS), the median over
+      stars; at the first bin (Gaia's 106.5 min, field 1 to field 2) the star's median difference (the fields' offset)
+      is removed first. Its square root over Gaia's a/F per transit is ren03.
+    * z = (r_j − r_i)/√(V_i + V_j) under four models of the epoch's variance V, r = y − d(t) with the drift or y without:
+      white, V = σ² + j² (j the unflagged refit's j₀ e^{η}, no drift); drift, the same with the refit's drift d(t);
+      gaia, V = σ² + a² (Gaia's renormalisation, no drift); both, V = σ² + a² + j². Pooled over the group's pairs:
+      var z clipped at |z| < 5 and (1.4826 median |z|)², by lag bin (ren04).
+
+    The pilot (ren05): the same X at 106.5 min for the quiet stars (all with BP − RP ≥ 1.3, 20 000 bluer drawn) and for
+    the giants (``dr4-short-lag-v2``, 8 of 32 files, the held-out sky left out), per G × colour bin (RT_PILOT_G ×
+    RT_COLOURS). And the error-quartile split (ren06): X at 106.5 min of the pairs pooled by quartile of σ_i² + σ_j²,
+    in G 9.5–10.8 and 11–11.6, for the giants and the quiet stars. Writes ``data/runs/RENORM_TEST/test.json``."""
+    from gaia_asteroseismology.star_inference.instrument_fit import InstrumentFit
+    from gaia_asteroseismology.validation.held_out_sky import leave_out
+
+    rng = np.random.default_rng(7)
+    inst = InstrumentFit.from_npz(support.DATA / "runs" / QUIET_REFIT / "unflagged" / "instrument.npz")
+    drift = inst.drift_curve()
+    f = np.load(support.DATA / "runs" / QUIET_IDS)
+    sid, G, C = f["source_id"], f["G"], f["bp_rp"]
+    keep = ~leave_out(sid, "test")
+    nl = len(RT_LAGS) - 1
+    first = np.abs(0.5 * (RT_LAGS[0] + RT_LAGS[1]) - 106.5 / 1440) < 0.02     # the 106.5 min bin is the first
+    assert first
+    out = {"lag_edges": RT_LAGS.tolist(), "groups": [], "models": [m for m, _ in RT_MODELS]}
+    for lo, hi in RT_G:
+        pool = np.flatnonzero(keep & (G >= lo) & (G < hi))
+        idx = np.sort(rng.choice(pool, min(RT_STARS, len(pool)), replace=False))
+        y, s, m, t = (f[k][idx] for k in ("y", "sigma", "mask", "t"))
+        j = inst.jitter(sid[idx], G[idx], C[idx])
+        aF = renormalisation_relative(G[idx], "Gfov")
+        ex = np.full((len(idx), nl), np.nan)
+        hist = np.zeros((len(RT_MODELS), nl, len(RT_Z) - 1))
+        z2 = np.zeros((len(RT_MODELS), nl))
+        nz = np.zeros((len(RT_MODELS), nl))
+        for k in range(len(idx)):
+            mk = m[k]
+            tt, yy, ss = t[k][mk], y[k][mk], s[k][mk]
+            if len(tt) < 30:
+                continue
+            a, b = np.triu_indices(len(tt), 1)
+            lag = tt[b] - tt[a]
+            d = yy[b] - yy[a]
+            v = ss[a] ** 2 + ss[b] ** 2
+            lb = np.digitize(lag, RT_LAGS) - 1
+            ok = (lb >= 0) & (lb < nl)
+            for l in range(nl):
+                w = lb == l
+                if w.sum() >= 10:
+                    ex[k, l] = _robust_excess(d[w], v[w], offset=(l == 0))
+            dd = drift(tt, np.zeros(len(tt), int)) if drift is not None else np.zeros(len(tt))
+            d_drift = d - (dd[b] - dd[a])
+            for mi, (name, _) in enumerate(RT_MODELS):
+                extra = {"white": j[k] ** 2, "drift": j[k] ** 2, "gaia": aF[k] ** 2, "both": aF[k] ** 2 + j[k] ** 2}[name]
+                z = (d_drift if name in ("drift", "both") else d) / np.sqrt(v + 2 * extra)
+                az = np.abs(z[ok])
+                hist[mi] += np.histogram2d(lb[ok], az, bins=[np.arange(nl + 1), RT_Z])[0]
+                c = az < 5
+                z2[mi] += np.bincount(lb[ok][c], az[c] ** 2, nl)
+                nz[mi] += np.bincount(lb[ok][c], None, nl)
+        cum = np.cumsum(hist, axis=2)
+        med = np.array([[RT_Z[1:][np.searchsorted(cum[mi, l], 0.5 * cum[mi, l, -1])] for l in range(nl)]
+                        for mi in range(len(RT_MODELS))])
+        tail3 = 1 - cum[:, :, np.searchsorted(RT_Z, 3.0) - 1] / cum[:, :, -1]
+        xm = np.nanmedian(ex, axis=0)
+        out["groups"].append({
+            "G": [lo, hi], "stars": int(len(idx)), "G_median": float(np.median(G[idx])),
+            "sigma_median": float(np.median(s[m])), "aF": float(renormalisation_relative(np.median(G[idx]), "Gfov")),
+            "j_median": float(np.median(j)),
+            "excess": (np.sign(xm) * np.sqrt(np.abs(xm))).tolist(),
+            "var_z": (z2 / nz).tolist(), "var_z_robust": ((1.4826 * med) ** 2).tolist(), "above3": tail3.tolist(),
+            "pairs": cum[0, :, -1].tolist()})
+        print(lo, hi, "excess/aF", np.round(np.sqrt(np.abs(xm)) / out["groups"][-1]["aF"], 2), flush=True)
+        for mi, (name, _) in enumerate(RT_MODELS):
+            print("   ", f"{name:6s}", np.round(z2[mi] / nz[mi], 2), flush=True)
+    # the pilot: quiet stars and giants at 106.5 min, per G × colour
+    red = np.flatnonzero(keep & (G >= RT_PILOT_G[0]) & (C >= 1.3))
+    blue = np.flatnonzero(keep & (G >= RT_PILOT_G[0]) & (C < 1.3))
+    idx = np.sort(np.r_[red, rng.choice(blue, 20000, replace=False)])
+    y, s, m, t = (f[k][idx] for k in ("y", "sigma", "mask", "t"))
+    qx = np.full(len(idx), np.nan)
+    q_d, q_v, q_g = [], [], []
+    for k in range(len(idx)):
+        mk = m[k]
+        tt, yy, ss = t[k][mk], y[k][mk], s[k][mk]
+        a, b = np.nonzero(np.abs(tt[None, :] - tt[:, None] - 106.5 / 1440) < 0.01)
+        if len(a) >= 10:
+            dk = yy[b] - yy[a]
+            qx[k] = _robust_excess(dk, ss[a] ** 2 + ss[b] ** 2, offset=True)
+            q_d.append(dk - np.median(dk))
+            q_v.append(ss[a] ** 2 + ss[b] ** 2)
+            q_g.append(np.full(len(a), G[idx][k]))
+    quiet = (G[idx], C[idx], qx)
+    gG, gC, gx, g_d, g_v, g_g = [], [], [], [], [], []
+    for n in range(8):
+        g = np.load(support.DATA / "runs" / "dr4-short-lag-v2" / "short-lag" / f"short_lag_{n:04d}.npz")
+        out_sky = ~leave_out(g["source_id"], "test")
+        d = g["short_d"]
+        v = g["short_sigma1"].astype(float) ** 2 + g["short_sigma2"].astype(float) ** 2
+        for st, c, gk, ok in zip(g["short_start"], g["short_count"], g["G"], out_sky, strict=True):
+            if c >= 10 and ok:
+                dk = d[st:st + c]
+                gx.append(_robust_excess(dk, v[st:st + c], offset=True))
+                g_d.append(dk - np.median(dk))
+                g_v.append(v[st:st + c])
+                g_g.append(np.full(c, gk))
+            else:
+                gx.append(np.nan)
+        gG.append(g["G"])
+        gC.append(g["bp_rp"])
+    giants = (np.concatenate(gG), np.concatenate(gC), np.array(gx))
+    out["pilot"] = {"G_edges": list(RT_PILOT_G), "colour_edges": list(RT_COLOURS)}
+    for name, (GG, CC, X) in (("quiet", quiet), ("giants", giants)):
+        tab = []
+        for a, b in zip(RT_PILOT_G[:-1], RT_PILOT_G[1:]):
+            row = []
+            for c0, c1 in zip(RT_COLOURS[:-1], RT_COLOURS[1:]):
+                w = (GG >= a) & (GG < b) & (CC >= c0) & (CC < c1) & np.isfinite(X)
+                xm = float(np.median(X[w])) if w.sum() >= 15 else None
+                row.append([int(w.sum()), None if xm is None else float(np.sign(xm) * np.sqrt(abs(xm)))])
+            tab.append(row)
+        out["pilot"][name] = tab
+    # the error-quartile split at 106.5 min
+    out["quartiles"] = {}
+    for name, (D, V, GG) in (("giants", (g_d, g_v, g_g)), ("quiet", (q_d, q_v, q_g))):
+        D, V, GG = (np.concatenate(x) for x in (D, V, GG))
+        rows = []
+        for lo, hi in ((9.5, 10.8), (11.0, 11.6)):
+            w = (GG >= lo) & (GG < hi)
+            q = np.quantile(V[w], [0, 0.25, 0.5, 0.75, 1])
+            cells = []
+            for a, b in zip(q[:-1], q[1:]):
+                u = w & (V >= a) & (V <= b)
+                mad2 = (1.4826 * np.median(np.abs(D[u]))) ** 2
+                mv = np.median(V[u])
+                cells.append({"sigma": float(np.sqrt(mv / 2)), "noise": float(np.sqrt(mad2 / 2)),
+                              "excess": float(np.sqrt(max(mad2 - mv, 0) / 2)), "pairs": int(u.sum())})
+            rows.append({"G": [lo, hi], "cells": cells})
+        out["quartiles"][name] = rows
+    path = support.DATA / "runs" / RENORM_TEST / "test.json"
+    if write:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(json.dumps(out, indent=1))
+    return out
+
+
+def _rt_lags() -> np.ndarray:
+    """The lag bins' representative lags [d]: Gaia's 106.5 and 253.5 min and its 6 h spin, else geometric centres."""
+    mid = np.sqrt(RT_LAGS[1:] * RT_LAGS[:-1])
+    mid[0], mid[2], mid[3] = 106.5 / 1440, 253.5 / 1440, 0.25
+    return mid
+
+
+def renormalisation_test_figures(write: bool = True) -> dict:
+    """ren03–ren07 from ``renormalisation_test``'s test.json (2026-12-07). ren03, a sketch: what the excess at lag τ
+    holds (white noise, the fields' offset, a slow part) and which of j₀ and a reads which; ren04, the quiet stars'
+    excess against lag over Gaia's a/F, per G group; ren05, var z against lag for three noise models (the drift
+    changes nothing and is left out), the core (robust) above and with the tails (clipped at 5) below; ren06, the pilot:
+    the white noise at 106.5 min against colour, quiet stars beside giants; ren07, that noise against σ by quartile,
+    giants and quiet stars, at G 9.5–10.8 and 11–11.6. Numbers ``rlag``."""
+    import matplotlib.pyplot as plt
+    import matplotlib.ticker as mt
+
+    d = json.loads((support.DATA / "runs" / RENORM_TEST / "test.json").read_text())
+    lags = _rt_lags()
+    ok = np.array([g is not None and np.isfinite(g) for g in d["groups"][0]["excess"]])
+    hours = lags * 24
+    ticks = ([1.775, 6, 24, 240, 2400, 24000], ["1.8 h", "6 h", "1 d", "10 d", "100 d", "1000 d"])
+
+    def lag_axis(ax):
+        ax.set_xscale("log")
+        ax.set_xticks(*ticks)
+        ax.xaxis.set_minor_locator(mt.NullLocator())
+        ax.set_xlabel("Time between the two epochs")
+
+    # ren03: the sketch
+    with ps.style():
+        fig, ax = plt.subplots(figsize=(0.9 * ps.WIDTH, 0.55 * ps.WIDTH))
+        tau = np.geomspace(1.5, 30000, 400)                       # hours
+        w2, c2, tc, o2 = 0.6, 0.45, 300.0, 0.25
+        slow = c2 * (1 - np.exp(-tau / tc))
+        ax.fill_between(tau, 0, w2, color=ps.COLOURS[0], alpha=0.35, lw=0)
+        ax.fill_between(tau, w2, w2 + slow, color=ps.COLOURS[2], alpha=0.45, lw=0)
+        ax.plot(tau, w2 + slow, color="k", lw=2.5)
+        for th, lab in ((1.775, "same orbit,\nother field"), (4.225, None)):
+            ax.plot([th, th], [w2 + c2 * (1 - np.exp(-th / tc)), w2 + c2 * (1 - np.exp(-th / tc)) + o2], color=ps.COLOURS[3],
+                    lw=4, solid_capstyle="butt")
+        ax.text(5.2, w2 + o2 / 2, "fields'\noffset", color=ps.COLOURS[3], ha="left", va="center")
+        ax.text(60, 0.3, "white noise", ha="center")
+        ax.text(5000, w2 + 0.2, "slow noise", ha="center")
+        ax.axhline(w2, color=ps.COLOURS[0], ls="--", lw=1.5)
+        ax.axhline(w2 + c2 + o2 / 2, color="k", ls=":", lw=1.5)
+        ax.text(29000, w2 - 0.03, "our $j_0^2$", color=ps.COLOURS[0], ha="right", va="top")
+        ax.text(1.6, w2 + c2 + o2 / 2 + 0.03, "Gaia's $a^2$", ha="left", va="bottom")
+        lag_axis(ax)
+        ax.set_xlim(1.5, 30000)
+        ax.set_ylim(0, 1.6)
+        ax.set_yticks([])
+        ax.set_ylabel("Noise beyond $\\sigma$, squared")
+        ps.save(fig, "ren03_noise_against_lag_sketch.pdf", write)
+
+    # ren04: measured excess over Gaia's a/F
+    shade = ("#9ecae1", "#4292c6", ps.COLOURS[3], "#08519c", "#08306b")
+    with ps.style():
+        fig, ax = plt.subplots(figsize=(0.9 * ps.WIDTH, 0.6 * ps.WIDTH))
+        for g, col in zip(d["groups"], shade, strict=True):
+            x = np.array(g["excess"], float)
+            ax.plot(hours[ok], x[ok] / g["aF"], "o-", color=col, lw=2.5, ms=7,
+                    label=f"$G$ {g['G'][0]:g}--{g['G'][1]:g}")
+        ax.axhline(1, color="k", ls=":", lw=1.5)
+        ax.text(1.9, 1.03, "Gaia's $a$", va="bottom")
+        lag_axis(ax)
+        ax.set_ylim(0, 1.75)
+        ax.set_ylabel("Noise beyond $\\sigma$ / Gaia's $a$")
+        ax.legend(frameon=False, ncol=2, loc="upper left", bbox_to_anchor=(0.0, 0.93))
+        ps.save(fig, "ren04_quiet_noise_against_lag.pdf", write)
+
+    # ren05: var z by lag, three models
+    shown = [1, 2, 4]
+    models = [("white", "$\\sigma^2 + j_0^2$ (ours)", ps.COLOURS[0]), ("gaia", "$\\sigma^2 + a^2$ (Gaia)", "k"),
+              ("both", "$\\sigma^2 + a^2 + j_0^2$", ps.COLOURS[2])]
+    with ps.style():
+        fig, axs = plt.subplots(2, 3, figsize=(1.6 * ps.WIDTH, 0.85 * ps.WIDTH), sharex=True, sharey="row")
+        for col, gi in enumerate(shown):
+            g = d["groups"][gi]
+            for row, key in enumerate(("var_z_robust", "var_z")):
+                ax = axs[row, col]
+                ax.axhspan(0.95, 1.05, color="0.85", zorder=0)
+                ax.axhline(1, color="k", ls=":", lw=1)
+                for name, word, c in models:
+                    v = np.array(g[key][d["models"].index(name)], float)
+                    ax.plot(hours[ok], v[ok], "o-", color=c, lw=2.2, ms=6, label=word)
+                lag_axis(ax)
+                if row == 0:
+                    ax.set_title(f"$G$ {g['G'][0]:g}--{g['G'][1]:g}")
+                    ax.set_xlabel("")
+            axs[0, 0].set_ylabel("var $z$, core")
+            axs[1, 0].set_ylabel("var $z$, with tails")
+        for ax in axs[1]:
+            ax.set_xticks(*([1.775, 24, 2400], ["1.8 h", "1 d", "100 d"]))
+        axs[0, 0].set_ylim(0.25, 3.0)
+        axs[1, 0].set_ylim(0.25, 3.5)
+        axs[0, 0].legend(frameon=False, loc="upper left", fontsize="small")
+        ps.save(fig, "ren05_noise_models_by_lag.pdf", write)
+
+    # ren06: the pilot
+    pil = d["pilot"]
+    ce = np.array(pil["colour_edges"])
+    cm = 0.5 * (ce[1:] + ce[:-1])
+    with ps.style():
+        fig, axs = plt.subplots(1, 4, figsize=(1.6 * ps.WIDTH, 0.45 * ps.WIDTH), sharey=True)
+        for i, ax in enumerate(axs):
+            for name, mk, col, word in (("quiet", "o", ps.COLOURS[1], "Quiet stars"), ("giants", "s", ps.COLOURS[3], "Giants")):
+                row = pil[name][i]
+                y = np.array([np.nan if x[1] is None else 1e3 * x[1] for x in row])
+                ax.plot(cm, y, mk + "-", color=col, ms=8, lw=2.5, label=word)
+            ax.set_title(f"$G$ {pil['G_edges'][i]:g}--{pil['G_edges'][i + 1]:g}")
+            ax.set_xlabel("$BP-RP$ [mag]")
+            ax.set_xlim(0.5, 3.4)
+        axs[0].set_ylabel("White noise beyond $\\sigma$ [ppt]")
+        axs[0].set_ylim(0, 2.6)
+        axs[0].legend(frameon=False, loc="upper left")
+        ps.save(fig, "ren06_red_dwarf_pilot.pdf", write)
+
+    # ren07: noise against σ by quartile
+    with ps.style():
+        fig, axs = plt.subplots(1, 2, figsize=(1.2 * ps.WIDTH, 0.55 * ps.WIDTH), sharey=True)
+        for ax, gi in zip(axs, (0, 1), strict=True):
+            for name, mk, col, word in (("quiet", "o", ps.COLOURS[1], "Quiet stars"), ("giants", "s", ps.COLOURS[3], "Giants")):
+                cells = d["quartiles"][name][gi]["cells"]
+                sg = np.array([c["sigma"] for c in cells]) * 1e3
+                ex = np.array([c["excess"] for c in cells]) * 1e3
+                ax.plot(sg, ex, mk + "-", color=col, ms=8, lw=2.5, label=word)
+            ax.set_xscale("log")
+            ax.set_yscale("log")
+            ax.xaxis.set_major_locator(mt.FixedLocator([0.5, 1, 2, 3]))
+            ax.xaxis.set_major_formatter(mt.FormatStrFormatter("%g"))
+            ax.xaxis.set_minor_formatter(mt.NullFormatter())
+            ax.yaxis.set_major_locator(mt.FixedLocator([0.5, 1, 2, 5]))
+            ax.yaxis.set_major_formatter(mt.FormatStrFormatter("%g"))
+            ax.yaxis.set_minor_formatter(mt.NullFormatter())
+            g = d["quartiles"]["giants"][gi]["G"]
+            ax.set_title(f"$G$ {g[0]:g}--{g[1]:g}")
+            ax.set_xlabel("Reported $\\sigma$ [ppt]")
+            ax.set_xlim(0.35, 4)
+            ax.set_ylim(0.4, 7)
+            s0 = np.array([0.4, 3.5])
+            ax.plot(s0, 1.7 * s0, "k:", lw=1.5)
+        axs[1].text(1.6, 1.7 * 2.6, "$\\propto\\sigma$", ha="right")
+        axs[0].set_ylabel("Noise beyond $\\sigma$ [ppt]")
+        axs[0].legend(frameon=False, loc="upper left")
+        ps.save(fig, "ren07_noise_against_sigma.pdf", write)
+
+    # numbers
+    G = d["groups"]
+    mi = {m: d["models"].index(m) for m in d["models"]}
+    li = {"short": 0, "long": len(lags) - 1}
+    words = ("A", "B", "C", "D", "E")            # the G groups, bright to faint
+    nums = {"rlagStars": f"{sum(g['stars'] for g in G):,}".replace(",", "\\,"), "rlagPerGroup": f"{RT_STARS:,}".replace(",", "\\,")}
+    for w, g in zip(words, G, strict=True):
+        x = np.array(g["excess"], float) / g["aF"]
+        nums[f"rlagShort{w}"] = f"{x[0]:.2f}"
+        nums[f"rlagLong{w}"] = f"{x[-1]:.2f}"
+        nums[f"rlagSixHour{w}"] = f"{x[3]:.2f}"
+        nums[f"rlagFourHour{w}"] = f"{x[2]:.2f}"
+        for m in ("white", "gaia", "both"):
+            M = m.capitalize()
+            for L, k in li.items():
+                nums[f"rlag{M}{L.capitalize()}Core{w}"] = f"{g['var_z_robust'][mi[m]][k]:.2f}"
+                nums[f"rlag{M}{L.capitalize()}Tails{w}"] = f"{g['var_z'][mi[m]][k]:.2f}"
+        nums[f"rlagAbove{w}"] = f"{100 * g['above3'][mi['white']][0]:.1f}"
+    dz = max(abs(a - b) for g in G for a, b in zip(g["var_z"][mi["white"]], g["var_z"][mi["drift"]], strict=True)
+             if np.isfinite(a) and np.isfinite(b))
+    nums["rlagDriftMax"] = f"{dz:.2f}"
+    peak = np.array(G[2]["excess"], float) / G[2]["aF"]
+    nums["rlagBumpPeak"] = f"{np.nanmax(peak):.1f}"
+    nums["rlagBumpCore"] = f"{np.nanmax(G[2]['var_z_robust'][mi['white']]):.1f}"
+    for name in ("quiet", "giants"):
+        cells = d["quartiles"][name][1]["cells"]
+        W = name.capitalize()
+        nums[f"rlag{W}TopSigma"] = f"{1e3 * cells[-1]['sigma']:.1f}"
+        nums[f"rlag{W}TopNoise"] = f"{1e3 * cells[-1]['excess']:.1f}"
+        nums[f"rlag{W}LowNoise"] = f"{1e3 * cells[0]['excess']:.2f}"
+        nums[f"rlag{W}RatioLo"] = f"{min(c['noise'] / c['sigma'] for c in cells):.1f}"
+        nums[f"rlag{W}RatioHi"] = f"{max(c['noise'] / c['sigma'] for c in cells):.1f}"
+    for gi, w in ((2, "Mid"), (3, "Faint")):            # the pilot's G 11.6–12.5 and 12.5–13.5, BP − RP 1.3 to 4
+        for name in ("quiet", "giants"):
+            row = pil[name][gi]
+            nums[f"rlagPilot{name.capitalize()}{w}Lo"] = f"{1e3 * row[3][1]:.2f}"
+            nums[f"rlagPilot{name.capitalize()}{w}Hi"] = f"{1e3 * row[6][1]:.2f}"
+    nums["rlagPilotRedQuiet"] = str(sum(x[0] for r in pil["quiet"] for x in r[4:]))
+    red = [1e3 * pil["giants"][i][6][1] for i in (0, 1)]          # the reddest giants at G < 11.6
+    nums["rlagRedBrightLo"], nums["rlagRedBrightHi"] = f"{min(red):.1f}", f"{max(red):.1f}"
+    # the fields' offset: X(253.5 min) − X(6 h) = ½ ⟨(o₁ − o₂)²⟩ (the first crosses the fields, the second not); its rms
+    gb = G[1]
+    off2 = 2 * (gb["excess"][2] ** 2 - gb["excess"][3] ** 2)
+    nums["rlagOffsetB"] = f"{1e3 * np.sqrt(off2):.1f}"
+    inst = np.load(support.DATA / "runs" / QUIET_REFIT / "unflagged" / "instrument.npz")
+    nums["rlagDriftRms"] = f"{1e3 * np.sqrt(np.mean(inst['drift'] ** 2)):.2f}"
+    eps = inst["eps"][np.isfinite(inst["eps"])]
+    nums["rlagEpsLo"], nums["rlagEpsHi"] = f"{100 * eps.min():.1f}", f"{100 * eps.max():.1f}"
+    v1 = json.loads((support.DATA / "runs" / NOISE_SCALE_V1 / "summary" / "summary.json").read_text())["bins"]
+    at11 = [b["s_ref"] for b in v1 if b["s_ref"] is not None and b["g_range"][0] == 10.8]
+    nb = [b["s_ref"] for b in v1 if b["s_ref"] is not None and b["g_range"][0] in (9.5, 11.6)]
+    nums["rlagSrefElevenLo"], nums["rlagSrefElevenHi"] = f"{min(at11):.1f}", f"{max(at11):.1f}"
+    nums["rlagSrefNextLo"], nums["rlagSrefNextHi"] = f"{min(nb):.1f}", f"{max(nb):.1f}"
+    nums["rlagJElevenMax"] = f"{max(b['j_rel'] for b in v1 if b['g_range'][0] == 10.8):.3f}"
+    nums["rlagCElevenLo"] = f"{min(b['c'] for b in v1 if b['g_range'][0] == 10.8):.1f}"
+    print(json.dumps(nums, indent=1))
+    if write:
+        support.replace_numbers("rlag", nums)
+    return nums
+
+
+RT_BUMP_G = (10.0, 10.5, 10.8, 11.0, 11.25, 11.5, 11.75, 12.0, 12.5)   # the day-scale test's G steps
+RT_BIG = 1e-3                                                         # a "large" reported σ [relative flux]
+
+
+def renormalisation_bump(write: bool = True) -> dict:
+    """ren08, is the quiet stars' day-scale excess at G ≈ 11 theirs or the instrument's (Alexandre, 2026-12-07: "that's
+    the dwarf signal, isn't it")? 1 500 quiet stars per step of RT_BUMP_G (held-out sky left out); per star, the excess X
+    (``_robust_excess``) of the pairs 0.3–3 d apart with every epoch, and with only the epochs of σ < RT_BIG, and at 1.8 h
+    (offset removed); the median over stars, and over the blue (BP − RP < 0.85) and red (> 1.3) stars apart. And whether the
+    large-σ epochs come in runs: P(both epochs of a 0.3–3 d pair large) over the mean of P(large)². A stellar signal
+    would not peak in a narrow range of G, nor leave with the large-σ epochs. Numbers ``rbump``."""
+    import matplotlib.pyplot as plt
+
+    from gaia_asteroseismology.validation.held_out_sky import leave_out
+
+    f = np.load(support.DATA / "runs" / QUIET_IDS)
+    sid, G, C = f["source_id"], f["G"], f["bp_rp"]
+    keep = ~leave_out(sid, "test")
+    rng = np.random.default_rng(11)
+    rows = []
+    for lo, hi in zip(RT_BUMP_G[:-1], RT_BUMP_G[1:]):
+        idx = np.sort(rng.choice(np.flatnonzero(keep & (G >= lo) & (G < hi)), 1500, replace=False))
+        y, s, m, t = (f[k][idx] for k in ("y", "sigma", "mask", "t"))
+        day_all, day_small, short, col, pb, both, n_day = [], [], [], [], [], 0, 0
+        for k in range(len(idx)):
+            mk = m[k]
+            tt, yy, ss = t[k][mk], y[k][mk], s[k][mk]
+            if len(tt) < 30:
+                continue
+            a, b = np.triu_indices(len(tt), 1)
+            lag = tt[b] - tt[a]
+            d = yy[b] - yy[a]
+            v = ss[a] ** 2 + ss[b] ** 2
+            day = (lag > 0.3) & (lag < 3)
+            sh = np.abs(lag - 106.5 / 1440) < 0.01
+            small = day & (ss[a] < RT_BIG) & (ss[b] < RT_BIG)
+            if day.sum() < 10 or sh.sum() < 10:
+                continue
+            day_all.append(_robust_excess(d[day], v[day]))
+            day_small.append(_robust_excess(d[small], v[small]) if small.sum() >= 10 else np.nan)
+            short.append(_robust_excess(d[sh], v[sh], offset=True))
+            col.append(C[idx][k])
+            big = ss > RT_BIG
+            pb.append(big.mean())
+            both += int((big[a] & big[b] & day).sum())
+            n_day += int(day.sum())
+        col = np.array(col)
+        da = np.array(day_all)
+        root = lambda x: float(np.sign(x) * np.sqrt(abs(x)))    # noqa: E731
+        rows.append({"G": [lo, hi], "stars": len(col), "day": root(np.median(da)),
+                     "day_small": root(np.nanmedian(day_small)), "short": root(np.median(short)),
+                     "day_blue": root(np.median(da[col < 0.85])), "day_red": root(np.median(da[col > 1.3])),
+                     "big": float(np.mean(pb)), "clustering": both / n_day / float(np.mean(np.array(pb) ** 2))})
+        print(rows[-1], flush=True)
+    gm = np.array([0.5 * sum(r["G"]) for r in rows])
+    with ps.style():
+        fig, ax = plt.subplots(figsize=(0.85 * ps.WIDTH, 0.55 * ps.WIDTH))
+        ax.plot(gm, [1e3 * r["day"] for r in rows], "o-", color=ps.COLOURS[3], lw=2.5, ms=8, label="0.3--3 d, every epoch")
+        ax.plot(gm, [1e3 * r["day_small"] for r in rows], "s-", color=ps.COLOURS[0], lw=2.5, ms=8,
+                label="0.3--3 d, $\\sigma<1$\\,ppt only")
+        ax.plot(gm, [1e3 * r["short"] for r in rows], "^--", color="0.4", lw=2, ms=7, label="1.8 h, every epoch")
+        ax.set_xlabel("$G$ [mag]")
+        ax.set_ylabel("Noise beyond $\\sigma$ [ppt]")
+        ax.set_ylim(0, None)
+        ax.legend(frameon=False, loc="upper left")
+        ps.save(fig, "ren08_day_scale_excess.pdf", write)
+    peak = max(rows, key=lambda r: r["day"])
+    small = [r["day_small"] for r in rows]
+    nums = {"rbumpPeakG": f"{peak['G'][0]:g}--{peak['G'][1]:g}", "rbumpPeak": f"{1e3 * peak['day']:.1f}",
+            "rbumpPeakBlue": f"{1e3 * peak['day_blue']:.1f}", "rbumpPeakRed": f"{1e3 * peak['day_red']:.1f}",
+            "rbumpLow": f"{1e3 * rows[1]['day']:.2f}", "rbumpHigh": f"{1e3 * rows[-1]['day']:.2f}",
+            "rbumpSmallLo": f"{1e3 * min(small):.2f}", "rbumpSmallHi": f"{1e3 * max(small):.2f}",
+            "rbumpBigPeak": f"{100 * peak['big']:.0f}", "rbumpBigFaint": f"{100 * rows[-1]['big']:.0f}",
+            "rbumpClusterLo": f"{min(r['clustering'] for r in rows):.1f}",
+            "rbumpClusterHi": f"{max(r['clustering'] for r in rows):.1f}",
+            "rbumpClusterPeak": f"{peak['clustering']:.1f}"}
+    print(json.dumps(nums, indent=1))
+    if write:
+        path = support.DATA / "runs" / RENORM_TEST / "bump.json"
+        path.write_text(json.dumps(rows, indent=1))
+        support.replace_numbers("rbump", nums)
     return nums
 
 
@@ -1938,6 +2412,12 @@ if __name__ == "__main__":
         extinction_figure()
     elif sys.argv[1:2] == ["renormalisation"]:
         renormalisation_figure()
+    elif sys.argv[1:2] == ["renormalisation-test"]:     # the quiet stars against lag (writes test.json)
+        renormalisation_test()
+    elif sys.argv[1:2] == ["renormalisation-test-figures"]:
+        renormalisation_test_figures()
+    elif sys.argv[1:2] == ["renormalisation-bump"]:     # the day-scale excess at G ≈ 11: the stars' or the instrument's
+        renormalisation_bump()
     elif sys.argv[1:2] == ["noise-model-figures"]:
         noise_model_figures()
     else:

@@ -834,6 +834,50 @@ $L^{1/2}$. The $G$ 10.8--11.6 bin's bluest cells, where $j(0)$ is near zero, are
 instrument's; every line rises gently.}
 \end{figure}
 
+\paragraph{Experiment 2: the colour, by extinction (\code{dr4-short-lag-extinction-v0}, 2026-12-07).} Across the
+colour bins at fixed $G$ the extra white noise changes about tenfold. Is that the instrument, which sees the observed
+$G$ and $BP-RP$, or the stars, whose physics follows their intrinsic colour? Extinction separates the two. At fixed
+observed colour, a star behind more dust is intrinsically bluer by its colour excess,
+\begin{equation}
+(BP-RP)_0=(BP-RP)-E(BP-RP),\qquad E(BP-RP)=A_{BP}-A_{RP},\label{eq:drb_gwx_c0}
+\end{equation}
+$A_{BP}$ and $A_{RP}$ for the star's own spectrum (MARCS, $E(B-V)=A_0/3.1$, $\log g$ from $\ell$, $T_{\rm eff}$ and
+1.2\,M$_\odot$; \code{short\_lag.extinction\_colour\_excess}). In each $(G,\,BP-RP)$ bin the stars (\gwxStars{} with
+thermometer v5's $A_0$, the held-out sky out) are split into thirds by $A_0$, a median \gwxPerThird{} stars each, and
+$j$ measured at both lags and at zero lag in each (\code{short\_lag.fit\_by\_extinction}). From the least to the most
+dusty third, $A_0$ rises by a median \gwxDaMedian\,mag and $(BP-RP)_0$ falls by \gwxDcMedian\,mag. The two readings
+predict
+\begin{equation}
+\Delta\ln j(0)=0\quad\text{(the instrument)},\qquad
+\Delta\ln j(0)=S_c\,\Delta(BP-RP)_0\quad\text{(the stars)},
+\label{eq:drb_gwx_predict}
+\end{equation}
+$S_c=d\ln j(0)/d(BP-RP)$ the bins' own slope across colour at fixed $G$ (median \gwxScMedian\,mag$^{-1}$). The stars' reading predicts
+\gwxPredLo{} to \gwxPredHi{} (median \gwxPredMedian).
+
+The measured change is \gwxMeasLo{} to \gwxMeasHi{} (median \gwxMeasMedian), positive in \gwxPositive{} of
+\gwxBins{} bins: the dustier, intrinsically bluer stars are not quieter, they are slightly noisier. At the lags
+measured the change is smaller still, \gwxShortMedian{} at 1.8\,h and \gwxNextMedian{} at 4.2\,h; the zero-lag
+extrapolation amplifies the small difference between the two. (The profile intervals collapse with thousands of stars
+a third, as in experiment 1; the bins' scatter is the honest error, and every bin is far from the stars' line.)
+Figure gwn10 shows it in one $G$ bin: against the observed colour every third falls on one curve; against the
+intrinsic colour the dusty thirds, shifted bluer, stay as noisy and leave it. \textbf{The noise follows the observed
+colour, not the intrinsic one: the tenfold rise with colour is the instrument's,
+not the stars' signal leaking in.} This also settles option (2) above: reddening at fixed observed colour does not make
+the luminosity trend. The dustier stars are a little less luminous here (median \gwxDellMedian\,dex in $\ell$), which
+experiment 1's trend would make quieter, by about 0.04; the small rise is neither. What makes it is open: a dusty star's
+spectrum is not an intrinsically red one's (the same $BP-RP$, a different shape), and the instrument sees the shape.
+
+\begin{figure}[htbp]
+\centering
+\drbFigure{1}{gwn10_white_noise_by_extinction}
+\caption{gwn10, experiment 2 at $G$ 9.5--10.8: the extra white noise of each colour bin's three thirds by extinction
+(light, the least dusty; dark, the most), against the colour Gaia sees (left) and the star's own colour (right); the grey
+line joins the least dusty thirds. Left, the thirds fall on one curve: the noise is set by the observed colour. Right,
+the dusty thirds are bluer yet as noisy, so they stand above the curve: the star's own colour does not set it. The
+other $G$ bins look the same.}
+\end{figure}
+
 \section{The instrument under the likelihood's outliers (study 128, 2026-12-05)}\label{sec:drb_cauchy_outliers}
 \paragraph{The question.} The likelihood takes an epoch as an outlier with probability $\varepsilon$ and then draws it
 from a Cauchy, $t_1(r;0,v+o^2)$ with $o=\max(10\sigma,0.1)$ (the model and the code, B3). Until now the quiet-star fit
@@ -1489,10 +1533,223 @@ at 3.2--6), so Gaia's ratio falls with colour: \renBlueGaiaLo--\renBlueGaiaHi{} 
 \renRedOursLo--\renRedOursHi{} (median ours over Gaia's \renOursOverGaiaMedian; ren01, right). For the blue giants, Gaia's correction
 would give more noise than the pairs measure; for the red, less.
 
-\paragraph{What follows.} Not yet looked into: why the quiet stars' $j_0$ is below $a/F$ by the same factor at every $G$;
-whether DR4's $\sigma$ grows with colour for an instrumental reason or for the stars' own (study 124's luminosity trend,
-Section~\ref{sec:drb_white_noise}); and Gaia's $v_{\rm Gaia}$ as one more form for the giants (fixed, no parameter), to
-score on the held-out pairs beside M0--M5.
+\paragraph{What followed.} The next three sections take up the first question. Is Gaia's $a/F$ calibrated, is our
+$j_0$, and on what? Then a pilot asks where the giants' colour trend comes from, and the last section looks at why the
+giants' $j$ goes to zero at $G\approx11$.
+
+\section{Noise against the time between epochs: what $j_0$ and $a$ each measure (2026-12-07)}\label{sec:drb_lag}
+\paragraph{Background: one number cannot describe noise that has a memory.} A white noise is one whose value at an epoch
+says nothing about the next: two epochs an hour apart differ as much as two epochs a year apart. Its whole description
+is one variance per epoch, which is all the models above have: $v=\sigma^2+j^2$ for the quiet stars, $v=s(\sigma)\sigma^2+j^2$
+for the giants. Noise with a memory is different. Suppose part of the noise drifts slowly, over weeks. Two epochs a few
+hours apart share almost all of it, so in their difference it cancels. Two epochs months apart have independent values of it,
+so it adds. The tool that separates the two is the excess at lag $\tau$. Take every pair of a star's epochs $i<j$ with
+$t_j-t_i\approx\tau$; then
+\begin{equation}
+X(\tau)=\tfrac12\,\mathrm{Var}\left(y_j-y_i\right)-\tfrac12\left(\sigma_i^2+\sigma_j^2\right),\label{eq:drb_lag_x}
+\end{equation}
+the noise per epoch that the reported errors leave out, seen at that lag (half the structure function, less the reported part).
+In this section, Var is the robust variance $(1.4826\,\mathrm{MAD})^2$. For the quiet stars there is no signal to hold any of it.
+
+\paragraph{What it should look like.} Write an epoch's flux as the star's mean plus four kinds of noise:
+\begin{equation}
+y_{ki}=\mu_k+e_{ki}+w_{ki}+o_{k,F(i)}+c_k(t_i).
+\end{equation}
+These are $e$, the noise that Gaia's $\sigma$ describes; $w$, a white excess of variance $w^2$; $o_{k,F}$, an offset fixed for
+the star in each field of view $F$ (Gaia's two telescopes); and $c_k(t)$, a slow noise of variance $c^2$ and correlation
+$\rho(\tau)$ that falls from 1 to 0 over its time scale. Then
+\begin{equation}
+X(\tau)=w^2+c^2\left[1-\rho(\tau)\right]+\tfrac12\left(o_{k,1}-o_{k,2}\right)^2\,[\text{the two epochs in different fields}] .
+\label{eq:drb_lag_parts}
+\end{equation}
+Gaia's 106.5\,min and 253.5\,min pairs are always field 1 against field 2. The 6\,h pairs (one spin) are always one field
+against itself. Pairs days or more apart are mixed. Ren03 sketches equation~\ref{eq:drb_lag_parts}. Our $j_0$ comes from
+the 1.8\,h pairs, with each star's offset between the fields removed, and reads the floor, $j_0^2\approx w^2$. Gaia's $a$ is
+fitted, we take it, to the scatter of whole light curves about their mean, which holds everything:
+$a^2\approx w^2+c^2+\tfrac14(o_1-o_2)^2$, about $X(\tau\to\infty)$. If the noise has a memory, the two differ, and neither
+is wrong: each is right at its own lags.
+
+\begin{figure}[htbp]
+\centering
+\drbFigure{0.75}{ren03_noise_against_lag_sketch}
+\caption{ren03, a sketch of equation~\ref{eq:drb_lag_parts} (not data). It shows the noise beyond the reported error
+against the time between two epochs. Blue, the white part, the same at every lag. Orange, a slow part, which cancels in pairs closer than its
+time scale. Red, the offset between the fields, added only where the two epochs are in different fields (106.5 and
+253.5\,min). Our $j_0^2$ is the floor; Gaia's $a^2$ is about the level at long lags.}
+\end{figure}
+
+\paragraph{The measurement.} I drew \rlagPerGroup{} quiet stars in each of five $G$ groups (\rlagStars{} in all; the
+held-out sky left out) from \texttt{dr4-campaign-v0/quiet}. For each, I computed $X(\tau)$ in lag bins from 1.8\,h to
+years, and took its median over the group's stars
+(\code{renormalisation\_test}, data \texttt{dr4-renormalisation-test-local}). Ren04 gives $\sqrt{X}$ over Gaia's $a/F$:
+\begin{itemize}
+\item At 1.8\,h (offset removed), $\sqrt X/a$ is \rlagShortB{} at $G$ 9.5--10.8 and \rlagShortE{} at 12.5--13.5: this is $j_0$,
+about half to two-thirds of $a$, as ren01 found.
+\item The 253.5\,min pairs (\rlagFourHourB{} at $G$ 9.5--10.8) sit above the 6\,h pairs (\rlagSixHourB). Both cross the
+fields; the offset between the fields is not removed from the first and is absent from the second. The step is the
+fields' offset: $o_1-o_2$ of \rlagOffsetB\,ppt rms per star.
+\item From 6\,h to years, the bright stars ($G<10.8$) stay flat. There they have no slow noise, and the long-lag level, \rlagLongB{} of $a$, is
+white noise plus offset.
+\item The faint stars ($G$ 12.5--13.5) rise from \rlagSixHourE{} of $a$ at 6\,h to \rlagLongE{} at years. That is a slow noise, with a time
+scale of weeks to months, that the 1.8\,h pairs cannot see.
+\item At $G$ 10.8--11.6 the excess peaks at \rlagBumpPeak{} times $a$ between 6\,h and 3\,d, and falls back after 10\,d:
+the $G\approx11$ feature (Section~\ref{sec:drb_g11}) is a noise correlated over a day or so.
+\end{itemize}
+Gaia's own curve has the same $G\approx11$ peak (ren01, left), and its $a$ comes close to our long-lag level.
+
+\paragraph{Is the day-scale excess the stars' own?} The quiet stars are dwarfs and subgiants, and a dwarf's spots or
+rotation do vary over days. Three tests say the excess is the instrument's (ren08; \code{renormalisation\_bump}, 1\,500
+quiet stars per step of $G$):
+\begin{itemize}
+\item \textbf{It is confined to a narrow range of $G$.} The excess of pairs 0.3--3\,d apart peaks at \rbumpPeak\,ppt at
+$G$ \rbumpPeakG, against \rbumpLow\,ppt at 10.5--10.8 and \rbumpHigh\,ppt at 12--12.5. The stars at $G=11.3$ are no different
+in kind from those half a magnitude either side; the instrument's handling of them is (the $G\approx11$ feature).
+\item \textbf{It does not depend on colour}: at the peak, \rbumpPeakBlue\,ppt for the blue stars ($BP-RP<0.85$) and
+\rbumpPeakRed\,ppt for the red ($>1.3$). Activity and spots grow toward red dwarfs.
+\item \textbf{It goes away with the large-error epochs.} With only the epochs whose reported $\sigma$ is below 1\,ppt, the
+day-scale excess is \rbumpSmallLo--\rbumpSmallHi\,ppt at every $G$, the peak gone. A star's own signal does not know which
+of its epochs Gaia reported with a large error. At the peak, \rbumpBigPeak\,\% of the epochs have $\sigma>1$\,ppt
+(\rbumpBigFaint\,\% at $G$ 12--12.5), and they come in runs: both epochs of a 0.3--3\,d pair are large-error epochs
+\rbumpClusterPeak{} times as often as chance (\rbumpClusterLo--\rbumpClusterHi{} across $G$).
+\end{itemize}
+So at $G\approx11$ some of Gaia's observations, in runs of a few days, carry a larger error and a noise larger still,
+in proportion to it (ren07). Correlated over the days a run lasts, that noise is the day-scale excess. The faint stars' slow
+rise over months is a different matter (below).
+
+\begin{figure}[htbp]
+\centering
+\drbFigure{0.75}{ren08_day_scale_excess}
+\caption{ren08, the quiet stars' noise beyond the reported error against $G$: pairs 0.3--3\,d apart with every epoch (red)
+and with only the epochs of $\sigma<1$\,ppt (blue), and pairs 1.8\,h apart (grey). The peak at $G\approx11.3$ is carried
+by the large-error epochs.}
+\end{figure}
+
+\begin{figure}[htbp]
+\centering
+\drbFigure{0.75}{ren04_quiet_noise_against_lag}
+\caption{ren04, the quiet stars' noise beyond the reported error, $\sqrt{X(\tau)}$ (equation~\ref{eq:drb_lag_x}), over
+Gaia's added error $a/F$, against the time between the two epochs, by $G$. At 1.8\,h each star's offset between the
+fields is removed; at 253.5\,min it is not. The dotted line is Gaia's $a$.}
+\end{figure}
+
+\paragraph{The check: $z$ by lag under four noise models.} For every pair, I computed $z=(r_j-r_i)/\sqrt{V_i+V_j}$ with
+$r=y-d(t)$ (the drift removed) or $r=y$, for four models of an epoch's variance $V$:
+\begin{equation}
+V=\sigma^2+j_0^2\ \ (\text{ours}),\qquad \text{the same with the drift},\qquad
+V=\sigma^2+a^2\ \ (\text{Gaia}),\qquad V=\sigma^2+a^2+j_0^2 .\label{eq:drb_lag_models}
+\end{equation}
+Here $j_0$ is each star's $j_0e^\eta$ from the unflagged refit. A calibrated model gives var $z=1$ at every lag. By
+equation~\ref{eq:drb_lag_parts}, a white model can manage that only if $X(\tau)$ is flat. Var $z$ is pooled over a group's pairs two ways:
+the core, $(1.4826\,\mathrm{median}\,|z|)^2$, and with the tails, the variance of $|z|<5$ (ren05).
+\begin{itemize}
+\item \textbf{The drift changes nothing}: var $z$ moves by at most \rlagDriftMax. It is one curve shared by every star
+(rms \rlagDriftRms\,ppt), and so cannot hold a noise that differs from star to star, which is what the fields' offset, the slow
+part and the $G\approx11$ excess are.
+\item \textbf{Ours fits the core at short lags and too little beyond.} The core's var $z$ is \rlagWhiteShortCoreB{} at
+1.8\,h ($G$ 9.5--10.8) and \rlagWhiteShortCoreE{} ($G$ 12.5--13.5). At years it is \rlagWhiteLongCoreB{} and
+\rlagWhiteLongCoreE. With the tails, it is \rlagWhiteShortTailsB{} to \rlagWhiteLongTailsB{} and \rlagWhiteShortTailsE{} to \rlagWhiteLongTailsE.
+Between \rlagAboveE{} and \rlagAboveC\,\% of the 1.8\,h pairs fall beyond $3\sigma$, against 0.3\,\% for a Gaussian.
+\item \textbf{Gaia's fits the whole scatter at long lags and is too wide at short ones.} With the tails, var $z$ is
+\rlagGaiaLongTailsB{} at years at $G$ 9.5--10.8 (\rlagGaiaLongTailsE{} at 12.5--13.5), but \rlagGaiaShortTailsB{} at 1.8\,h. The core is
+\rlagGaiaShortCoreB--\rlagGaiaLongCoreB: Gaia's $a$ is sized to hold the tails and the slow part, so it is too wide for a typical pair close in time.
+\item \textbf{Both added is too wide everywhere}: core \rlagBothShortCoreB--\rlagBothLongCoreB, with tails
+\rlagBothShortTailsB--\rlagBothLongTailsB. Gaia's $a$ already contains the white part $j_0$ measures. Adding the two counts it twice.
+\item \textbf{At $G$ 10.8--11.6 none is calibrated}: the day-scale excess takes ours to a core var $z$ of
+\rlagBumpCore, and Gaia's to \rlagGaiaLongTailsC{} with tails at years.
+\end{itemize}
+
+\begin{figure}[htbp]
+\centering
+\drbFigure{1}{ren05_noise_models_by_lag}
+\caption{ren05, var $z$ of the quiet stars' pairs against the time between them, for three of the models of
+equation~\ref{eq:drb_lag_models} (the fourth, ours with the drift, is ours to 0.01). Top, the core of the distribution, robust to the tails; bottom,
+with the tails ($|z|<5$). Grey, $1\pm0.05$. Three $G$ groups: a bright one, the $G\approx11$ feature, a faint one.}
+\end{figure}
+
+\paragraph{What it means.} Neither number is the calibration: each is one point of a curve. The quiet stars' noise has
+four parts:
+\begin{enumerate}
+\item a white floor, which our $j_0$ measures well;
+\item an offset between the fields (\rlagOffsetB\,ppt rms), which the giants' pair model already fits;
+\item at faint $G$, a slow part over weeks to months;
+\item at $G\approx11$, a part correlated over a few days, carried by runs of large-error epochs (ren08).
+\end{enumerate}
+The tails are heavier than the outlier mixture's $\varepsilon$ (\rlagEpsLo--\rlagEpsHi\,\%) at every lag. Gaia's $a$ sums these parts into one white
+variance. That serves a light curve's overall scatter, but it puts noise into short lags, where there is none, and so in
+frequency it spreads the slow part, which belongs at low frequencies, over every frequency. For our giants, whose signal
+is at periods of days to months, the slow part is the dangerous one: a white model reads it as the star's power.
+Not yet settled is whether the slow part of the faint quiet stars is the instrument's or their own (spots on
+dwarfs at $G\approx13$). Its colour and absolute magnitude would tell, and so would the giants' 6\,h pairs at long lags.
+
+\section{The red-dwarf pilot: is the giants' colour trend instrumental? (2026-12-07)}\label{sec:drb_pilot}
+Experiment 2 (Section~\ref{sec:drb_white_noise}) found that the giants' white noise follows their observed colour, not their
+intrinsic one, which points to the instrument. The pilot asks the same of stars with no signal: the quiet stars
+redder than $BP-RP=1.6$ (\rlagPilotRedQuiet{} of them, mostly $G>11.6$), measured with the same 1.8\,h pairs as the
+giants (the offset removed, $X$ of equation~\ref{eq:drb_lag_x}, the median over the stars of a bin). Ren06 shows the result.
+In the bins where both exist, they agree:
+\begin{itemize}
+\item $G$ 11.6--12.5, from $BP-RP$ 1.3--1.6 to 2.5--4: quiet \rlagPilotQuietMidLo--\rlagPilotQuietMidHi\,ppt, giants
+\rlagPilotGiantsMidLo--\rlagPilotGiantsMidHi\,ppt.
+\item $G$ 12.5--13.5: quiet \rlagPilotQuietFaintLo--\rlagPilotQuietFaintHi\,ppt, giants
+\rlagPilotGiantsFaintLo--\rlagPilotGiantsFaintHi\,ppt.
+\end{itemize}
+Stars with no signal of their own carry the giants' rise with colour, so the trend is the instrument's: a chromatic
+noise that Gaia's reported $\sigma$ does not include. Gaia's $a$, a function of $G$ alone, misses it too. The one bin the
+pilot cannot reach is the reddest bright giants ($BP-RP>2.5$, $G<11.6$, \rlagRedBrightLo--\rlagRedBrightHi\,ppt), with no quiet stars to compare.
+Part of their noise may be their own.
+
+\begin{figure}[htbp]
+\centering
+\drbFigure{1}{ren06_red_dwarf_pilot}
+\caption{ren06, the white noise beyond the reported error at 1.8\,h against observed colour: quiet stars (no signal;
+green) beside the giants (red), by $G$. The giants come from \texttt{dr4-short-lag-v2} (8 of its 32 files), the quiet
+stars from \texttt{dr4-campaign-v0/quiet}; the held-out sky is left out of both.}
+\end{figure}
+
+\section{Why the giants' $j$ goes to zero at $G\approx11$ (2026-12-07)}\label{sec:drb_j_zero}
+In v1, all five colour bins at $G$ 10.8--11.6 have $j=0$ ($j/\sigma_{\rm ref}\le\rlagJElevenMax$) and $c$ down to
+\rlagCElevenLo. Their $s_{\rm ref}$ is \rlagSrefElevenLo--\rlagSrefElevenHi, above the neighbouring bins' in every colour, and the C1 check by quartile of $\sigma$ fails worst there. Ren07 shows why. It splits the 1.8\,h pairs by
+quartile of their reported error, and plots the noise beyond $\sigma$ against $\sigma$:
+\begin{itemize}
+\item At $G$ 9.5--10.8, the noise is nearly flat over the lower three quartiles, then rises in the top one. A constant floor $j$ plus a
+modest $s$ describes it.
+\item At $G$ 11--11.6, the reported errors have a long tail: the top quartile's $\sigma$ is \rlagGiantsTopSigma\,ppt for the
+giants and \rlagQuietTopSigma\,ppt for the quiet stars. The noise grows in proportion to $\sigma$, at
+\rlagGiantsRatioLo--\rlagGiantsRatioHi{} times $\sigma$ (quiet stars \rlagQuietRatioLo--\rlagQuietRatioHi), from
+\rlagGiantsLowNoise\,ppt to \rlagGiantsTopNoise\,ppt.
+\end{itemize}
+A noise proportional to $\sigma$ is what $s\sigma^2$ describes, so the fit puts it all there and needs no $j$. The slight
+excess at the smallest $\sigma$ is taken up by $c<0$: $v=s_{\rm ref}(\sigma/\sigma_{\rm ref})^c\sigma^2$ grows as $\sigma^{2+c}$,
+about $\sigma^{1.4}$ for $c=-0.6$, between a floor ($\sigma^0$) and a scale ($\sigma^2$). This is the $c$--$j$ degeneracy:
+over a bin's narrow range of $\sigma$, the two terms do one job, and which one wins depends on how wide the $\sigma$ range is. The quiet stars do the
+same, so the cause is the instrument, at the magnitude of the $G\approx11$ feature. The large-$\sigma$ epochs carry no
+flag of their own (bit 16 in both).
+
+\paragraph{Should we worry?} Not for the variance itself: the instrument uses $v(\sigma)$, and $v$ is fitted. But $j$ is not
+a physical floor and should not be read as one. The form $s(\sigma)\sigma^2+j^2$ does not fit this bin, which is why C1 fails
+there. A form free in $\sigma$, binned in $G$ and observed colour and measured on the quiet stars (where no signal can take
+part of it), would remove the degeneracy without choosing between $s$ and $j$.
+
+\begin{figure}[htbp]
+\centering
+\drbFigure{0.8}{ren07_noise_against_sigma}
+\caption{ren07, the noise beyond the reported error at 1.8\,h against the reported $\sigma$, the pairs split by quartile of
+$\sigma_i^2+\sigma_j^2$, for the quiet stars and the giants. The dotted line is proportional to $\sigma$. Left, $G$
+9.5--10.8: a floor, then a rise. Right, $G$ 11--11.6: proportional to $\sigma$ throughout, the giants' $j=0$ in v1.}
+\end{figure}
+
+\paragraph{So which errors should the giants use?} Not Gaia's $a$ added to our $j_0$ and $s$: $a$ already holds the white
+part, and the sum is too wide at every lag (ren05). Nor $a$ alone in place of ours: it is right for a light curve's
+total scatter, but too wide for epochs close in time, it has no colour (ren06), and it spreads slow noise over all
+frequencies. What the tests point to:
+\begin{enumerate}
+\item the white part as now, $s\sigma^2+j^2$, by $G$ and observed colour, calibrated at short lags;
+\item the offset between the fields per star, as the pair model has it;
+\item a slow instrumental term with its own correlation in time, added to the star's covariance and measured from
+the quiet stars' $X(\tau)$, at least where it is not theirs.
+\end{enumerate}
+Gaia's $a$ then becomes a check: our three parts at long lags should add up to it. That is a change to the noise model,
+not a recalibration, and it needs a decision before it goes in.
 
 \section{What DR4 itself says of the stars that are not quiet (study 111)}\label{sec:drb_dr4_flags}
 Study 108 found \drbCatStars{} of the quiet stars not quiet; study 111 looked each of them up in DR4's own tables on the
