@@ -1,7 +1,7 @@
 # One source of truth per concept (PLAN T1.28)
 
-Status: **accepted** 2026-12-05 (Alexandre: "Go, R1 first"). Decisions 1–4 are **accepted** (2 and 3: "Accept
-decisions 2 and 3", 2026-12-05).
+Status: **accepted** 2026-12-05 (Alexandre: "Go, R1 first"). Decisions 1–5 are **accepted** (2 and 3: "Accept
+decisions 2 and 3", 2026-12-05; 5: "accept decision 5", 2026-12-07).
 
 ## Why
 
@@ -93,7 +93,8 @@ The project's rules (CLAUDE.md) apply:
        η's spread at the giants is 0.10, so the lever is small.
    - Open (Alexandre, 2026-12-05: "we have not settled yet the proper way to fit the noise model"): the shoulder,
      the chromatic drift (the giants need a drift at their colours), the sky pattern's form for the giants, and
-     whether ε comes from the giants' own epochs.
+     whether ε comes from the giants' own epochs. **Moved to PLAN T1.30** (2026-12-07), the noise fitted and checked
+     on the giants' pairs (`dr4-noise-scale-v0`, then giants-v2, `giants_noise_v2.md`); R3 is done.
 4. **R4.** First the copies removed (no result changes), then the amplitude prior (results change).
    - The move (2026-12-05): the prior's numbers are typed once, in `stars/seismic_prior.py`. The readers' defaults are
      `T1_V1`'s fields: `TemplatePrior`'s ranges, `LSPPrior`'s, `GridPriors.q_range`, the population model's LSP ranges
@@ -149,21 +150,23 @@ The project's rules (CLAUDE.md) apply:
      Cauchy; 3 jobs, 45 genx tasks of 1 CPU, 48 CPU-hours at worst. Whether to submit it, now or once giants-v2 is
      decided, is Alexandre's (`giants_noise_v2.md`: the quiet stars may leave the giants' noise model; the refit then
      serves `bright-v0`'s successor and the book).
-   - Proposed, decision 5: once an instrument of the stars' windows exists, the stage refuses an instrument whose
-     recorded windows differ from its light curves' (unless the run names the difference). Until then it records them.
+   - Decision 5 (**accepted** 2026-12-07): once an instrument of the stars' windows exists, the stage refuses an
+     instrument whose recorded windows differ from its light curves' (unless the run names the difference). Until
+     then it records them. The refit is planned in another session; R5 closes when its instrument is in.
 
 **Split** (agreed with the other session, 2026-12-05):
 - The other session does R2 for its studies (83, 84, 106, 115, 124, 125), after R1 lands.
 - This session does R1, R3, R4, R5 and study 127.
 - R1 is done (`e8317c3` the move, `11654c0` the policy; `tasks/short_lag.py` and study 124 after the other
   session's `5be484c`).
-- R2's move is done (the other session, 2026-12-05): `studies/dr4_inputs.py`, every run variant planning as before.
-  Its rewrite moves the runs not yet made (`dr4-law-v0`, `dr4-law-v1`, `dr4-cv-v0` through study 84, `em-dr4-v0`)
-  onto `CURRENT` (thermometer v5) and makes the comparisons call `check_same` (A1).
+- R2 is done (the other session): the move (`a7b86a6`, `studies/dr4_inputs.py`, every run variant planning as
+  before) and the rewrite (`333c230`: the runs not yet made on `CURRENT`'s thermometer v5, the comparisons through
+  `check_same`, the sheets' noise from the recorded instrument).
+- R3 and R4 are done; R3's fit of the noise moved to T1.30. R5 waits on the refit.
 
 ## Decisions
 
-All four are accepted.
+All five are accepted.
 
 1. **The outlier shape** (**accepted** 2026-12-05, Alexandre: "align the meaning of epsilon and centralize as much as
    possible the concepts"): the fits that measure ε use the likelihood's Cauchy (floor 0.1), ε refitted under it at
@@ -177,3 +180,7 @@ All four are accepted.
    pixels need their own calibration for the unveil; and the jitter map still carries some physics, which the whole
    sky helps to separate from the instrument. Audit B5 is therefore intended, not a fault. The giants' white-noise floor (study 124, `dr4-instrument-giants-v1`)
    keeps the held-out sky out (Alexandre, 2026-12-05: "keep it as is"): it is measured on the target giants themselves.
+5. **The windows checked at the stage** (**accepted** 2026-12-07, Alexandre: "accept decision 5"): once an instrument
+   fitted on light curves cleaned with the stars' windows exists (R5's refit), the stage refuses an instrument whose
+   recorded windows (`instrument_windows`) differ from its light curves' (`common_windows`), unless the run names the
+   difference. Until then the stage records both and `star-merge` refuses shards that differ.
