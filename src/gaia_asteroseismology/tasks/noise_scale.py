@@ -9,7 +9,9 @@ in ``star_inference.pair_noise``).
   forms M0–M5 fitted on half 0 with each star's offsets from half 1 (``pair_noise.fit_crossed``) and judged on half 1
   with offsets from half 0 (each star's joint predictive density; C1's cells, with the stars' ecliptic-latitude bands
   ``ECLIPTIC_BANDS``; C3's tails); v(σ) at the bin's 10th, 50th and 90th σ percentiles; M2, M4 and M5 bootstrapped over
-  stars (``n_boot``: the globals' and ln v's errors; M5's f, the fields' scale ratio, is the FoV check); **the sky
+  stars (``n_boot``: the globals' and ln v's errors); **the 6 h pairs** (``six_hour_record``: M5 on the pairs of two
+  epochs of one field one spin apart, from two pairs sharing an epoch, bootstrapped; its f, the fields' scale ratio, is the FoV check, the pairs'
+  M5 reported beside it; on injections, f's truth is 0); **the sky
   term** (with ``--instrument``, the base instrument I): each star's quiet-star jitter j_q = j₀ e^{η_p} from I, the
   bin's pair-weighted ⟨j_q²⟩, and M0–M2 judged again on the held-out half with each pair's variance shifted by
   2 (j_q² − ⟨j_q²⟩) (both epochs the star's): the held-out gain of keeping the sky term, and C1 under it; C2's
@@ -212,6 +214,7 @@ def noise_scale_fit(ctx, pairs: str = "", from_count: int = 0, thermometer: str 
         if form == "M2":
             ev2 = ev
     head["c2"] = pn.single_epoch_slope(table, fits["M2"])
+    head["six_hour"] = six_hour_record(table, sigma_ref, n_boot, seed + 11 + b)
     head["forms"] = res
     out_json.write_text(json.dumps(head, indent=1))
     lag_excess = pn.star_lag_excess(table, ev2, test)
@@ -266,7 +269,8 @@ def judge_bin(r: dict) -> dict:
     flat_lag, worst_lag = _flat(c1["lag"], overall)
     flat_ecl, worst_ecl = _flat(c1.get("ecliptic_band", []), overall)
     m5 = r["forms"].get("M5")
-    fov = fov_check(m5) if m5 else {"ok": True, "f": None, "f_err": None}
+    pairs_fov = fov_check(m5) if m5 else {"ok": True, "f": None, "f_err": None}
+    fov = fov_check(r["six_hour"]) if "six_hour" in r else pairs_fov      # the 6 h pairs see f directly
     c2 = r["c2"]
     c2_ok = bool(np.isfinite(c2["slope"]) and abs(c2["slope"] - c2["model_slope"]) <= CRITERIA["c2_sigma"] *
                  c2["slope_err"])
@@ -278,13 +282,28 @@ def judge_bin(r: dict) -> dict:
             "c1_psi": bool(flat_psi), "c1_worst_psi": worst_psi, "c1_sky": bool(flat_fold), "c1_worst_sky": worst_fold,
             "c1_lag": bool(flat_lag), "c1_worst_lag": worst_lag, "c1_ecliptic": bool(flat_ecl),
             "c1_worst_ecliptic": worst_ecl, "fov": bool(fov["ok"]), "fov_ln_ratio": fov["f"], "fov_err": fov["f_err"],
+            "fov_source": "six_hour" if "six_hour" in r else "pairs", "fov_pairs_ln_ratio": pairs_fov["f"],
+            "fov_pairs_err": pairs_fov["f_err"],
             "c2": c2_ok,
             "c2_slope": c2["slope"], "c2_model": c2["model_slope"], "c2_err": c2["slope_err"],
             "c3": bool(c3_ok), "c3_ratios": ratios}
 
 
+def six_hour_record(table: dict, sigma_ref: float, n_boot: int, seed: int) -> dict:
+    """M5 on the bin's 6 h pairs (``pair_noise.six_hour_pairs``, ``six_hour_fit``; Alexandre 2026-12-07:
+    "include it in the campaign"): every pair holds one epoch of each field, so the pairs' M5 sees f only through σ₁
+    and σ₂ varying apart; two pairs sharing an epoch differ by two epochs of one field one spin apart (a 6 h pair),
+    the offset cancelled. The record in M5's layout (``fit``, ``errors``), so ``fov_check`` reads either."""
+    from ..star_inference import pair_noise as pn
+    same = pn.six_hour_pairs(table)
+    fit = pn.six_hour_fit(same, sigma_ref, n_boot=n_boot, seed=seed)
+    return {"fit": _globals(fit), "errors": {"fov_ln_ratio": fit["f_err"]}, "differences": int(same["d"].size),
+            "field_1": int(np.sum(same["field1"] == 1)), "converged": bool(fit["converged"]),
+            "iterations": int(fit["iterations"])}
+
+
 def fov_check(m5: dict) -> dict:
-    """The FoV check on M5's record: the fields' scales agree if |f| ≤ ``fov_ln_ratio`` or within ``fov_sigma`` of
+    """The FoV check on M5's record (the pairs' or the 6 h pairs', ``six_hour_record``): the fields' scales agree if |f| ≤ ``fov_ln_ratio`` or within ``fov_sigma`` of
     its bootstrap error (as C1's cells: a difference fails only if both large and significant)."""
     f = m5["fit"]["fov_ln_ratio"]
     e = m5.get("errors", {}).get("fov_ln_ratio", np.nan)
@@ -385,7 +404,7 @@ def noise_scale_summary(ctx, from_stage: str = "fit", from_count: int = 0, injec
     # C5: the injections' pulls on ln v at the bin's σ quantiles and on c
     pulls = {f"ln_v_q{int(100 * q)}": [] for q in SIGMA_QUANTILES}
     pulls["c"] = []
-    c2_inj = []
+    c2_inj, six_hour_inj = [], []
     for i in range(inject_count):
         r = json.loads((ctx.stage_dir(inject_stage) / f"bin_{i:04d}.json").read_text())
         if r.get("skipped"):
@@ -401,10 +420,15 @@ def noise_scale_summary(ctx, from_stage: str = "fit", from_count: int = 0, injec
         c2 = r["c2"]
         if np.isfinite(c2["slope"]) and c2["slope_err"] > 0:
             c2_inj.append((c2["slope"] - c2["model_slope"]) / c2["slope_err"])
+        cl = r.get("six_hour")                                # the 6 h pairs' f, truth 0: reported, not a pass
+        if cl and np.isfinite(cl["errors"]["fov_ln_ratio"]) and cl["errors"]["fov_ln_ratio"] > 0:
+            six_hour_inj.append(cl["fit"]["fov_ln_ratio"] / cl["errors"]["fov_ln_ratio"])
     c5 = {k: {"n": len(v), "mean": float(np.mean(v)) if v else None,
               "width": float(np.std(v, ddof=1)) if len(v) > 1 else None} for k, v in pulls.items()}
     c5["c2_pulls"] = {"n": len(c2_inj), "mean": float(np.mean(c2_inj)) if c2_inj else None,
                       "width": float(np.std(c2_inj, ddof=1)) if len(c2_inj) > 1 else None}
+    c5["six_hour_f_pulls"] = {"n": len(six_hour_inj), "mean": float(np.mean(six_hour_inj)) if six_hour_inj else None,
+                             "width": float(np.std(six_hour_inj, ddof=1)) if len(six_hour_inj) > 1 else None}
     c5_ok = all(v["n"] > 1 and abs(v["mean"]) <= CRITERIA["c5_mean"] + 2 * v["width"] / np.sqrt(v["n"]) and
                 CRITERIA["c5_width"][0] <= v["width"] <= CRITERIA["c5_width"][1] for k, v in c5.items()
                 if k in pulls)

@@ -92,7 +92,7 @@ from .instrument_model import OUTLIER_DOF, OUTLIER_FLOOR, OUTLIER_SCALE
 
 FORMS = ("M0", "M1", "M2", "M3", "M4", "M5")
 LAGS = (106.5 / 1440.0, (360.0 - 106.5) / 1440.0, 0.25)  # short, next (``short_lag.LAGS``), one spin [d]
-SPIN = 2                                              # the lag index of a same-field difference (``same_field_table``)
+SPIN = 2                                              # the lag index of a 6 h pair (``six_hour_pairs``)
 VISIT_GAP = 1.0                                       # [d] epochs further apart start a new visit
 NODES = 8                                             # Gauss–Hermite nodes per star term
 WINDOW = 20                                           # iterations the stopping rule looks back over
@@ -195,7 +195,7 @@ def _nodes(k: int = NODES):
 
 
 def _fields(table, idx):
-    """Each epoch's field of view: (1, 2) for a pair, both the same for a same-field difference (``field1``,
+    """Each epoch's field of view: (1, 2) for a pair, both the same for a 6 h pair (``field1``,
     ``field2``)."""
     if "field1" not in table:
         return np.ones(idx.size, np.int8), np.full(idx.size, 2, np.int8)
@@ -689,16 +689,16 @@ def star_lag_excess(table: dict, ev: dict, mask) -> dict:
     return out
 
 
-# --- the fields of view from same-field differences (closures) -----------------------------------------------------------------
+# --- the fields of view from the 6 h pairs ------------------------------------------------------------------------------------
 
-def same_field_table(table: dict, lag: float = LAGS[SPIN], lag_tol: float = 0.02) -> dict:
-    """Same-telescope differences from two pairs that share an epoch, a closure: every pair is FoV 1's epoch minus FoV
-    2's (d = y₁ − y₂ + o_i), so two pairs sharing their FoV 2 epoch differ by y₁ − y₁′, two FoV 1 epochs, and two
+def six_hour_pairs(table: dict, lag: float = LAGS[SPIN], lag_tol: float = 0.02) -> dict:
+    """The 6 h pairs: two epochs of one field of view one spin apart, from two pairs that share an epoch. Every pair is
+    FoV 1's epoch minus FoV 2's (d = y₁ − y₂ + o_i), so two pairs sharing their FoV 2 epoch differ by y₁ − y₁′, two FoV 1 epochs, and two
     sharing their FoV 1 epoch by y₂′ − y₂, two FoV 2 epochs; the offset o_i and the shared epoch cancel. In a visit
     (FoV 1 at t, FoV 2 at t + 106.5 min, FoV 1 at t + 6 h, FoV 2 at t + 6 h + 106.5 min) both kinds are one spin
     apart, so the star's signal adds the same to each. Kept: differences ``lag`` ± ``lag_tol`` days apart. Returns a
     table in ``read_bin``'s layout (lag index ``SPIN``, ``field1`` = ``field2`` the field, the stars as given), for
-    ``fit_form`` with the offsets fixed at zero (``field_fit``)."""
+    ``fit_form`` with the offsets fixed at zero (``six_hour_fit``)."""
     cols = ("star", "d", "sigma1", "sigma2", "t1", "t2", "psi1", "psi2", "transit1", "transit2", "field1")
     out = {k: [] for k in cols}
     star = np.asarray(table["star"])
@@ -727,9 +727,9 @@ def same_field_table(table: dict, lag: float = LAGS[SPIN], lag_tol: float = 0.02
     return new
 
 
-def field_fit(table: dict, sigma_ref: float, start: dict | None = None, n_boot: int = 8, seed: int = 1,
+def six_hour_fit(table: dict, sigma_ref: float, start: dict | None = None, n_boot: int = 8, seed: int = 1,
               max_iter: int = 3000) -> dict:
-    """M5 on ``same_field_table``'s differences, the offsets fixed at zero (they cancel): f = ln(s₂/s₁) seen directly,
+    """M5 on the 6 h pairs (``six_hour_pairs``), the offsets fixed at zero (they cancel): f = ln(s₂/s₁) seen directly,
     each difference's two epochs in one field, with the stars' j_i and b_i integrated as for the pairs (b_i λ at one
     spin). The fit (``f``, ``a``, …) and f's error from ``n_boot`` resamples of the stars."""
     zeros = np.zeros(table["n_stars"])

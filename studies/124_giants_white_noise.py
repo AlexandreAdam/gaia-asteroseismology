@@ -46,7 +46,7 @@ Usage:
     gaia-seismo-jobs submit dr4-quiet-refit-v0 --context --resources
     python studies/124_giants_white_noise.py noise-scale-figures      # nsc01, nsc02 from dr4-noise-scale-v0
     python studies/124_giants_white_noise.py noise-model-figures      # nsc04, nsc05: the forms compared
-    python studies/124_giants_white_noise.py same-field               # nsc06: each field's scale, same-field pairs
+    python studies/124_giants_white_noise.py six-hour                 # nsc06: each field's scale from the 6 h pairs
     python studies/124_giants_white_noise.py noise-probe 0 profile -0.511 -1.204   # the campaign's injections again
     python studies/124_giants_white_noise.py real-probe 13            # a real bin's z two ways
 
@@ -822,23 +822,23 @@ def _noise_scale_bins():
     return real, inj
 
 
-SAME_FIELD = "dr4-same-field-local"       # the fields' scales from same-field differences (2026-12-07)
+SIX_HOUR = "dr4-six-hour-local"           # the fields' scales from the 6 h pairs (2026-12-07)
 
 
-def same_field_check(write: bool = True) -> dict:
-    """The two fields of view's error scales from same-telescope differences (``pair_noise.same_field_table``: two
-    pairs sharing an epoch, a closure that cancels the star's offset and the shared epoch, both epochs one spin apart
-    in one field; Alexandre 2026-12-07: "add their difference"), fitted with M5 (``pair_noise.field_fit``: the stars'
+def six_hour_check(write: bool = True) -> dict:
+    """The two fields of view's error scales from the 6 h pairs (``pair_noise.six_hour_pairs``: two epochs of one
+    field one spin apart, the difference of two pairs sharing an epoch, the star's offset and the shared epoch
+    cancelled; Alexandre 2026-12-07: "add their difference"), fitted with M5 (``pair_noise.six_hour_fit``: the stars'
     j_i and b_i integrated, 8 bootstraps), per bin of the noise-scale campaign (its stars: held-out sky dropped, 6 000
-    at most, seed the bin), written to ``data/runs/SAME_FIELD/bins.json``; figure nsc06 (f by bin, the pairs' M5
-    beside it; the closures' f against M5's); numbers ``nsf``. A model-free version (median Δ² against σ², within
-    stars or pooled) failed on injections with the star's signal on, so the closures go through the likelihood."""
+    at most, seed the bin), written to ``data/runs/SIX_HOUR/bins.json``; figure nsc06 (f by bin, the pairs' M5
+    beside it; the 6 h pairs' f against M5's); numbers ``nsh``. A model-free version (median Δ² against σ², within
+    stars or pooled) failed on injections with the star's signal on, so the 6 h pairs go through the likelihood."""
     import matplotlib.pyplot as plt
 
     from gaia_asteroseismology.star_inference import pair_noise as pn
     from gaia_asteroseismology.tasks import noise_scale as ns
     from gaia_asteroseismology.validation.held_out_sky import leave_out
-    out_dir = support.DATA / "runs" / SAME_FIELD
+    out_dir = support.DATA / "runs" / SIX_HOUR
     out_dir.mkdir(parents=True, exist_ok=True)
     cache = out_dir / "bins.json"
     if cache.exists():
@@ -851,8 +851,8 @@ def same_field_check(write: bool = True) -> dict:
             table = pn.read_bin(paths, g_range, c_range, keep=lambda s: ~leave_out(s, "test"), min_pairs=12,
                                 max_stars=6000, seed=b)
             sr = float(np.median(np.r_[table["sigma1"], table["sigma2"]]))
-            same = pn.same_field_table(table)
-            fit = pn.field_fit(same, sr, seed=b)
+            same = pn.six_hour_pairs(table)
+            fit = pn.six_hour_fit(same, sr, seed=b)
             g = ns._globals(fit)
             rows.append({"bin": b, "g_range": list(g_range), "colour_range": list(c_range), "gi": gi, "ci": ci,
                          "stars": table["n_stars"], "differences": int(same["d"].size),
@@ -876,27 +876,27 @@ def same_field_check(write: bool = True) -> dict:
             axs[1].errorbar(f5[m], f[m], fe[m], f5_err[m], fmt="o", ms=6, lw=1, color=ps.COLOURS[k])
         axs[0].axhline(0, color="k", ls=":", lw=1)
         axs[0].set_xlabel("$G$ [mag]")
-        axs[0].set_ylabel("$f=\\ln(s_2/s_1)$, same-field")
+        axs[0].set_ylabel("$f=\\ln(s_2/s_1)$, 6\\,h pairs")
         lim = [min(f.min(), f5.min()) - 0.1, max(f.max(), f5.max()) + 0.1]
         axs[1].plot(lim, lim, "k:", lw=1)
         axs[1].axhline(0, color="0.6", lw=0.8)
         axs[1].axvline(0, color="0.6", lw=0.8)
         axs[1].set_xlabel("$f$ from the pairs (M5)")
-        axs[1].set_ylabel("$f$ from same-field differences")
+        axs[1].set_ylabel("$f$ from the 6\\,h pairs")
         h, lab = axs[0].get_legend_handles_labels()
         fig.legend(h, lab, loc="upper center", ncol=len(colours), frameon=False, bbox_to_anchor=(0.5, 1.1))
-        ps.save(fig, "nsc06_same_field_scales.pdf", write)
+        ps.save(fig, "nsc06_six_hour_scales.pdf", write)
     sig = np.abs(f) > 3 * fe
     small = np.abs(f) <= np.maximum(0.05, 2 * fe)
-    nums = {"nsfBins": str(len(rows)), "nsfFLo": f"{f.min():+.2f}", "nsfFHi": f"{f.max():+.2f}",
-            "nsfSignificant": str(int(sig.sum())), "nsfPass": str(int(small.sum())),
-            "nsfMedianFErr": f"{np.median(fe):.3f}",
-            "nsfDifferences": f"{sum(r['differences'] for r in rows):,}".replace(",", "\\,"),
-            "nsfAgree": str(int(np.sum(np.abs(f - f5) < 2 * np.hypot(fe, f5_err)))),
-            "nsfCorr": f"{np.corrcoef(f, f5)[0, 1]:.2f}", "nsfMedianAbsF": f"{np.median(np.abs(f)):.2f}"}
+    nums = {"nshBins": str(len(rows)), "nshFLo": f"{f.min():+.2f}", "nshFHi": f"{f.max():+.2f}",
+            "nshSignificant": str(int(sig.sum())), "nshPass": str(int(small.sum())),
+            "nshMedianFErr": f"{np.median(fe):.3f}",
+            "nshDifferences": f"{sum(r['differences'] for r in rows):,}".replace(",", "\\,"),
+            "nshAgree": str(int(np.sum(np.abs(f - f5) < 2 * np.hypot(fe, f5_err)))),
+            "nshCorr": f"{np.corrcoef(f, f5)[0, 1]:.2f}", "nshMedianAbsF": f"{np.median(np.abs(f)):.2f}"}
     nums = _signed(nums)
     if write:
-        support.replace_numbers("nsf", nums)
+        support.replace_numbers("nsh", nums)
     return nums
 
 
@@ -1466,8 +1466,8 @@ if __name__ == "__main__":
         real_probe(int(sys.argv[2]))
     elif sys.argv[1:2] == ["noise-scale-figures"]:
         noise_scale_figures()
-    elif sys.argv[1:2] == ["same-field"]:
-        same_field_check()
+    elif sys.argv[1:2] == ["six-hour"]:
+        six_hour_check()
     elif sys.argv[1:2] == ["noise-model-figures"]:
         noise_model_figures()
     else:

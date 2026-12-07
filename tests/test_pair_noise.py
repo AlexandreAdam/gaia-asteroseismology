@@ -252,7 +252,7 @@ def test_the_fit_stops_only_once_the_likelihood_stops_falling(table):
 
 def four_epoch_table(n_stars=300, visits=15, seed=0):
     """Visits of two spins: FoV 1 at t, FoV 2 at t + 106.5 min, FoV 1 at t + 6 h, FoV 2 at t + 6 h + 106.5 min, as
-    three pairs (short, next, short), so both fields have a same-field difference one spin apart."""
+    three pairs (short, next, short), so both fields have a 6 h pair."""
     rng = np.random.default_rng(seed)
     cols = {k: [] for k in ("star", "lag", "d", "sigma1", "sigma2", "t1", "t2", "psi1", "psi2", "transit1",
                             "transit2")}
@@ -276,13 +276,13 @@ def four_epoch_table(n_stars=300, visits=15, seed=0):
 
 
 @pytest.mark.parametrize("f", [0.0, 0.4])
-def test_same_field_differences_measure_each_field_s_scale(f):
-    """The closures cancel the offset; M5 on them recovers the fields' ratio with the stars' signal on."""
+def test_the_6h_pairs_measure_each_field_s_scale(f):
+    """The 6 h pairs cancel the offset; M5 on them recovers the fields' ratio with the stars' signal on."""
     t = four_epoch_table()
     t["d"], _ = pn.simulate(t, {"s_ref": 2.0, "c": 0.0, "j": 0.6, "eps": 0.0, "signal": 1.0, "f": f}, seed=3)
-    same = pn.same_field_table(t)
+    same = pn.six_hour_pairs(t)
     assert np.sum(same["field1"] == 1) == np.sum(same["field1"] == 2) == 300 * 15     # one of each per visit
     assert np.all(same["field1"] == same["field2"]) and np.all(same["lag"] == pn.SPIN)
     sr = float(np.median(np.r_[t["sigma1"], t["sigma2"]]))
-    r = pn.field_fit(same, sr, n_boot=4)
+    r = pn.six_hour_fit(same, sr, n_boot=4)
     assert abs(float(r["f"]) - f) < max(0.1, 3 * r["f_err"])
