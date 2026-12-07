@@ -86,7 +86,7 @@ WORDS = ("One", "Two", "Three", "Four", "Five")
 
 GIANT_INSTRUMENT = "dr4-instrument-giants-v1"   # the giants' floor without the held-out sky (2026-12-04; v0 retired:
                                                 # its table included the held-out lune and bulge wedge)
-FOLDS = 8                                       # the table refitted with each sky sector left out (``fold_by_sky``)
+FOLDS = 8                                       # the table refitted with each fold left out (``fold_by_sky``)
 
 
 def run(local: bool = False):
@@ -122,7 +122,7 @@ def run(local: bool = False):
 def instrument_run(local: bool = False):
     """The giants' floor without DR4's held-out sky (``GIANT_INSTRUMENT``, v1; 2026-12-04, Alexandre: the held-out sky is
     kept even from the noise model): ``summary`` refits the table from ``dr4-short-lag-v0``'s shards with the held-out
-    stars dropped, and again with each of the ``FOLDS`` sky sectors left out (cross-validation, not a held-out set);
+    stars dropped, and again with each of the ``FOLDS`` folds left out (cross-validation, not a held-out set);
     ``instrument`` writes the bright run's instrument with that table's floor, the file every later star stage reads."""
     from gaia_asteroseismology.tasks import Run, Stage
     summary_res = {} if local else {**RES["summary"], "time": "06:00:00"}    # v0's table took 26 min; 1 + 8 fits
@@ -143,8 +143,8 @@ ERROR_INSTRUMENT = "dr4-instrument-errors-v0"   # the calibrated error model (T1
 def errors_run(local: bool = False):
     """The calibrated error table and its instrument (``ERROR_INSTRUMENT``; ``STUDY124_RUN=errors``): ``errors`` measures,
     from ``dr4-short-lag-v0``'s shards without DR4's held-out sky, each (G, colour) bin's per-epoch variance in cells of
-    reported σ at zero lag and the line s σ² + j² through them, and refits it with each sky sector left out, the left-out
-    sector's pulls the test (``tasks.short_lag.error_table``); ``instrument`` writes the bright run's instrument with
+    reported σ at zero lag and the line s σ² + j² through them, and refits it with each fold left out, the left-out
+    fold's pulls the test (``tasks.short_lag.error_table``); ``instrument`` writes the bright run's instrument with
     that model (every star's noise s σ² + (j e^η)²)."""
     from gaia_asteroseismology.tasks import Run, Stage
     return Run(ERROR_INSTRUMENT, (
@@ -495,8 +495,8 @@ def table_figure(table: dict, name: str, write: bool = True):
 def sky_figure(write: bool = True) -> dict:
     """gwn03: where the noise model is fitted. T1's candidates in its band (thermometer v5) and G range, per HEALPix
     pixel: left, how many stars the table's fit uses (DR4's held-out sky left white: never fitted); right, each pixel's
-    sky sector (``fold_by_sky``, the table refitted with each left out; the pixel's most common sector, one colour and
-    one colorbar block per sector). Returns the counts (numbers ``gws``)."""
+    cross-validation fold (``fold_by_sky``: balanced patches, study 130; the table refitted with each left out; the
+    pixel's most common fold, one colour and one colorbar block per fold). Returns the counts (numbers ``gws``)."""
     import matplotlib.pyplot as plt
 
     from gaia_asteroseismology.validation.held_out_sky import fold_by_sky, held_out_by_sky
@@ -516,12 +516,112 @@ def sky_figure(write: bool = True) -> dict:
         fig = plt.figure(figsize=(ps.WIDTH, 0.42 * ps.WIDTH))
         ps.sky_map(fig, 121, n, "Stars in the noise fit per pixel", log=True,
                    title="The fit's stars (held-out sky white)")
-        ps.sky_map(fig, 122, folds_map, "Sky sector left out in turn", title="The cross-validation's sectors",
+        ps.sky_map(fig, 122, folds_map, "Fold left out in turn", title="The cross-validation's folds",
                    latitude_label=False, categories=[str(k + 1) for k in range(FOLDS)])
         ps.save(fig, "gwn03_noise_fit_sky.pdf", write)
     return {"gwsStars": f"{int((~held).sum()):,}".replace(",", r"\,"),
             "gwsHeld": f"{int(held.sum()):,}".replace(",", r"\,"),
             "gwsHeldShare": f"{100 * held.mean():.1f}"}
+
+
+GRID_G = (8.0, 9.5, 10.8, 11.6, 12.5, 13.01)      # the sky maps' cells: G and colour, as the noise-scale bins
+GRID_COLOUR = (1.0, 1.6, 2.0, 2.5, 3.2, 6.0)
+SKY_LEVEL, SKY_MIN_STARS = 4, 30                  # level-4 pixels (13.4 deg²) with at least 30 giants
+
+
+def giants_sky_noise(pairs: str = "dr4-short-lag-v2/short-lag") -> dict:
+    """Each giant's white-noise variance relative to its (G, colour) cell, outside DR4's held-out sky: from the
+    differences of its consecutive short pairs (time order), q = (d_{i+1} − d_i)² / (s²_i + s²_{i+1}), each clipped at
+    25, averaged per star (no offset to remove, so unbiased whatever the star's number of pairs), then divided by the
+    cell's pair-weighted mean; stars with fewer than 12 short pairs left out. Weights: the star's number of differences."""
+    import glob
+
+    from gaia_asteroseismology.validation.held_out_sky import leave_out
+    cols = {k: [] for k in ("source_id", "G", "bp_rp", "R", "n")}
+    for path in sorted(glob.glob(str(support.DATA / "runs" / pairs / "short_lag_*.npz"))):
+        with np.load(path) as z:
+            n = z["short_count"]
+            star = np.repeat(np.arange(n.size), n)
+            d, s2, t = z["short_d"], z["short_sigma1"] ** 2 + z["short_sigma2"] ** 2, z["short_t1"]
+            o = np.lexsort((t, star))
+            star, d, s2 = star[o], d[o], s2[o]
+            same = star[1:] == star[:-1]
+            q = np.minimum((d[1:] - d[:-1]) ** 2 / (s2[1:] + s2[:-1]), 25.0)[same]
+            k = star[1:][same]
+            nd = np.bincount(k, minlength=n.size)
+            R = np.bincount(k, q, minlength=n.size) / np.maximum(nd, 1)
+            ok = n >= 12
+            for key, v in (("source_id", z["source_id"]), ("G", z["G"]), ("bp_rp", z["bp_rp"]), ("R", R), ("n", nd)):
+                cols[key].append(v[ok])
+    o = {k: np.concatenate(v) for k, v in cols.items()}
+    keep = ~leave_out(o["source_id"], "test")
+    o = {k: v[keep] for k, v in o.items()}
+    cell = (np.clip(np.searchsorted(GRID_G, o["G"], side="right") - 1, 0, 4) * 5
+            + np.clip(np.searchsorted(GRID_COLOUR, o["bp_rp"], side="right") - 1, 0, 4))
+    o["cell_mean"] = np.array([np.average(o["R"][cell == c], weights=o["n"][cell == c]) if np.sum(cell == c) > 50
+                               else np.nan for c in range(25)])
+    o["x"], o["cell"] = o["R"] / o["cell_mean"][cell], cell
+    return o
+
+
+def giants_vs_quiet_figure(write: bool = True) -> dict:
+    """gwn07: the giants' own white noise on the sky beside what the quiet stars' sky term would impose on them (the
+    design note's "The giants' own sky map"; Alexandre, 2026-12-06: "put the sky maps ... in the book"). Left, per
+    level-4 pixel, the pair-weighted mean of the giants' variance relative to their (G, colour) cell
+    (``giants_sky_noise``); right, for the same giants, 1 + (j_q² − ⟨j_q²⟩_cell) / (m_cell σ²), the quiet stars' term
+    (``INSTRUMENT``'s jitter j_q = j₀ e^η, its cell mean removed) over each giant's measured variance, m_cell the cell's
+    pair-weighted mean and σ the giant's reported error. Numbers ``gwq``: the two maps' rank correlation over pixels, and the inner
+    plane (|b| < 10°, |ℓ| < 30°) against |b| > 20° in each."""
+    import glob
+
+    import astropy.units as u
+    import matplotlib.pyplot as plt
+    from astropy.coordinates import SkyCoord
+    from scipy.stats import spearmanr
+
+    from gaia_asteroseismology.star_inference.instrument_fit import InstrumentFit
+    from gaia_asteroseismology.validation.held_out_sky import healpix_nested_radec
+    o = giants_sky_noise()
+    sid, x, w = o["source_id"].astype(np.int64), o["x"], o["n"].astype(float)
+    sig_id, sig = [], []
+    for path in sorted(glob.glob(str(support.DATA / "runs" / "dr4-short-lag-v2" / "short-lag" / "short_lag_*.npz"))):
+        with np.load(path) as z:
+            sig_id.append(z["source_id"])
+            sig.append(z["sigma"])
+    sig_id, sig = np.concatenate(sig_id), np.concatenate(sig)
+    order = np.argsort(sig_id)
+    sigma = sig[order][np.searchsorted(sig_id[order], sid)]
+    fit = InstrumentFit.from_npz(support.DATA / "runs" / INSTRUMENT)
+    jq2 = fit.jitter(sid, o["G"], o["bp_rp"]) ** 2
+    cell = o["cell"]
+    mean_j = np.array([np.mean(jq2[cell == c]) if np.any(cell == c) else np.nan for c in range(25)])
+    quiet = 1.0 + (jq2 - mean_j[cell]) / (o["cell_mean"][cell] * sigma**2)
+    n_pix = 12 * 4**SKY_LEVEL
+    pix = (sid // ps.GAIA_ID_SHIFT) >> (2 * (12 - SKY_LEVEL))
+    W = np.bincount(pix, w, n_pix)
+    good = np.bincount(pix, minlength=n_pix) >= SKY_MIN_STARS
+
+    def pixel_mean(v):
+        return np.where(good, np.bincount(pix, w * v, n_pix) / np.maximum(W, 1e-12), np.nan)
+    giants_map, quiet_map = pixel_mean(x), pixel_mean(quiet)
+    ra, dec = healpix_nested_radec(sid // ps.GAIA_ID_SHIFT, 12)
+    g = SkyCoord(ra=ra * u.deg, dec=dec * u.deg).galactic
+    l, b = (g.l.deg + 180) % 360 - 180, g.b.deg
+    inner, high = (np.abs(b) < 10) & (np.abs(l) < 30), np.abs(b) > 20
+
+    def excess(v):
+        return 100 * (np.average(v[inner], weights=w[inner]) / np.average(v[high], weights=w[high]) - 1)
+    rho = spearmanr(giants_map[good], quiet_map[good])[0]
+    with ps.style():
+        fig = plt.figure(figsize=(ps.WIDTH, 0.42 * ps.WIDTH))
+        kw = dict(cmap="RdBu_r", centre=1.0, vmin=0.7, vmax=1.3)
+        ps.sky_map(fig, 121, giants_map, "Relative white-noise variance", title="Giants, measured", **kw)
+        ps.sky_map(fig, 122, quiet_map, "Relative white-noise variance", title="Quiet stars' sky term",
+                   latitude_label=False, **kw)
+        ps.save(fig, "gwn07_giants_vs_quiet_sky.pdf", write)
+    return {"gwqGiants": f"{int(sid.size):,}".replace(",", r"\,"), "gwqRho": f"{rho:.2f}",
+            "gwqInnerGiants": f"{excess(x):+.1f}", "gwqInnerQuiet": f"{excess(quiet):+.1f}",
+            "gwqPixels": str(int(good.sum()))}
 
 
 ERROR_TABLE = support.DATA / "runs" / ERROR_INSTRUMENT / "errors"
@@ -652,6 +752,7 @@ def figures(summary_dir, write_numbers: bool = True):
     table_figure(table, "gwn02_giants_white_noise_colour.pdf")
     if write_numbers:
         support.replace_numbers("gws", sky_figure())
+        support.replace_numbers("gwq", giants_vs_quiet_figure())
     colours = sorted(set(table["c_lo"].tolist()))
     nums = {"gwcStars": f"{int(np.nansum(table['stars'])):,}".replace(",", r"\,")}
     for w, c in zip(COLOUR_WORDS, colours, strict=False):

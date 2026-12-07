@@ -136,25 +136,25 @@ DR4's 66 months.
 \begin{figure}[htbp]
 \centering
 \drbFigure{1}{dr31_held_out_sky}
-\caption{dr31, the held-out lune and the cross-validation on the sky (Alexandre, 2026-12-02/03; the DR4 runbook's D2): T1's band stars as in dr29, a random 40\,000 of them. Black: the held-out sky, scored once, after the model is frozen: the lune, ecliptic longitude \drbHeldLon$^\circ$ pole to pole (the network's test lune at its eastern end; \drbLuneStars{} stars, \drbLuneShare\,\%), and the bulge wedge, \drbBulgeLon$^\circ$ (\drbBulgeStars, \drbBulgeShare\,\%); \drbHeldStars{} stars, \drbHeldShare\,\% of the band. Colours: the cross-validation's sectors of 36$^\circ$ from the lune's eastern edge, named in the legend; Table~\ref{tab:drb_folds}.}
+\caption{dr31, the held-out lune and the cross-validation on the sky (Alexandre, 2026-12-02/03; the DR4 runbook's D2): T1's band stars as in dr29, a random 40\,000 of them. Black: the held-out sky, scored once, after the model is frozen: the lune, ecliptic longitude \drbHeldLon$^\circ$ pole to pole (the network's test lune at its eastern end; \drbLuneStars{} stars, \drbLuneShare\,\%), and the bulge wedge, \drbBulgeLon$^\circ$ (\drbBulgeStars, \drbBulgeShare\,\%); \drbHeldStars{} stars, \drbHeldShare\,\% of the band. Colours: the cross-validation's folds, patches of the sky (54\,deg$^2$, the most crowded cut in four) dealt so that each fold holds the same mix of the inner Galaxy, the plane, the high latitudes, the ecliptic and the dense sky (study 130, Alexandre 2026-12-06), named in the legend; Table~\ref{tab:drb_folds}.}
 \end{figure}
 \begin{table}[htbp]
 \centering\small
-\caption{Which stars train and which test (dr31). Each cross-validation fold fits the law on seven sectors and scores the eighth; The held-out sky (lune and bulge wedge) is in no fold and is scored once, last, by the law fitted on all eight sectors (\drbTrainStars{} stars). Counts on T1's band (GSP-Phot, FLAME).}\label{tab:drb_folds}
+\caption{Which stars train and which test (dr31). Each cross-validation fold fits the law on the other seven folds and scores its own patches; the held-out sky (lune and bulge wedge) is in no fold and is scored once, last, by the law fitted on all eight folds (\drbTrainStars{} stars), after which its stars join the final fits. Counts on T1's band (GSP-Phot, FLAME); the inner Galaxy is $|l|<30^\circ$, $|b|<10^\circ$, the dense sky more than 100 band giants per deg$^2$.}\label{tab:drb_folds}
 \begin{tabular}{rlll}
 \toprule
-fold & scored (test) & its stars & fitted on (training) \\
+fold & its stars & inner Galaxy & dense sky \\
 \midrule
-1 & sector 1, \drbFoldOneLon$^\circ$ & \drbFoldOneStars{} (\drbFoldOneShare\,\%) & the other seven sectors \\
-2 & sector 2, \drbFoldTwoLon$^\circ$ & \drbFoldTwoStars{} (\drbFoldTwoShare\,\%) & the other seven sectors \\
-3 & sector 3, \drbFoldThreeLon$^\circ$ less the wedge & \drbFoldThreeStars{} (\drbFoldThreeShare\,\%) & the other seven sectors \\
-4 & sector 4, \drbFoldFourLon$^\circ$ & \drbFoldFourStars{} (\drbFoldFourShare\,\%) & the other seven sectors \\
-5 & sector 5, \drbFoldFiveLon$^\circ$ (the network's validation lune) & \drbFoldFiveStars{} (\drbFoldFiveShare\,\%) & the other seven sectors \\
-6 & sector 6, \drbFoldSixLon$^\circ$ & \drbFoldSixStars{} (\drbFoldSixShare\,\%) & the other seven sectors \\
-7 & sector 7, \drbFoldSevenLon$^\circ$ & \drbFoldSevenStars{} (\drbFoldSevenShare\,\%) & the other seven sectors \\
-8 & sector 8, \drbFoldEightLon$^\circ$ & \drbFoldEightStars{} (\drbFoldEightShare\,\%) & the other seven sectors \\
+1 & \drbFoldOneStars{} (\drbFoldOneShare\,\%) & \drbFoldOneInner\,\% & \drbFoldOneDense\,\% \\
+2 & \drbFoldTwoStars{} (\drbFoldTwoShare\,\%) & \drbFoldTwoInner\,\% & \drbFoldTwoDense\,\% \\
+3 & \drbFoldThreeStars{} (\drbFoldThreeShare\,\%) & \drbFoldThreeInner\,\% & \drbFoldThreeDense\,\% \\
+4 & \drbFoldFourStars{} (\drbFoldFourShare\,\%) & \drbFoldFourInner\,\% & \drbFoldFourDense\,\% \\
+5 & \drbFoldFiveStars{} (\drbFoldFiveShare\,\%) & \drbFoldFiveInner\,\% & \drbFoldFiveDense\,\% \\
+6 & \drbFoldSixStars{} (\drbFoldSixShare\,\%) & \drbFoldSixInner\,\% & \drbFoldSixDense\,\% \\
+7 & \drbFoldSevenStars{} (\drbFoldSevenShare\,\%) & \drbFoldSevenInner\,\% & \drbFoldSevenDense\,\% \\
+8 & \drbFoldEightStars{} (\drbFoldEightShare\,\%) & \drbFoldEightInner\,\% & \drbFoldEightDense\,\% \\
 \midrule
-final & held out: the lune, \drbHeldLon$^\circ$ (\drbLuneStars), and the bulge wedge, \drbBulgeLon$^\circ$ (\drbBulgeStars) & \drbHeldStars{} (\drbHeldShare\,\%) & all eight sectors \\
+final & held out: the lune, \drbHeldLon$^\circ$ (\drbLuneStars), and the bulge wedge, \drbBulgeLon$^\circ$ (\drbBulgeStars) & \multicolumn{2}{l}{\drbHeldStars{} (\drbHeldShare\,\%)} \\
 \bottomrule
 \end{tabular}
 \end{table}
@@ -693,14 +693,37 @@ noise exceeds the reported in every cell, by a factor that grows with colour.}
 the table is fitted on the \gwsStars{} T1 candidates outside it, the \gwsHeld{} inside it (\gwsHeldShare\,\%) never
 used (gwn03). Its stability across the sky is checked by cross-validation rather than a held-out set: the table refitted
 eight times, each of the eight sky sectors the law's cross-validation uses left out in turn
-(\code{dr4-instrument-giants-v1}, running; a first table, v0, had included the held-out sky and is retired).
+(\code{dr4-instrument-giants-v1}, running; a first table, v0, had included the held-out sky and is retired). Runs
+planned from 2026-12-06 on use balanced folds instead of sectors (study 130, Table~\ref{tab:drb_folds}): the sectors held
+5--28\,\% of the stars each and six of them none of the inner Galaxy, so a sector's score mixed the model's skill with
+its sky's physics.
 
 \begin{figure}[htbp]
 \centering
 \drbFigure{1}{gwn03_noise_fit_sky}
 \caption{gwn03, where the noise model is fitted, in Galactic coordinates: left, T1's candidates per pixel that the
-table's fit uses (the held-out sky, the lune and the bulge wedge, white: never fitted); right, each pixel's sky sector,
-left out in turn by the cross-validation.}
+table's fit uses (the held-out sky, the lune and the bulge wedge, white: never fitted); right, each pixel's cross-validation fold
+(balanced patches, study 130), left out in turn.}
+\end{figure}
+
+\paragraph{The giants' own sky.} The noise curves still carry the quiet stars' sky term (their jitter's map, $j_q=j_0e^{\eta}$,
+its bin mean removed), kept until it is ruled out because it would show physics leaking into the instrument. The giants
+measure their own sky (gwn07): each giant's white-noise variance from the differences of its consecutive short pairs
+(no offset to remove, so no bias with the number of pairs, which follows the scanning law), relative to the
+pair-weighted mean of its G and colour cell, averaged with pair weights in each of \gwqPixels{} pixels
+(\gwqGiants{} giants, the held-out sky out). The two maps do not agree: their rank correlation over the pixels is
+\gwqRho. The giants' inner plane ($|b|<10^\circ$, $|\ell|<30^\circ$) is \gwqInnerGiants\,\% noisier than their sky
+above $|b|=20^\circ$, about a third of it from flagged binaries and blends; the quiet stars' term would put
+\gwqInnerQuiet\,\% on those same giants, and its pattern follows the scanning law, not the Galaxy. A sky term
+fitted on the giants' own pairs is proposed; until then the campaign reports the quiet term's held-out gain.
+
+\begin{figure}[htbp]
+\centering
+\drbFigure{1}{gwn07_giants_vs_quiet_sky}
+\caption{gwn07, the giants' white noise on the sky beside the quiet stars' sky term, in Galactic coordinates, per
+level-4 pixel (13\,deg$^2$, at least 30 giants): left, the giants' measured variance relative to their G and colour
+cell; right, for the same giants, what the quiet stars' term (their jitter's map, the cell mean removed) would add,
+relative to each giant's measured variance. One colour scale; the held-out sky white.}
 \end{figure}
 
 \begin{figure}[htbp]

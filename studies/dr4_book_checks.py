@@ -377,7 +377,7 @@ def phases_by_luminosity(parameters=None, lo=2.0, hi=3.8, step=0.1):
     return rows
 
 
-FOLDS = 8           # study 106's cross-validation sectors (``held_out_sky.fold_by_sky``)
+FOLDS = 8           # the cross-validation's folds (``held_out_sky.fold_by_sky``: balanced patches, study 130)
 FOLD_WORDS = ("One", "Two", "Three", "Four", "Five", "Six", "Seven", "Eight")
 
 
@@ -386,10 +386,11 @@ def held_out_sky_figure(P, nums, save):
     band stars (FLAME's ℓ, GSP-Phot's T_eff, as dr29: the pool the pilot is drawn from), a random 40 000 of them. Black:
     the held-out sky (``held_out_sky.held_out_by_sky``: the lune, ecliptic longitude 96°–168° pole to pole, the network's
     test lune at its eastern end, and the bulge wedge, 262.3°–271.3°), scored once, after the model is frozen. Colours:
-    the cross-validation's sectors (``fold_by_sky``, ``FOLDS`` of 36° from the lune's eastern edge), named in a legend
-    under the map (no labels on it: Alexandre, 2026-12-03). Each fold k fits on the other sectors and scores sector k;
-    the held-out sky is in no fold. Numbers: the stars in the lune and in
-    each sector (``drbFold<k>Stars``, ``drbFold<k>Lon``). Positions from each source_id's level-12 pixel."""
+    the cross-validation's folds (``fold_by_sky``: patches of the sky dealt within environment strata, study 130,
+    Alexandre 2026-12-06), named in a legend under the map (no labels on it: Alexandre, 2026-12-03). Each fold k fits on
+    the other folds and scores fold k; the held-out sky is in no fold. Numbers: the stars in the lune and in each fold,
+    and each fold's shares of the inner Galaxy and of the dense sky (``drbFold<k>Stars``, ``…Share``, ``…Inner``,
+    ``…Dense``). Positions from each source_id's level-12 pixel."""
     import astropy.units as u
     import healpy as hp
     import matplotlib.pyplot as plt
@@ -414,8 +415,6 @@ def held_out_sky_figure(P, nums, save):
     test = held_out_by_sky(sid, "test")
     fold = fold_by_sky(sid, FOLDS)
     west, width = held_out_lune()
-    east = (west + width) % 360.0
-    sector = (360.0 - width) / FOLDS
 
     def gal_xy(c):
         g = c.galactic
@@ -434,7 +433,7 @@ def held_out_sky_figure(P, nums, save):
         ax.scatter(x[m], y[m], s=1.0, color=colours[k], alpha=0.8, rasterized=True, lw=0)
     ax.scatter(x[t], y[t], s=0.9, color="k", alpha=0.7, rasterized=True, lw=0)
     handles = [Line2D([], [], ls="", marker="o", ms=9, color="k", label="Held out (lune and bulge wedge)")]
-    handles += [Line2D([], [], ls="", marker="o", ms=9, color=colours[k], label=f"Sector {k + 1}") for k in range(FOLDS)]
+    handles += [Line2D([], [], ls="", marker="o", ms=9, color=colours[k], label=f"Fold {k + 1}") for k in range(FOLDS)]
     ax.legend(handles=handles, loc="upper center", bbox_to_anchor=(0.5, -0.1), ncol=3, frameon=False, fontsize=11,
               handletextpad=0.3, columnspacing=1.2)
     save(fig, "dr31_held_out_sky.pdf")
@@ -447,14 +446,20 @@ def held_out_sky_figure(P, nums, save):
                 drbHeldLon=f"{west:.0f}--{(west + width) % 360:.0f}", drbLuneStars=big(lune.sum()),
                 drbLuneShare=f"{100 * lune.mean():.1f}", drbBulgeStars=big(bulge.sum()),
                 drbBulgeShare=f"{100 * bulge.mean():.1f}", drbBulgeLon=f"{bw:.1f}--{(bw + bwid) % 360:.1f}")
+    from gaia_asteroseismology.validation.held_out_sky import DENSE_SKY, INNER_GALAXY
+    ra_all, dec_all = hp.pix2ang(2**12, sid // ps.GAIA_ID_SHIFT, nest=True, lonlat=True)
+    g = SkyCoord(ra=ra_all * u.deg, dec=dec_all * u.deg).galactic
+    inner = (np.abs((g.l.deg + 180) % 360 - 180) < INNER_GALAXY[0]) & (np.abs(g.b.deg) < INNER_GALAXY[1])
+    p6 = sid // ps.GAIA_ID_SHIFT >> 12
+    dense = np.bincount(p6)[p6] / (41252.96 / (12 * 4**6)) > DENSE_SKY
     for k in range(FOLDS):
-        lo = (east + k * sector) % 360.0
-        nums[f"drbFold{FOLD_WORDS[k]}Stars"] = big(np.sum(fold == k))
-        nums[f"drbFold{FOLD_WORDS[k]}Share"] = f"{100 * np.mean(fold == k):.1f}"
-        nums[f"drbFold{FOLD_WORDS[k]}Lon"] = f"{lo:.0f}--{(lo + sector) % 360:.0f}"
-    for k in range(FOLDS):
-        print(k + 1, nums[f"drbFold{FOLD_WORDS[k]}Lon"], nums[f"drbFold{FOLD_WORDS[k]}Stars"],
-              nums[f"drbFold{FOLD_WORDS[k]}Share"])
+        m = fold == k
+        w = FOLD_WORDS[k]
+        nums[f"drbFold{w}Stars"] = big(m.sum())
+        nums[f"drbFold{w}Share"] = f"{100 * np.mean(m):.1f}"
+        nums[f"drbFold{w}Inner"] = f"{100 * inner[m].mean():.0f}"
+        nums[f"drbFold{w}Dense"] = f"{100 * dense[m].mean():.0f}"
+        print(k + 1, nums[f"drbFold{w}Stars"], nums[f"drbFold{w}Share"], nums[f"drbFold{w}Inner"], nums[f"drbFold{w}Dense"])
 
 
 def instrument_figures(P, nums, save):

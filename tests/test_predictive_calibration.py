@@ -119,7 +119,33 @@ def test_the_pixel_centres_match_healpix():
     np.testing.assert_allclose(dec, lat.to_value(u.deg), atol=1e-9)
 
 
-def test_the_held_out_sky_is_the_lune_and_the_bulge_wedge_and_the_folds_are_sectors_of_the_rest():
+def test_the_folds_share_out_every_environment_alike():
+    """The frozen table dealt to 8 folds (study 130): each fold about 1/8 of the stars and of each stratum's stars;
+    the deal is the same whatever the stars a task reads."""
+    from gaia_asteroseismology.validation.held_out_sky import _fold_table, deal_folds
+    t = _fold_table()
+    fold = deal_folds(t["stars"], t["stratum"], 8)
+    share = np.bincount(fold, t["stars"], 8) / t["stars"].sum()
+    assert np.all(np.abs(share - 1 / 8) < 0.005)
+    for s in np.unique(t["stratum"]):
+        m = t["stratum"] == s
+        if t["stars"][m].sum() > 40_000:                     # the large strata: within a fifth of their 1/8
+            per = np.bincount(fold[m], t["stars"][m], 8) / t["stars"][m].sum()
+            assert np.all(np.abs(per - 1 / 8) < 0.025)
+    np.testing.assert_array_equal(fold, deal_folds(t["stars"], t["stratum"], 8))
+
+
+def test_the_deal_balances_a_stratum_s_patches():
+    from gaia_asteroseismology.validation.held_out_sky import deal_folds
+    stars = np.r_[np.full(8, 100), np.full(40, 10), np.full(16, 50)]
+    stratum = np.r_[np.zeros(8, int), np.ones(40, int), np.full(16, 2)]
+    fold = deal_folds(stars, stratum, 4)
+    for s in range(3):
+        per = np.bincount(fold[stratum == s], stars[stratum == s], 4)
+        assert per.max() == per.min()
+
+
+def test_the_held_out_sky_is_the_lune_and_the_bulge_wedge_and_the_folds_are_patches_of_the_rest():
     from gaia_asteroseismology.validation.held_out_sky import (
         bulge_wedge,
         ecliptic_longitude_of,
@@ -148,11 +174,11 @@ def test_the_held_out_sky_is_the_lune_and_the_bulge_wedge_and_the_folds_are_sect
     assert network.any() and np.all(lune[network])           # the network's test lune lies inside
     fold = fold_by_sky(sid, 8)
     np.testing.assert_array_equal(fold == -1, held)
-    for k in range(8):                                       # contiguous sectors of 36°, pole to pole
-        assert np.all((lon_back[fold == k] - (west + width + 36 * k)) % 360 < 36 + 1e-9)
-    assert np.unique(fold[(lon_back - 240.09) % 360 < 22]).tolist() == [2]   # the wedge cut out of sector 3 only
-    validation = held_out_by_sky(sid, "validation")
-    assert np.unique(fold[validation]).size == 1             # one sector is the network's validation lune
+    assert set(np.unique(fold[~held])) == set(range(8))
+    p4, f = sid[~held] // 2**35 >> 16, fold[~held]          # the folds are patches: one fold per level-4 pixel
+    order = np.argsort(p4)
+    same = p4[order][1:] == p4[order][:-1]
+    assert np.all(f[order][1:][same] == f[order][:-1][same])
     with pytest.raises(ValueError):
         held_out_by_sky(sid, "north")
     assert parse_fold("3/8") == (2, 8)

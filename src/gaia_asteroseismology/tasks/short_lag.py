@@ -31,7 +31,7 @@ to set beside the jitter the stage applies (``InstrumentFit.jitter``) and Gaia's
   even from the noise model): the shards read from another run's stage D (``dr4-short-lag-v0/short-lag``), the stars of
   DR4's held-out sky (``held_out_sky.held_out_by_sky``: the lune and the bulge wedge) dropped before anything is fitted
   (the default of all three summaries, ``held_out_sky.HELD_OUT``; ``none`` takes every star, T1.28 R1),
-  and with K the table fitted again K times, each sky sector of ``held_out_sky.fold_by_sky`` left out in turn
+  and with K the table fitted again K times, each fold of ``held_out_sky.fold_by_sky`` left out in turn
   (``short_lag_folds.npz``: j(0) per bin per fold; the summary's largest relative departure from the full table): the
   table's stability across the sky, by cross-validation instead of a held-out set.
 * ``short-lag-errors --from-dir D --from-count N --hold-out-sky test --folds K`` (the giants' noise curves; T1.25 (e)):
@@ -40,8 +40,8 @@ to set beside the jitter the stage applies (``InstrumentFit.jitter``) and Gaia's
   V(λ) = median σ̄² + j(λ)², and extrapolated to zero lag as j is (``zero_lag``). Each bin's **noise curve** is then its
   cells' variance against σ̄, log-linear between them and along the end segments beyond, on the common grid
   ``CURVE_LOG_SIGMA`` (``curve_on_grid``): at zero lag (the model) and at the short lag (its test). No form is assumed;
-  the cross-validation judges it: with K, for each sky sector the table refitted on the others and the left-out
-  sector's pairs at the short lag standardised by its short-lag curve, (d − o_k)/√(2 v₁(σ̄)), their robust width per
+  the cross-validation judges it: with K, for each fold the table refitted on the others and the left-out
+  fold's pairs at the short lag standardised by its short-lag curve, (d − o_k)/√(2 v₁(σ̄)), their robust width per
   cell (``error_folds.npz``; 1 where the curve is right). The line s σ̄² + j² through the cells is kept as a record (it
   failed: its top cell drags it steep, 2026-12-04). Writes ``error_table.npz``, ``summary.json``.
 * ``short-lag-luminosity --from-dir D --from-count N --thermometer T --hold-out-sky test`` (study 124's experiment 1,
@@ -285,7 +285,7 @@ def read_pair_rows(paths, lag: str = "short") -> dict:
 def short_lag_summary(ctx, from_stage: str = "short-lag", from_count: int = 0, max_stars: int = 20000,
                       from_dir: str = "", hold_out_sky: str = HELD_OUT, folds: int = 0):
     """The shards into the table (module docstring); with ``from_dir``, another run's shards; with ``hold_out_sky``,
-    those stars dropped first (``held_out_sky.leave_out``); with ``folds``, the table refitted with each sky sector left
+    those stars dropped first (``held_out_sky.leave_out``); with ``folds``, the table refitted with each fold left
     out."""
     from ..validation.held_out_sky import fold_by_sky, leave_out
     from .runner import missing_indices

@@ -280,10 +280,11 @@ colour, against |b| > 20°: the inner plane (|b| < 10°, |ℓ| < 30°) **+5.0 %,
 the rest of the plane +1.7 % (0.0 % unflagged), the anticentre −3 %. Level-4 pixels: **~4 % rms beyond noise** (χ² 5.5
 per pixel); rank correlation with pairs per star +0.09, with |β| 0.00, with the giants' mean ℓ 0.04 (removing the
 luminosity trend leaves it unchanged), **with the quiet stars' η 0.00**. Ecliptic-latitude bands at fixed pair count:
-0.983–1.015, a small scan-geometry term. The quiet stars' sky term would put +9.6 % on the inner plane's giants.
+0.983–1.015, a small scan-geometry term. The quiet stars' sky term would put +12 % on the inner plane's giants
+(pair-weighted, as the giants' +5.0 %; DR4 book gwn07, numbers `gwq`).
 **So the quiet stars' η does not describe the giants' sky** (Alexandre: "if we include again a sky term fitted on quiet
 star we inherit their bias"). Proposed, not built: a sky term fitted on the giants' own pairs (a factor per pixel on
-each bin's curve, shrunk to 1 where pairs are few, checked by the sky sectors), the quiet stars' η kept as a comparison
+each bin's curve, shrunk to 1 where pairs are few, checked by the cross-validation folds), the quiet stars' η kept as a comparison
 map. The code still applies the quiet stars' term on the curves, and the campaign reports its held-out gain. **The
 quiet stars' flags** (`dr4-quiet-flags-check`, then `-v0`, study 124, planned 2026-12-06) let their jitter and η be
 refitted without binaries and blends, as the giants' were. Blend columns on the quiet stars would not do it: study

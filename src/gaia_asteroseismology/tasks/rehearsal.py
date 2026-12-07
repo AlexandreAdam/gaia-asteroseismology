@@ -31,8 +31,8 @@ lab notebook A49; PLAN T1.14f).
   (each star's measured νmax and Δν against the law's prediction, ``predictive.calibration_pit``).
 * ``population-fit --hold-out-sky test`` and ``population-predictive --hold-out-sky test``: DR4's held-out stars, two
   regions of the sky pole to pole, a lune of ecliptic longitude 96°–168° (the network's test lune inside it) and a
-  wedge of 9° on the Galactic centre, 262.3°–271.3° (``held_out_by_sky``); the predictive check reports each apart. ``--fold k/K`` on both: cross-validation by sectors of the
-  sky outside that lune (``fold_by_sky``); ``population-cv --predictive F1,…,FK`` pools the K folds' scores and
+  wedge of 9° on the Galactic centre, 262.3°–271.3° (``held_out_by_sky``); the predictive check reports each apart. ``--fold k/K`` on both: cross-validation by folds of balanced
+  patches of the sky outside it (``fold_by_sky``, study 130); ``population-cv --predictive F1,…,FK`` pools the K folds' scores and
   calibration (study 106).
 * ``population-centres --stars S --fit F``: each star's population under the fitted law F (its predictive mean and
   standard deviation of (log₁₀ ν_c, log₁₀ Δν) from its measurements alone), for a population-conditioned head
@@ -434,7 +434,7 @@ def population_fit(ctx, stars: str = "", truth: str = "", survey: str = "", meas
     falls with νmax, so a cut on it would select on y and bias even a correct model. ``hold_out_share``: on real data
     (no truth), the stars held out for the predictive check, a fixed share by a hash of their source_id
     (``held_out_by_id``); ``hold_out_sky``: the stars in that region of the sky left out (DR4's held-out sky by
-    default, ``held_out_sky.HELD_OUT``; ``none`` fits every star: a simulation's whole sky, the unveil). ``fold``: "k/K", cross-validation outside the test lune: sector k of K of the
+    default, ``held_out_sky.HELD_OUT``; ``none`` fits every star: a simulation's whole sky, the unveil). ``fold``: "k/K", cross-validation outside the test lune: fold k of K of the
     sky (``fold_by_sky``) left out of the fit too, for ``population-predictive --fold k/K`` to score; the test lune is
     then always left out. ``no_selection_term``: the stars inside ``domain``'s cut as always, but the cut's probability
     left out of the fit (the arm that measures what ignoring the selection costs, on the same stars; without
@@ -484,7 +484,7 @@ def population_fit(ctx, stars: str = "", truth: str = "", survey: str = "", meas
         flagged = _quality_excluded(ctx, quality, sid)
         left_out["quality"] = int(np.sum(usable & flagged))
         usable &= ~flagged
-    if fold:                                        # cross-validation: sector k of the sky left out too
+    if fold:                                        # cross-validation: fold k of the sky left out too
         k, n_folds = parse_fold(fold)
         sector = fold_by_sky(sid, n_folds)
         left_out["held_out"] = left_out.get("held_out", 0) + int(np.sum(usable & (sector == -1)))
@@ -654,7 +654,7 @@ def population_predictive(ctx, stars: str = "", fit: str = "", truth: str = "", 
     third, spectrum kind, LSP or not). Writes ``predictive.json`` and ``per_star.npz``. On real data
     ``hold_out_share`` names the held-out stars as the fit did (``held_out_by_id``) and ``domain`` keeps those inside
     T1's (ℓ̂, τ̂) box, as the fit's are; ``hold_out_sky`` the stars of that region of the sky
-    (``held_out_by_sky``), the unveil (without it, real data's stars in DR4's held-out sky are never scored); with ``fold`` "k/K" the stars scored are sector k of the sky instead (cross-validation, the
+    (``held_out_by_sky``), the unveil (without it, real data's stars in DR4's held-out sky are never scored); with ``fold`` "k/K" the stars scored are fold k of the sky instead (cross-validation, the
     fit run with the same ``--fold``), the test lune excluded. Always (with or without a truth): the
     calibration on the data (``predictive.calibration_pit``), its coverage by G third, ℓ̂ third and informativeness
     (r < ½, ½–2, > 2 in νmax), under ``calibration`` in ``predictive.json``. ``quality``: the flagged stars left out
@@ -712,7 +712,7 @@ def population_predictive(ctx, stars: str = "", fit: str = "", truth: str = "", 
     use = np.flatnonzero(usable)
     ctx.output_dir.mkdir(parents=True, exist_ok=True)
     if not use.size and tr is None and (hold_out_sky or fold):   # real data: an empty sky check is no check
-        where = f"sky sector {fold}" if fold else f"the held-out sky {hold_out_sky!r}"
+        where = f"sky fold {fold}" if fold else f"the held-out sky {hold_out_sky!r}"
         raise ValueError(f"no star of the stage file is in {where}: the pilots skip the held-out sky before anything is "
                          f"measured on it, so it is scored only on its own run at the unveil; before that, use the "
                          f"sky folds (--fold k/K)")

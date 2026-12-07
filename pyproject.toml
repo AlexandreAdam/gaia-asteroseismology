@@ -29,6 +29,9 @@ gaia-seismo-jobs = "gaia_asteroseismology.jobs.commands:main"
 [tool.setuptools.packages.find]
 where = ["src"]
 
+[tool.setuptools.package-data]
+"gaia_asteroseismology.validation" = ["fold_patches.npz"]   # the folds' frozen table (study 130)
+
 [project.optional-dependencies]
 # The star-inference likelihood is JAX: needed at run time, but an extra, so pip never installs a jax or jaxlib
 # over the cluster's (scicomp's jax module, whose jaxlib pip cannot see). On the cluster install tinygp and its
