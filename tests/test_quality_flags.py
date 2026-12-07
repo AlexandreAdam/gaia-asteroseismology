@@ -1,5 +1,5 @@
 """The per-star quality flags (``stars.quality_flags``, task ``quality-flags``; study 129): each condition sets its bit,
-the catalogue and the law exclude what they should, stars without a row get no bit, and the law's and the dip
+the catalogue and the law exclude what they should, stars without a row get no bit, and the law's and the dimming
 summary's ``--quality`` read the file."""
 import json
 
@@ -102,8 +102,8 @@ def test_the_law_leaves_out_the_flagged_stars(tmp_path):
     assert _quality_excluded(ctx, "quality.npz", np.array([10, 30, 60, 70])).tolist() == [False, True, True, False]
 
 
-def test_the_dip_summary_keeps_the_flags_and_counts_the_unflagged(tmp_path):
-    from gaia_asteroseismology.observations.dips import FLAGS
+def test_the_dimming_summary_keeps_the_flags_and_counts_the_unflagged(tmp_path):
+    from gaia_asteroseismology.observations.dimming import FLAGS
     from gaia_asteroseismology.tasks import provenance
     from gaia_asteroseismology.tasks.runner import execute
     rng = np.random.default_rng(2)

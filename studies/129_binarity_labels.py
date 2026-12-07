@@ -25,7 +25,7 @@ from a footer survey of the mirror (``data/dr4_mirror/mirror_survey.py``, 2026-1
    orbits-merge mirror-match-merge one file per table
    named       mirror-match        every column of every table above and the epoch RVs
                                    (``Spectroscopy/RvsEpochParametersSingle``) for ``NAMED``: the two stars whose
-                                   dips follow the scan angle (the DR4 book's "dusty star" and its twin)
+                                   dimmings follow the scan angle (the DR4 book's "dusty star" and its twin)
    ==========  ==================  ==========================================================================
 
 **The check first** (``STUDY129_RUN=check``, ``dr4-binarity-labels-check``): the same stages with one task each, each
@@ -51,12 +51,12 @@ Usage (Alexandre; on the laptop, offline):
 **The quality flags** (``flags_run``, ``dr4-quality-flags-v2``, 2026-12-06; v0 ran before the orbit merge, v1 lacked the RV method; ``stars.quality_flags``): each T1 star's
 bits for no colour (the RVS/XP fit used neither XP nor Gaia's colours), an unconstrained extinction (σ(A₀) > 1 mag), RUWE
 > 1.4, two image peaks in > 10 % of transits and a DR4 resolved pair. The catalogue leaves out the first two; the law
-(study 84, ``--quality``) leaves out the first four (a resolved pair only once its photometry is shown affected), and the dip flag's summary counts its stars without them. Run after v0's
+(study 84, ``--quality``) leaves out the first four (a resolved pair only once its photometry is shown affected), and the dimming flag's summary counts its stars without them. Run after v0's
 orbit merge (the resolved-pair bit reads its ``NssMultiplicity.npz``; without it that bit is not evaluated).
 
 **First labels** (``first_labels``, 2026-12-06, v0's ``rv-merge``): 714 038 stars; RV scatter over 3 × its errors for
 10.7 % of the 509 084 with single-transit velocities (method 1; 201 612 have method 2, not used); DR4's ``non_single_star`` for 13.5 %; RUWE > 1.4 or two image peaks in > 10 % of transits for 37 % of study 125's
-188 clear dippers against a few per cent of T1: the dip flag needs a blend guard. The two scan-angle dippers are close
+188 clear dimming stars against a few per cent of T1: the dimming flag needs a blend guard. The two scan-angle dimming stars are close
 doubles in Gaia's images.
 
 Reference: the design note ``design/binarity_and_modes.md``; the DR4 runbook.
@@ -96,7 +96,7 @@ ORBIT_TABLES = (
     "Variability/VariLongPeriodVariable", "Variability/VariRadVelStatistics", "Variability/VariEclipsingBinary",
 )
 EPOCH_RV = "Spectroscopy/RvsEpochParametersSingle"
-NAMED = (2032512600523519104, 2065007945079913728)    # dips following the scan angle (2026-12-05)
+NAMED = (2032512600523519104, 2065007945079913728)    # dimmings following the scan angle (2026-12-05)
 TASKS = {"rv": 64, "orbits": 16}                      # v0 submitted before the check was read; the check (2026-12-05):
                                                       # 2 cells in 11 s (rv), 16 s (orbits), 0.3-0.5 GB: minutes a task
 RES = {"ids": {"partition": "genx", "cpus_per_task": 1, "mem": "4G", "time": "00:15:00"},
@@ -123,7 +123,7 @@ LABELS_RVSXP = "dr4-rvsxp-labels-v0/cut/labels.npz"
 def flags_run(local: bool = False):
     """The per-star quality flags (``FLAGS``; ``STUDY129_RUN=flags``; Alexandre, 2026-12-06: "build the flags"): one
     genx task, ``quality-flags``, from v0's ids and merged labels, the RVS/XP labels and thermometer v5. Writes
-    ``flags/quality.npz`` (~10 MB), read by the law (study 84, ``--quality``) and the dip flag's summary."""
+    ``flags/quality.npz`` (~10 MB), read by the law (study 84, ``--quality``) and the dimming flag's summary."""
     from gaia_asteroseismology.tasks import Run, Stage
     opts = {"ids": f"{NAME}/ids/ids.npz", "thermometer": dr4_inputs.inputs_of(NAME)["thermometer"],
             "labels": LABELS_RVSXP, "rv": f"{NAME}/rv-merge", "orbits": f"{NAME}/orbits-merge",
@@ -131,7 +131,7 @@ def flags_run(local: bool = False):
     res = {} if local else {"partition": "genx", "cpus_per_task": 1, "mem": "4G", "time": "00:20:00"}
     return Run(FLAGS, (Stage("flags", "quality-flags", opts, resources=res),),
                description="Study 129: each T1 star's quality flags (no colour, unconstrained extinction, the signs "
-                           "of a blend) for the law and the dip flag")
+                           "of a blend) for the law and the dimming flag")
 
 
 def method_run(local: bool = False):
@@ -184,10 +184,10 @@ def run(local: bool = False):
     )
     what = "cost check, two cells a stage" if check else "every T1 star outside the held-out sky"
     return Run(name, stages, description=f"Study 129: DR4's binary and radial-velocity labels for T1 ({what}); the "
-                                         "two scan-angle dippers with their epoch RVs")
+                                         "two scan-angle dimming stars with their epoch RVs")
 
 
-DIP_CLEAR = "dip_flags/clear.csv"             # study 125's clear one-sided dippers (v1, outside the held-out sky)
+DIMMING_CLEAR = "dip_flags/clear.csv"             # study 125's clear one-sided dimming stars (v1, outside the held-out sky)
 
 
 def _num(a):
@@ -200,7 +200,7 @@ def _num(a):
 def first_labels(write: bool = True, root=None) -> dict:
     """The first reading of v0's ``rv-merge`` (2026-12-06): the RV scatter over its mean error across T1, DR4's
     ``non_single_star`` share, and the blend indicators (RUWE > 1.4, two image peaks in > 10 % of transits) in T1 against
-    study 125's clear dippers; the two scan-angle dippers' image-fit diagnostics and DR4 pairs from the check's
+    study 125's clear dimming stars; the two scan-angle dimming stars' image-fit diagnostics and DR4 pairs from the check's
     ``named`` stage. RV-based numbers use single-transit velocities only (DR4's ``rv_single_method_used = 1``, from
     ``dr4-rv-method-v0``; 2026-12-06). Numbers ``bnl``."""
     import csv
@@ -226,7 +226,7 @@ def first_labels(write: bool = True, root=None) -> dict:
     blend = (ruwe > 1.4) | (mp > 10)
     gi = {int(s): i for i, s in enumerate(g["source_id"])}
     ri = {int(s): i for i, s in enumerate(r["source_id"])}
-    with open(support.DATA / DIP_CLEAR) as fh:
+    with open(support.DATA / DIMMING_CLEAR) as fh:
         clear = np.array([int(row["source_id"]) for row in csv.DictReader(fh)])
     cg = np.array([gi[s] for s in clear if s in gi])
     cr = np.array([ri[s] for s in clear if s in ri])

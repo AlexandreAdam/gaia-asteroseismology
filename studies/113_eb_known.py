@@ -2,7 +2,7 @@
 Study 113: what catalogues already know about study 110's eclipse candidates, and what else the candidates tell us
 (2026-12-03).
 
-Study 110 lists 380 quiet stars dipping on a few epochs, the five common windows of DR4 left out. Which of them are
+Study 110 lists 380 quiet stars dimming on a few epochs, the five common windows of DR4 left out. Which of them are
 known binaries, and with what period? Asked of the catalogues (``observations.known_variables``):
 
   Gaia DR3, by source_id    gaia_source (position, RUWE, flags; parallax, radial velocity's scatter),
@@ -15,21 +15,21 @@ known binaries, and with what period? Asked of the catalogues (``observations.kn
 
 DR4's own tables (its variability classes, ``AllSourceFlags``, its orbits) are study 111's, read on the mirror.
 
-**The shortlist.** The candidates whose dips look most like the star's: at least two dip epochs with the other field of
+**The shortlist.** The candidates whose dimmings look most like the star's: at least two dimmed epochs with the other field of
 view's transit (106 minutes away) measured, at least half of them low too, and at least two events. Split by whether
-the dips repeat at a similar depth (at least two events at half the deepest one's depth or more: "repeating") or one
+the dimmings repeat at a similar depth (at least two events at half the deepest one's depth or more: "repeating") or one
 event dominates ("one event": an eclipse seen once, or a bad pass).
 
-**The folds.** A candidate with a known period P has its G light curve folded on it, phase 0 at its deepest dip,
+**The folds.** A candidate with a known period P has its G light curve folded on it, phase 0 at its deepest dimming,
 
     φ = ((t − t_deepest)/P + ½) mod 1 − ½,
 
-so that a real eclipse's other dips fall at φ = 0 (the primary) or near ±½ (the secondary), and dips from the data
+so that a real eclipse's other dimmings fall at φ = 0 (the primary) or near ±½ (the secondary), and dimmings from the data
 fall anywhere.
 
-**Dips shared by neighbours on the sky.** Two candidates within ``NEAR_DEG`` of each other on the sky whose events fall
+**Dimmings shared by neighbours on the sky.** Two candidates within ``NEAR_DEG`` of each other on the sky whose events fall
 within ``SAME_DAYS`` of each other: Gaia sees stars a few degrees apart in the same pass, so an event of the
-instrument confined to part of the focal plane (or to one pass) dips both, as the five common windows dip thousands of
+instrument confined to part of the focal plane (or to one pass) dims both, as the five common windows dim thousands of
 stars at once. Counted over all such pairs, against the same count with the candidates' event-time lists shuffled
 among them (``SHUFFLES`` times): the count expected by chance from the stars' own number of events.
 
@@ -46,8 +46,8 @@ each named candidate's non-single-star bits, crowding and variability flag, in w
 
 **DR4's epoch flags.** Gaia's reasons for each epoch, as our flag bits 1–7 (``observations.gaia_epochs.FLAG_MAP``), read
 on every clean quiet star's G epochs (``dr4-campaign-v0/clean-quiet``): the share of epochs with each bit, outside the
-common windows, in the five common dimmings, in the bright window, and on the candidates' dip and other epochs. A flag that
-marked the dips would be set more often on them.
+common windows, in the five common dimmings, in the bright window, and on the candidates' dimmed and other epochs. A flag that
+marked the dimmings would be set more often on them.
 
 Usage:
 
@@ -59,8 +59,8 @@ Usage:
 Reads ``data/eb_candidates/eb_candidates.npz`` (study 110), ``data/runs/dr4-campaign-v0/quiet/epochs.npz`` and
 ``data/runs/dr4-campaign-v0/clean-quiet/clean_*.h5`` and study 111's ``AllSourceFlags.npz``; writes ``data/eb_candidates/crossmatch/*.npz`` (the catalogues'
 rows), ``data/eb_candidates/known/{known.csv, shortlist_*.png, folds_*.png}`` (every page, not in git: to share as
-files), the book's figures ``kv01``–``kv05`` (the targets: the detached-eclipse and the shallow-dip candidates, the shared
-dips, HS Cet, the eclipsing binaries folded, two pages), its tables ``kv_eb_table.tex`` and ``kv_eb_physics.tex`` and the numbers ``kv…``.
+files), the book's figures ``kv01``–``kv05`` (the targets: the detached-eclipse and the shallow-dimming candidates, the shared
+dimmings, HS Cet, the eclipsing binaries folded, two pages), its tables ``kv_eb_table.tex`` and ``kv_eb_physics.tex`` and the numbers ``kv…``.
 
 Reference: the lab notebook (notes/lab_notebook), Chapter A71, "The quiet stars that are not quiet"; the DR4 book's
 section "The eclipse candidates".
@@ -112,7 +112,7 @@ TARGETS = {                                    # the book's figures: the most in
 }
 SEED = 113
 FIRST_WINDOWS = ((6874.0, 6880.0), (6898.0, 6902.0), (6912.0, 6924.0), (7124.0, 7126.0), (7150.0, 7156.0))
-# the common windows as first drawn (before 2026-12-03's widening): the shared dips just outside them, for the record
+# the common windows as first drawn (before 2026-12-03's widening): the shared dimmings just outside them, for the record
 EDGE_DAYS = 1.0        # a shared time "at a window's edge": within this of one, outside it [d]
 
 
@@ -269,10 +269,10 @@ def flag_rates(c: dict) -> dict:
     lc = {k: np.concatenate(v) for k, v in parts.items()}
     g = lc["band"] == 0
     sid, t, value, flag = lc["source_id"][g], lc["time"][g], lc["value"][g], lc["flag"][g].astype(int)
-    windows, dips = in_common_windows(t), in_common_dimming(t)
+    windows, dimmings = in_common_windows(t), in_common_dimming(t)
     order = np.argsort(sid, kind="stable")
     ss = sid[order]
-    is_dip, in_cand = np.zeros(sid.size, bool), np.zeros(sid.size, bool)
+    is_dimmed, in_cand = np.zeros(sid.size, bool), np.zeros(sid.size, bool)
     for s in c["source_id"]:
         lo, hi = np.searchsorted(ss, s), np.searchsorted(ss, s, "right")
         rows = order[lo:hi]
@@ -283,9 +283,9 @@ def flag_rates(c: dict) -> dict:
         med = np.median(y)
         mad = 1.4826 * np.median(np.abs(y - med))
         in_cand[ok] = True
-        is_dip[ok[(y - med) < -5 * mad]] = True
-    groups = {"outside": ~windows, "dips": dips, "bright": windows & ~dips, "cand_dip": is_dip,
-              "cand_other": in_cand & ~is_dip}
+        is_dimmed[ok[(y - med) < -5 * mad]] = True
+    groups = {"outside": ~windows, "dips": dimmings, "bright": windows & ~dimmings, "cand_dip": is_dimmed,
+              "cand_other": in_cand & ~is_dimmed}
     rates = {name: {b: float(np.mean((flag[sel] >> b) & 1)) for b in range(1, 8)} for name, sel in groups.items()}
     return {"rates": rates, "n": {name: int(sel.sum()) for name, sel in groups.items()}, "stars": int(np.unique(sid).size),
             "bits": {b: n for n, b in FLAG_MAP.items()}}
@@ -370,7 +370,7 @@ def curves(source_id, sigma: bool = False) -> list[tuple]:
     return [(t[i][m[i]], y[i][m[i]]) for i in range(len(source_id))]
 
 
-def _dips(y, win):
+def _dimmed_epochs(y, win):
     med = np.median(y[~win])
     mad = 1.4826 * np.median(np.abs(y[~win] - med))
     return med, mad, ~win & ((y - med) < -5 * mad)
@@ -388,12 +388,12 @@ def _points(a, x, yy, win, red):
 
 
 def draw_light_curve(ax_full, ax_zoom, t, y):
-    """The whole light curve and (``ax_zoom`` not None) the deepest dip's three days; dip epochs red, the common
+    """The whole light curve and (``ax_zoom`` not None) the deepest dimming's three days; dimmed epochs red, the common
     windows grey."""
     import matplotlib.pyplot as plt
     win = in_common_windows(t)
     yy, tt = ps.PPT * y, ps.bjd(t)
-    med, mad, red = _dips(yy, win)
+    med, mad, red = _dimmed_epochs(yy, win)
     for a in (ax_full, ax_zoom) if ax_zoom is not None else (ax_full,):
         _points(a, tt, yy, win, red)
         _flux_axis(a, yy, med, mad)
@@ -408,13 +408,13 @@ def draw_light_curve(ax_full, ax_zoom, t, y):
 def _phase(t, y, period):
     win = in_common_windows(t)
     yy = ps.PPT * y
-    med, mad, red = _dips(yy, win)
+    med, mad, red = _dimmed_epochs(yy, win)
     t0 = t[red][np.argmin(yy[red])] if red.any() else t[np.argmin(yy)]
     return ((t - t0) / period + 0.5) % 1.0 - 0.5, yy, win, red, med, mad
 
 
 def draw_fold(ax, t, y, period):
-    """The light curve folded on ``period`` [d], phase 0 at the deepest dip (module docstring)."""
+    """The light curve folded on ``period`` [d], phase 0 at the deepest dimming (module docstring)."""
     phase, yy, win, red, med, mad = _phase(t, y, period)
     _points(ax, phase, yy, win, red)
     _flux_axis(ax, yy, med, mad)
@@ -479,14 +479,14 @@ def pages(c, rows, light, name, s=None, period=None, per_page=PER_PAGE):
 
 
 def draw_coincidences(co: dict) -> None:
-    """kv03: the shared-dip count against its shuffled null; the times most candidates share."""
+    """kv03: the shared-dimming count against its shuffled null; the times most candidates share."""
     import matplotlib.pyplot as plt
     with ps.style():
         fig, (a, b) = plt.subplots(1, 2, figsize=(ps.WIDTH, 3.0), gridspec_kw={"width_ratios": (1, 1.3)})
         edges = np.arange(-0.5, max(co["null"].max(), co["shared"]) + 1.5)
         a.hist(co["null"], bins=edges, color=ps.COLOURS[6], label="Shuffled")
         a.axvline(co["shared"], color=ps.COLOURS[3], lw=2.5, label="Observed")
-        a.set_xlabel("Pairs sharing a dip")
+        a.set_xlabel("Pairs sharing a dimming")
         a.set_ylabel("Shuffles")
         a.legend(frameon=False, loc="upper center")
         tt = np.array([t for t, _ in co["shared_times"]])
@@ -498,8 +498,8 @@ def draw_coincidences(co: dict) -> None:
         b.legend(frameon=False, loc="upper left")
         b.yaxis.set_major_locator(plt.MaxNLocator(integer=True))
         b.set_xlabel(r"Time [BJD$_{\rm TCB}$ $-$ 2\,450\,000]")
-        b.set_ylabel("Candidates dipping")
-        ps.save(fig, "kv03_shared_dips.pdf")
+        b.set_ylabel("Candidates dimming")
+        ps.save(fig, "kv03_shared_dimming.pdf")
 
 
 def draw_eclipse(t, y, period, title) -> None:
@@ -591,7 +591,7 @@ def eb_facts(c, s, tables, found, light) -> list[dict]:
         if not known:
             t, y = light[sid][:2]
             win = in_common_windows(t)
-            _, _, red = _dips(ps.PPT * y, win)
+            _, _, red = _dimmed_epochs(ps.PPT * y, win)
             hours = 24 * f_period(t, ps_["t0"], ps_["period"])
             n_dip, in_box = int(red.sum()), int(np.sum(red & (np.abs(hours) <= 0.6 * 24 * ps_["duration"])))
         out.append({"in_box": in_box, "n_dip": n_dip,
@@ -622,7 +622,7 @@ def _eb_page(facts, light, name) -> None:
             t, y = light[f["source_id"]][:2]
             win = in_common_windows(t)
             yy = ps.PPT * y
-            med, mad, red = _dips(yy, win)
+            med, mad, red = _dimmed_epochs(yy, win)
             t0 = f["t0"] if f["t0"] is not None else t[red][np.argmin(yy[red])]
             phase = ((t - t0) / f["period"] + 0.5) % 1.0 - 0.5
             hours = 24 * f["period"] * phase
@@ -643,7 +643,7 @@ def _eb_page(facts, light, name) -> None:
             else:
                 ptext = (rf"$P$ = {f['period']:.4g} d (best of" + "\n"
                          + f"{f['aliases']}, {f['p_low']:.3g}--{f['p_high']:.3g} d)" + "\n"
-                         + f"{f['in_box']} of {f['n_dip']} dips in eclipse")
+                         + f"{f['in_box']} of {f['n_dip']} dimmings in eclipse")
             b.set_title(ptext, loc="left", fontsize=9)
         axes[-1, 0].set_xlabel("Phase")
         axes[-1, 1].set_xlabel("Hours from mid-eclipse")
@@ -656,7 +656,7 @@ def eb_table(facts) -> None:
     head = [r"\begin{tabular}{rllllrrl}", r"\toprule",
             r"\# & what & DR4's flags & spectroscopic binary & RUWE (DR3) & events & low & $P$ [d] \\", r"\midrule"]
     head[0] = r"\begin{tabular}{rllllrrll}"
-    head[2] = head[2].replace(r"$P$ [d] \\", r"$P$ [d] & dips in eclipse \\")
+    head[2] = head[2].replace(r"$P$ [d] \\", r"$P$ [d] & dimmings in eclipse \\")
     rows = []
     for f in facts:
         p = (f"{f['period']:.5f} (VSX)" if f["known"]

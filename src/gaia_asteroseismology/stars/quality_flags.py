@@ -1,5 +1,5 @@
 """Per-star quality flags for DR4's T1 stars: no colour, unconstrained extinction, and the signs of a blend (PLAN T1.29;
-study 129; the DR4 book's "A star that dips at one scan angle", 2026-12-06).
+study 129; the DR4 book's "A star that dims at one scan angle", 2026-12-06).
 
 A star's (ℓ̂, τ̂) come from the thermometer: T_eff from the RVS/XP spectral fit, A₀ from that fit's E(B−V), L from K_s
 and the parallax. Two kinds of star break this.

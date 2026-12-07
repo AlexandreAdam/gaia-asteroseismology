@@ -6,48 +6,48 @@ Study 125's flag compares each epoch with the neighbouring visits' median, which
 confuse. Here the comparison is with the star's own Gaussian process (Alexandre, 2026-12-04: "we have a model of the
 varying star"): the grid's most probable cell with its Q, s and amplitude fitted on the G epochs (study 112's
 ``fit_nuisances``), the LSP's best point and the stage's recorded instrument (``star_plots.with_noise``) give the covariance C on the star's epochs, and each
-visit is predicted from the others (``visit_residuals``). A model fitted with the dips in takes them as signal, so the
+visit is predicted from the others (``visit_residuals``). A model fitted with the dimmings in takes them as signal, so the
 fit is repeated without the epochs that stand out (|z| > 2.5), up to five times, those epochs also left out of every
-prediction. A dip is an epoch with z < −3. Then the periodic box with its veto (``eclipse_test``): the best period,
-phase and duration whose box holds the most dips and no clearly normal epoch, against 99 shuffles of the residuals;
-an eclipse if the box holds ≥ 3 dips at p ≤ 0.01.
+prediction. A dimming is an epoch with z < −3. Then the periodic box with its veto (``eclipse_test``): the best period,
+phase and duration whose box holds the most dimmings and no clearly normal epoch, against 99 shuffles of the residuals;
+an eclipse if the box holds ≥ 3 dimmings at p ≤ 0.01.
 
 Found (2026-12-04, the grid pilot's 293 fitted stars): 119 epochs below their model and 129 above (z beyond ±3);
-11 stars with three or more dips, 17 with three or more rises; no periodic eclipse. A first version counted epochs and
-shuffled them one by one, and passed four stars, two with every dip in a single visit; counting visits and shuffling
-them whole, none passes. 2032512600523519104 dips by up to ~180 ppt in 14 epochs over several visits, with no period
-from 10 to 1000 d: first read as obscuration, it is a close double in Gaia's images (``scan_angle_dips``, below).
+11 stars with three or more dimmings, 17 with three or more rises; no periodic eclipse. A first version counted epochs and
+shuffled them one by one, and passed four stars, two with every dimming in a single visit; counting visits and shuffling
+them whole, none passes. 2032512600523519104 dims by up to ~180 ppt in 14 epochs over several visits, with no period
+from 10 to 1000 d: first read as obscuration, it is a close double in Gaia's images (``scan_angle_dimming``, below).
 
-Outputs: ``data/eclipse_test/table.csv`` (every star: its dips and rises beyond 3, the box, p, the verdict),
-``data/eclipse_test/png/`` (each star with ≥ 3 dips: its residuals in time and folded on the box's period), figure
-``gpe01`` (the stars' dips against rises, the eclipses marked), numbers ``gpe``.
+Outputs: ``data/eclipse_test/table.csv`` (every star: its dimmings and rises beyond 3, the box, p, the verdict),
+``data/eclipse_test/png/`` (each star with ≥ 3 dimmings: its residuals in time and folded on the box's period), figure
+``gpe01`` (the stars' dimmings against rises, the eclipses marked), numbers ``gpe``.
 
-**The dusty star** (``dusty_star``, Alexandre, 2026-12-04: did the dust affect its fit?): its light curve with the dips
+**The dusty star** (``dusty_star``, Alexandre, 2026-12-04: did the dust affect its fit?): its light curve with the dimmings
 marked, and its G-band likelihood profile in ν_max (x on a grid, u at the best cell, Q, s and the amplitude by maximum
-likelihood) with every epoch and without the dips; figure ``gpe02``, numbers ``gpd``. With the dips the profile rises
+likelihood) with every epoch and without the dimmings; figure ``gpe02``, numbers ``gpd``. With the dimmings the profile rises
 smoothly to the grid's top (29 µHz); without them it is bumpy from 22 µHz to the top (the sampling's aliases), its
 highest point at ~26 µHz and the top within one unit of log-likelihood of it, and both fall by more than five units
-below 20 µHz: the epochs outside the dips set ν_max, the dust only smooths the profile towards the prior's edge. A ~3 M☉ star at the thermometer's L and
+below 20 µHz: the epochs outside the dimmings set ν_max, the dust only smooths the profile towards the prior's edge. A ~3 M☉ star at the thermometer's L and
 T_eff (log L 2.41, 5 141 K, warmer than T1's band) has ν_max ≈ 24 µHz by the scaling relation.
 
 **The dusty star in detail** (``dusty_refit all|clean``, ``dusty_detail``; Alexandre, 2026-12-05: the light curve, the GP
 fit and the likelihood in ν_max under both likelihoods, the corner plots): the grid run locally twice (run
-``dusty-star-v0``, the pilot's options), with every epoch and without the 14 dipped transits; gpe03–gpe05, numbers
-``gpz``. The pipeline's outlier mixture (``mixture_fit``, the likelihood's EM in numpy) puts 12 of the 14 dips in its
+``dusty-star-v0``, the pilot's options), with every epoch and without the 14 dimmed transits; gpe03–gpe05, numbers
+``gpz``. The pipeline's outlier mixture (``mixture_fit``, the likelihood's EM in numpy) puts 12 of the 14 dimmings in its
 outlier component and fits the same amplitude (15 ppt) as without them; the plain Gaussian takes them as signal (45 ppt).
 The two posteriors agree (ν_max 27.0 and 27.2 µHz) and pile against the prior's top at 29 µHz; both grids stopped on
 their time budget. The profile likelihoods, each grid's own best cell on a 0.1 µHz grid, are highest at the top in all
-four cases: gpe02's peak at ~26 µHz came from holding Q, s and the LSP at the dipped fit's best cell, with 0.66 µHz steps.
+four cases: gpe02's peak at ~26 µHz came from holding Q, s and the LSP at the dimmed fit's best cell, with 0.66 µHz steps.
 The dust does not set ν_max; the prior's top does.
 
-**Not dust: a blend** (``scan_angle_dips``, 2026-12-06; figure ``gpe06``, numbers ``gpb``): every dip lasts one transit
+**Not dust: a blend** (``scan_angle_dimming``, 2026-12-06; figure ``gpe06``, numbers ``gpb``): every dimming lasts one transit
 (the other field's transit within 6 h is normal), 11 of 16 fall within 15° of scan angle ±90° (37 % of its transits;
 p = 0.009), their reported errors are 7.8 × the star's median, and every transit carries DR4's colour-problem flag.
 DR4 pairs it with a neighbour, finds two image peaks in 76 % of transits and gives it no BP − RP (study 129's labels).
-2065007945079913728 does the same. The likelihood results above stand: the outlier mixture removes one-transit dips.
+2065007945079913728 does the same. The likelihood results above stand: the outlier mixture removes one-transit dimmings.
 
 Usage: ``python studies/126_eclipse_test.py [N]`` (N: the first N stars, to try); ``python studies/126_eclipse_test.py
-dusty`` (the dusty star); ``scan`` (its scan-angle dips); ``refit all|clean`` then ``detail`` (the dusty star in detail).
+dusty`` (the dusty star); ``scan`` (its scan-angle dimmings); ``refit all|clean`` then ``detail`` (the dusty star in detail).
 """
 from __future__ import annotations
 
@@ -74,14 +74,14 @@ def _s112():
 
 
 ITERATIONS = 5
-K_REFIT = 2.5       # epochs beyond this are left out of the model's refit (dips are still z < −K)
+K_REFIT = 2.5       # epochs beyond this are left out of the model's refit (dimmings are still z < −K)
 
 
 def star_residuals(stage, i, lc) -> dict:
     """The star's covariance at its best cell and its leave-one-visit-out residuals (module docstring), the model
     refitted without the epochs that stand out (|z| > ``K_REFIT`` = 2.5) until they stop changing (``ITERATIONS`` at
-    most): a model fitted with the dips in takes them as signal, its amplitude grown until they look ordinary, and a
-    threshold at 3 leaves the dips at −2.5σ in to keep it grown (2026-12-04, 2032512600523519104: 32 ppt at 3, …)."""
+    most): a model fitted with the dimmings in takes them as signal, its amplitude grown until they look ordinary, and a
+    threshold at 3 leaves the dimmings at −2.5σ in to keep it grown (2026-12-04, 2032512600523519104: 32 ppt at 3, …)."""
     import star_plots as sp
 
     from gaia_asteroseismology.star_inference.eclipse_test import visit_residuals
@@ -128,7 +128,7 @@ def _one(job):
     else:
         row.update({"score": row["dips"], "period": np.nan, "phase": np.nan, "duration": np.nan, "p": 1.0,
                     "eclipse": False})
-    print(f"{sid}: {row['dips']} dips, {row['rises']} rises; box {row['score']} at P {row['period']:.1f} d, "
+    print(f"{sid}: {row['dips']} dimmings, {row['rises']} rises; box {row['score']} at P {row['period']:.1f} d, "
           f"p {row['p']:.3f}{', ECLIPSE' if row['eclipse'] else ''}", flush=True)
     return row
 
@@ -139,9 +139,9 @@ def figure(r, e, sid, path):
     t, y, z = r["t"], r["y"], r["z"]
     with ps.style():
         fig, axs = plt.subplots(2, 1, figsize=(ps.WIDTH, 0.8 * ps.WIDTH))
-        dip = z < -K
+        dimming = z < -K
         axs[0].plot(ps.bjd(t), 1e3 * y, "o", ms=3, color="0.5")
-        axs[0].plot(ps.bjd(t[dip]), 1e3 * y[dip], "o", ms=5, color=ps.COLOURS[3], label=r"dips ($z<-3$)")
+        axs[0].plot(ps.bjd(t[dimming]), 1e3 * y[dimming], "o", ms=5, color=ps.COLOURS[3], label=r"dimmed epochs ($z<-3$)")
         axs[0].set_xlabel(r"BJD$_{\rm TCB}-2\,450\,000$")
         axs[0].set_ylabel(r"$\Delta F/F$ [ppt]")
         axs[0].legend(frameon=False)
@@ -150,8 +150,8 @@ def figure(r, e, sid, path):
             ph = ((t / e["period"]) - e["phase"]) % 1.0
             axs[1].axvspan(0, e["duration"], color=ps.COLOURS[3], alpha=0.15, lw=0)
             axs[1].plot(ph, z, "o", ms=3, color="0.5")
-            axs[1].plot(ph[dip], z[dip], "o", ms=5, color=ps.COLOURS[3])
-            axs[1].set_xlabel(f"Phase at {e['period']:.1f} d (box {e['score']} dips, p {e['p']:.2f})")
+            axs[1].plot(ph[dimming], z[dimming], "o", ms=5, color=ps.COLOURS[3])
+            axs[1].set_xlabel(f"Phase at {e['period']:.1f} d (box {e['score']} dimmings, p {e['p']:.2f})")
         axs[1].axhline(-K, color="k", ls=":", lw=1)
         axs[1].set_ylabel("Residual from the star's model [$\\sigma$]")
         path.parent.mkdir(parents=True, exist_ok=True)
@@ -177,7 +177,7 @@ def summary_figure(rows, write: bool = True):
         ax.set_xlabel(r"Epochs above the model ($z>3$)")
         ax.set_ylabel(r"Epochs below the model ($z<-3$)")
         ax.legend(frameon=False)
-        ps.save(fig, "gpe01_dips_rises.pdf", write)
+        ps.save(fig, "gpe01_dimming_rises.pdf", write)
 
 
 def main(limit=None, write: bool = True):
@@ -330,7 +330,7 @@ def mixture_predict(part, fit, t_star, outliers: bool = True) -> dict:
 
 
 def dusty_star(write: bool = True) -> dict:
-    """The dusty star's light curve and ν_max profile with and without its dips (module docstring)."""
+    """The dusty star's light curve and ν_max profile with and without its dimmings (module docstring)."""
     import matplotlib.pyplot as plt
     import star_plots as sp
 
@@ -343,24 +343,24 @@ def dusty_star(write: bool = True) -> dict:
     lc = sp.with_noise(sp.read_light_curve(s.PILOT / "pilot.h5", DUSTY), stage["attrs"], DUSTY, st["G"][i],
                        st["bp_rp"][i])
     r = star_residuals(stage, i, lc)
-    dip = np.nan_to_num(r["z"]) < -K
+    dimming = np.nan_to_num(r["z"]) < -K
     d = s.grid_draws(stage, i, np.random.default_rng(0))
     top = float(per_day_to_microhertz(10 ** d["cells"]["x_hi"].max()))
     nu = np.linspace(10.0, top, 30)
-    every = numax_profile(lc, d, np.ones(dip.size, bool), nu)
-    clean = numax_profile(lc, d, ~dip, nu)
+    every = numax_profile(lc, d, np.ones(dimming.size, bool), nu)
+    clean = numax_profile(lc, d, ~dimming, nu)
     q = [float(per_day_to_microhertz(10 ** float(st[f"numax_{k}"][i]))) for k in ("16", "50", "84")]   # stored: log₁₀ d⁻¹
     scaling = expected_numax(3.0)
     with ps.style():
         fig, axs = plt.subplots(1, 2, figsize=(ps.WIDTH, 0.5 * ps.WIDTH), gridspec_kw={"width_ratios": [1.3, 1]})
         axs[0].plot(ps.bjd(r["t"]), 1e3 * r["y"], "o", ms=3, color="0.5")
-        axs[0].plot(ps.bjd(r["t"][dip]), 1e3 * r["y"][dip], "o", ms=5, color=ps.COLOURS[3], label="dips")
+        axs[0].plot(ps.bjd(r["t"][dimming]), 1e3 * r["y"][dimming], "o", ms=5, color=ps.COLOURS[3], label="dimmed epochs")
         axs[0].set_xlabel(r"BJD$_{\rm TCB}-2\,450\,000$")
         axs[0].set_ylabel(r"$\Delta F/F$ [ppt]")
         axs[0].legend(frameon=False)
         axs[1].axvspan(q[0], q[2], color="0.85", lw=0, label="grid 68\\,\\%")
         axs[1].plot(nu, every - every.max(), color=ps.COLOURS[3], label="all epochs")
-        axs[1].plot(nu, clean - clean.max(), color=ps.COLOURS[0], label="dips removed")
+        axs[1].plot(nu, clean - clean.max(), color=ps.COLOURS[0], label="dimmings removed")
         axs[1].axvline(scaling, color="k", ls=":", lw=1, label=r"scaling, 3\,M$_\odot$")
         axs[1].set_ylim(-12, 1)
         axs[1].set_xlabel(r"$\nu_{\max}$ [$\mu$Hz]")
@@ -369,7 +369,7 @@ def dusty_star(write: bool = True) -> dict:
         axs[0].set_title(f"Gaia DR4 {DUSTY}")
         fig.tight_layout()
         ps.save(fig, "gpe02_dusty_star.pdf", write)
-    nums = {"gpdDips": str(int(dip.sum())), "gpdDeepest": f"{-1e3 * r['y'][dip].min():.0f}",
+    nums = {"gpdDips": str(int(dimming.sum())), "gpdDeepest": f"{-1e3 * r['y'][dimming].min():.0f}",
             "gpdNumax": f"{q[1]:.1f}", "gpdNumaxLo": f"{q[0]:.1f}", "gpdNumaxHi": f"{q[2]:.1f}",
             "gpdPeakAll": f"{nu[np.argmax(every)]:.1f}", "gpdPeakClean": f"{nu[np.argmax(clean)]:.1f}",
             "gpdTop": f"{top:.0f}", "gpdScaling": f"{scaling:.0f}",
@@ -379,22 +379,22 @@ def dusty_star(write: bool = True) -> dict:
         support.replace_numbers("gpd", nums)
     return nums
 
-DUSTY_RUN = "dusty-star-v0"                 # local: the dusty star's grid with and without its dips (2026-12-05)
+DUSTY_RUN = "dusty-star-v0"                 # local: the dusty star's grid with and without its dimmings (2026-12-05)
 DUSTY_STAGE = {"lsp_bands": 8, "max_minutes": 60.0, "star_minutes": 120.0, "task_minutes": 240.0, "method": "grid",
                "blend_prior": "fixed", "prior": "t1-dr4"}       # the grid pilot's stage, four times its budget
 
 
-def _dip_transits(stage, i, lc, pilot) -> np.ndarray:
+def _dimming_transits(stage, i, lc, pilot) -> np.ndarray:
     """The transit ids of the dusty star's G epochs below its model (z < −3), every band's row of those transits."""
     import h5py
     r = star_residuals(stage, i, lc)
-    dip_t = r["t"][np.nan_to_num(r["z"]) < -K]
+    dimmed_t = r["t"][np.nan_to_num(r["z"]) < -K]
     with h5py.File(pilot) as h:
         src = h["sources/source_id"][()]
         k = int(np.flatnonzero(src == DUSTY)[0])
         s, n = int(h["sources/start"][k]), int(h["sources/count"][k])
         t, tid = h["lightcurves/time"][s:s + n], h["lightcurves/transit_id"][s:s + n]
-    return np.unique(tid[np.isin(t, dip_t)])
+    return np.unique(tid[np.isin(t, dimmed_t)])
 
 
 def write_one_star(src_path, out_path, source_id: int, drop_transits=()):
@@ -423,7 +423,7 @@ def write_one_star(src_path, out_path, source_id: int, drop_transits=()):
 
 
 def dusty_refit(which: str) -> dict:
-    """The grid stage on the dusty star alone, with every epoch (``all``) or without its dipped transits (``clean``),
+    """The grid stage on the dusty star alone, with every epoch (``all``) or without its dimmed transits (``clean``),
     locally under ``data/runs/dusty-star-v0`` with the grid pilot's instrument and prior (``DUSTY_STAGE``)."""
     import star_plots as sp
 
@@ -434,7 +434,7 @@ def dusty_refit(which: str) -> dict:
     pilot = s.PILOT / "pilot.h5"
     stage = ss.read(s.STARS)
     i = int(np.flatnonzero(np.asarray(stage["stars"]["source_id"]) == DUSTY)[0])
-    drop = _dip_transits(stage, i, sp.read_light_curve(pilot, DUSTY), pilot) if which == "clean" else ()
+    drop = _dimming_transits(stage, i, sp.read_light_curve(pilot, DUSTY), pilot) if which == "clean" else ()
     lc_rel = f"{DUSTY_RUN}/lc/{which}.h5"
     write_one_star(pilot, root / lc_rel, DUSTY, drop)
     print(f"{which}: {len(drop)} transits dropped", flush=True)
@@ -449,7 +449,7 @@ def dusty_detail(write: bool = True, reuse: bool = True) -> dict:
     """The dusty star in detail, from the two local grids (``dusty_refit``): gpe03, its light curve with the Gaussian
     process's prediction (mean and 1σ; each grid's best cell, the amplitude refitted under each likelihood) under the
     plain Gaussian with every epoch, under the likelihood's outlier mixture with every epoch (``mixture_predict``), and
-    under the mixture without the dips, the whole span and two zooms on dipped visits; gpe04, ν_max's marginal posterior
+    under the mixture without the dimmings, the whole span and two zooms on dimmed visits; gpe04, ν_max's marginal posterior
     from each grid's cells (the actual likelihood with its outlier mixture, times the prior) beside the profile
     likelihoods in ν_max under both likelihoods (``numax_profiles``); gpe05, the two posteriors' corner plot overlaid
     (ν_max, u, and the LSP's σ_L, ν_L, Q_L; Q, s and the amplitude are profiled inside each cell). Numbers ``gpz``."""
@@ -466,10 +466,10 @@ def dusty_detail(write: bool = True, reuse: bool = True) -> dict:
     lc = sp.with_noise(sp.read_light_curve(s.PILOT / "pilot.h5", DUSTY), base["attrs"], DUSTY, bs["G"][i0],
                        bs["bp_rp"][i0])
     r = star_residuals(base, i0, lc)
-    dip = np.nan_to_num(r["z"]) < -K
+    dimming = np.nan_to_num(r["z"]) < -K
     g = lc["band"] == 0
     runs = support.DATA / "runs" / DUSTY_RUN
-    keeps = {"all": np.ones(dip.size, bool), "clean": ~dip}
+    keeps = {"all": np.ones(dimming.size, bool), "clean": ~dimming}
     fits, draws, quant, top_nu = {}, {}, {}, 0.0
     rng = np.random.default_rng(0)
     for which, keep in keeps.items():
@@ -485,10 +485,10 @@ def dusty_detail(write: bool = True, reuse: bool = True) -> dict:
         top_nu = max(top_nu, float(uhz(10 ** d["cells"]["x_hi"].max())))
     curves = {"gauss-all": ("all", False, ps.COLOURS[3], "Gaussian, every epoch"),
               "mix-all": ("all", True, ps.COLOURS[1], "with outliers, every epoch"),
-              "mix-clean": ("clean", True, ps.COLOURS[0], "with outliers, no dips")}
+              "mix-clean": ("clean", True, ps.COLOURS[0], "with outliers, no dimmings")}
     t, y = r["t"], r["y"]
     span = np.linspace(t.min() - 5, t.max() + 5, 3000)
-    v = np.unique(np.round(t[dip] / 2.0))                       # dipped visits (2-day bins)
+    v = np.unique(np.round(t[dimming] / 2.0))                       # dimmed visits (2-day bins)
     zooms = [(2.0 * c - 40, 2.0 * c + 40) for c in v[:: max(1, len(v) // 2)][:2]]
     preds = {}
     for key, (which, mixed, _, _) in curves.items():
@@ -508,9 +508,9 @@ def dusty_detail(write: bool = True, reuse: bool = True) -> dict:
                 ax.fill_between(ps.bjd(tt), 1e3 * (m - p["sd"]), 1e3 * (m + p["sd"]), color=colour, alpha=0.15, lw=0)
                 ax.plot(ps.bjd(tt), 1e3 * m, color=colour, lw=1.3, label=label if ax is top else None)
             sel = (t >= lo) & (t <= hi)
-            ax.plot(ps.bjd(t[sel & ~dip]), 1e3 * y[sel & ~dip], "o", ms=3, color="0.3")
-            ax.plot(ps.bjd(t[sel & dip]), 1e3 * y[sel & dip], "o", ms=5, mfc="none", color="k",
-                    label="dips" if ax is top else None)
+            ax.plot(ps.bjd(t[sel & ~dimming]), 1e3 * y[sel & ~dimming], "o", ms=3, color="0.3")
+            ax.plot(ps.bjd(t[sel & dimming]), 1e3 * y[sel & dimming], "o", ms=5, mfc="none", color="k",
+                    label="dimmed epochs" if ax is top else None)
             ax.set_xlim(ps.bjd(lo), ps.bjd(hi))
             ax.set_xlabel(r"BJD$_{\rm TCB}-2\,450\,000$")
         top.set_ylabel(r"$\Delta F/F$ [ppt]")
@@ -527,7 +527,7 @@ def dusty_detail(write: bool = True, reuse: bool = True) -> dict:
         else:
             prof = {w: numax_profiles(lc, fits[w][1]["z"], keep, nu_grid) for w, keep in keeps.items()}
         colours = {"all": ps.COLOURS[3], "clean": ps.COLOURS[0]}
-        labels = {"all": "every epoch", "clean": "without the dips"}
+        labels = {"all": "every epoch", "clean": "without the dimmings"}
         expected = {m: expected_numax(m) for m in (2.0, 3.0, 4.0)}
         fig, axs = plt.subplots(1, 3, figsize=(ps.WIDTH, 0.42 * ps.WIDTH), sharex=True)
         bins = np.linspace(5, 30, 51)
@@ -537,7 +537,7 @@ def dusty_detail(write: bool = True, reuse: bool = True) -> dict:
             for name, ls in (("gauss", "-"), ("mixture", "--")):
                 pl = prof[which][name]
                 axs[1].plot(nu_grid, pl - pl.max(), color=colours[which], lw=1.5, ls=ls)
-        for name, ls in (("gauss", "-"), ("mixture", "--")):     # what the dipped epochs cost at each ν_max
+        for name, ls in (("gauss", "-"), ("mixture", "--")):     # what the dimmed epochs cost at each ν_max
             axs[2].plot(nu_grid, prof["all"][name] - prof["clean"][name], color="k", lw=1.5, ls=ls,
                         label="Gaussian" if name == "gauss" else "with outliers")
         for ax in axs:
@@ -548,7 +548,7 @@ def dusty_detail(write: bool = True, reuse: bool = True) -> dict:
         axs[0].set(xlabel=r"$\nu_{\max}$ [$\mu$Hz]", ylabel="Posterior density", title="Posterior")
         axs[1].set(xlabel=r"$\nu_{\max}$ [$\mu$Hz]", ylabel=r"$\ln L - \max\ln L$", title="Profile likelihood")
         axs[2].set(xlabel=r"$\nu_{\max}$ [$\mu$Hz]", ylabel=r"$\Delta\ln L$",
-                   title="What the dips cost")
+                   title="What the dimmings cost")
         axs[0].set_xlim(8, 31)
         axs[0].legend(frameon=False, fontsize="small", loc="upper left", bbox_to_anchor=(-0.02, 1.0))
         axs[2].legend(frameon=False, fontsize="small", loc="lower right")
@@ -575,8 +575,8 @@ def dusty_detail(write: bool = True, reuse: bool = True) -> dict:
             "gpzCleanLo": f"{quant['clean'][0]:.1f}", "gpzClean": f"{quant['clean'][1]:.1f}",
             "gpzCleanHi": f"{quant['clean'][2]:.1f}", "gpzAllStatus": quant["all_status"],
             "gpzCleanStatus": quant["clean_status"], "gpzTop": f"{top_nu:.0f}",
-            "gpzDipsDown": str(int(np.sum(gamma[dip] > 0.5))), "gpzDips": str(int(dip.sum())),
-            "gpzOthersDown": str(int(np.sum(gamma[~dip] > 0.5))),
+            "gpzDipsDown": str(int(np.sum(gamma[dimming] > 0.5))), "gpzDips": str(int(dimming.sum())),
+            "gpzOthersDown": str(int(np.sum(gamma[~dimming] > 0.5))),
             "gpzAmpGauss": f"{1e3 * preds['gauss-all'][(span[0], span[-1])]['amplitude']:.0f}",
             "gpzAmpMix": f"{1e3 * preds['mix-all'][(span[0], span[-1])]['amplitude']:.0f}",
             "gpzAmpClean": f"{1e3 * preds['mix-clean'][(span[0], span[-1])]['amplitude']:.0f}"}
@@ -604,15 +604,15 @@ def dusty_detail(write: bool = True, reuse: bool = True) -> dict:
     return nums
 
 
-SCAN_TWIN = 2065007945079913728                 # the second star whose dips follow the scan angle (2026-12-05)
+SCAN_TWIN = 2065007945079913728                 # the second star whose dimmings follow the scan angle (2026-12-05)
 NEAR_DEG = 15.0                                 # "near ψ = ±90°": within this many degrees
 
 
-def scan_angle_dips(write: bool = True) -> dict:
-    """The dusty star's dips are an artefact of Gaia's images (2026-12-05): for it and ``SCAN_TWIN``, each G epoch
-    against the star's median (ΔF/F), the dips (below −40 ppt), the scan angle ψ of each, its reported error against
+def scan_angle_dimming(write: bool = True) -> dict:
+    """The dusty star's dimmings are an artefact of Gaia's images (2026-12-05): for it and ``SCAN_TWIN``, each G epoch
+    against the star's median (ΔF/F), the dimmings (below −40 ppt), the scan angle ψ of each, its reported error against
     the star's median, and whether the other field's transit of the same visit (within 6 h) is normal. Binomial test:
-    the dips' share within ``NEAR_DEG`` of ψ = ±90° against all its epochs'. Figure gpe06 (ΔF/F against ψ), numbers
+    the dimmings' share within ``NEAR_DEG`` of ψ = ±90° against all its epochs'. Figure gpe06 (ΔF/F against ψ), numbers
     ``gpb``."""
     import h5py
     import matplotlib.pyplot as plt
@@ -629,17 +629,17 @@ def scan_angle_dips(write: bool = True) -> dict:
         t, v, e = cols["time"][m][o], cols["value"][m][o], cols["error"][m][o]
         psi, fl = np.degrees(cols["psi"][m][o]), cols["flag"][m][o]
         y, ee = v / np.median(v) - 1.0, e / v
-        dip = y < -0.04
+        dimming = y < -0.04
         near = np.abs(np.mod(psi, 180.0) - 90.0) < NEAR_DEG
         mate_ok = 0
-        for j in np.flatnonzero(dip):
-            other = (np.abs(t - t[j]) < 0.25) & ~dip & (np.arange(t.size) != j)
+        for j in np.flatnonzero(dimming):
+            other = (np.abs(t - t[j]) < 0.25) & ~dimming & (np.arange(t.size) != j)
             mate_ok += int(other.any())
-        p = binomtest(int((dip & near).sum()), int(dip.sum()), float(near.mean()), alternative="greater").pvalue
-        data[tag] = (psi, y, dip)
-        nums.update({f"gpb{tag}Epochs": str(t.size), f"gpb{tag}Dips": str(int(dip.sum())),
-                     f"gpb{tag}DipsNear": str(int((dip & near).sum())), f"gpb{tag}NearShare": f"{100 * near.mean():.0f}",
-                     f"gpb{tag}P": f"{p:.3f}", f"gpb{tag}ErrRatio": f"{np.median(ee[dip]) / np.median(ee):.1f}",
+        p = binomtest(int((dimming & near).sum()), int(dimming.sum()), float(near.mean()), alternative="greater").pvalue
+        data[tag] = (psi, y, dimming)
+        nums.update({f"gpb{tag}Epochs": str(t.size), f"gpb{tag}Dips": str(int(dimming.sum())),
+                     f"gpb{tag}DipsNear": str(int((dimming & near).sum())), f"gpb{tag}NearShare": f"{100 * near.mean():.0f}",
+                     f"gpb{tag}P": f"{p:.3f}", f"gpb{tag}ErrRatio": f"{np.median(ee[dimming]) / np.median(ee):.1f}",
                      f"gpb{tag}MateNormal": str(mate_ok),
                      f"gpb{tag}ColourFlagShare": f"{100 * np.mean((fl & 128) > 0):.0f}"})
     nums["gpbColourFlagStars"] = str(int(len(np.unique(cols["source_id"][g & ((cols["flag"] & 128) > 0)]))))
@@ -648,16 +648,16 @@ def scan_angle_dips(write: bool = True) -> dict:
     with ps.style():
         fig, axs = plt.subplots(1, 2, figsize=(ps.WIDTH, 0.4 * ps.WIDTH), sharey=True)
         for ax, (tag, sid) in zip(axs, (("Dusty", DUSTY), ("Twin", SCAN_TWIN)), strict=True):
-            psi, y, dip = data[tag]
+            psi, y, dimming = data[tag]
             for c in (-90.0, 90.0):
                 ax.axvspan(c - NEAR_DEG, c + NEAR_DEG, color="0.9", lw=0, zorder=0)
-            ax.plot(psi[~dip], 1e3 * y[~dip], "o", ms=3, color="0.4")
-            ax.plot(psi[dip], 1e3 * y[dip], "o", ms=5, color=ps.COLOURS[3])
+            ax.plot(psi[~dimming], 1e3 * y[~dimming], "o", ms=3, color="0.4")
+            ax.plot(psi[dimming], 1e3 * y[dimming], "o", ms=5, color=ps.COLOURS[3])
             ax.set(xlim=(-180, 180), xticks=(-180, -90, 0, 90, 180), xlabel=r"Scan angle $\psi$ [deg]",
                    title=f"Gaia DR4 {sid}")
         axs[0].set_ylabel(r"$\Delta F/F$ [ppt]")
         fig.tight_layout()
-        ps.save(fig, "gpe06_scan_angle_dips.pdf", write)
+        ps.save(fig, "gpe06_scan_angle_dimming.pdf", write)
     print(nums)
     if write:
         support.replace_numbers("gpb", nums)
@@ -670,7 +670,7 @@ if __name__ == "__main__":
     elif len(sys.argv) > 1 and sys.argv[1] == "detail":
         dusty_detail()
     elif len(sys.argv) > 1 and sys.argv[1] == "scan":
-        scan_angle_dips()
+        scan_angle_dimming()
     elif len(sys.argv) > 2 and sys.argv[1] == "refit":
         print(dusty_refit(sys.argv[2]))
     else:

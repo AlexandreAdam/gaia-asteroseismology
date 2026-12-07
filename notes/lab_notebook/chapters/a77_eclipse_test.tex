@@ -2,7 +2,7 @@
 
 \section{Purpose}\label{sec:a77_purpose}
 Study 125's flag (Chapter~\ref{ch:a76_dips}) compares each epoch with the neighbouring visits' median, which a
-large-amplitude variable's own swings confuse. Alexandre: we have a model of the varying star, so the dips it cannot
+large-amplitude variable's own swings confuse. Alexandre: we have a model of the varying star, so the dimmings it cannot
 explain are the ones to test as eclipses. \textbf{The question}: are any of the grid pilot's stars eclipsing, by the
 standard an eclipse must meet (repeating at one period, never skipping an orbit)?
 
@@ -15,28 +15,28 @@ the epochs outside it,
 \mu_V=C_{VO}C_{OO}^{-1}(y_O-m)+m,\qquad \Sigma_V=C_{VV}-C_{VO}C_{OO}^{-1}C_{OV},\qquad z_i=(y_i-\mu_i)/\sqrt{\Sigma_{ii}},
 \end{equation}
 since a single epoch's leave-one-out is predicted from its own visit's other epochs, and an eclipse covering a visit
-would look normal. A model fitted with the dips in takes them as signal, so it is refitted without the epochs beyond
-$|z|=2.5$, up to five times, those epochs also left out of the predictions. A dip is $z<-3$. A visit with dips is one
+would look normal. A model fitted with the dimmings in takes them as signal, so it is refitted without the epochs beyond
+$|z|=2.5$, up to five times, those epochs also left out of the predictions. A dimming is $z<-3$. A visit with dimmings is one
 event. A periodic box (period 10--1000\,d, duration 5--24\,\% of it, starting at an event) scores the events it holds and
 is vetoed by any epoch in it with $z>-1$; the best score is compared with 99 shuffles of the visits' residual blocks
 among the visits (stopped early once a star fails); an eclipse needs three or more events in the box at $p\le0.01$.
 
 \section{Results}\label{sec:a77_results}
 Of the \gpeStars{} fitted stars, \gpeDips{} epochs fall below their model and \gpeRises{} above ($|z|>3$);
-\gpeThreeDips{} stars have three or more dips, \gpeThreeRises{} three or more rises; \gpeEclipses{} eclipses. The star
-with the most dips, Gaia DR4 \allowbreak{}2032512600523519104, dips by up to $\sim$180\,ppt in 14 epochs, with no period
+\gpeThreeDips{} stars have three or more dimmings, \gpeThreeRises{} three or more rises; \gpeEclipses{} eclipses. The star
+with the most dimmings, Gaia DR4 \allowbreak{}2032512600523519104, dims by up to $\sim$180\,ppt in 14 epochs, with no period
 that holds more than four of its events.
 
 \section{Discussion}\label{sec:a77_discussion}
-The first version counted epochs and shuffled them one by one, and passed four stars at $p=0.01$: two had every dip in a
+The first version counted epochs and shuffled them one by one, and passed four stars at $p=0.01$: two had every dimming in a
 single visit, which one box always holds, and which shuffling single epochs scatters. A visit is one event; counting
-visits and shuffling them whole, none passes. Dips and rises are equally common against the stars' own models, as
-against the visits' medians: no eclipsing population in the pilot. The deepest dipper is aperiodic: a giant behind dust
+visits and shuffling them whole, none passes. Dimmings and rises are equally common against the stars' own models, as
+against the visits' medians: no eclipsing population in the pilot. The deepest dimming star is aperiodic: a giant behind dust
 (an R~CrB-like or a dusty pulsator) rather than a binary, or a binary with a period beyond the mission. The test needs
 an eclipse seen in five or more visits to call it; shorter or rarer eclipses are invisible to Gaia's sampling.
 
 \section{Decisions}\label{sec:a77_decisions}
 \begin{enumerate}[leftmargin=*, itemsep=2pt]
 \item (2026-12-04) The test counts visits, not epochs, and shuffles visits whole.
-\item No grid-pilot star is treated as eclipsing. The deepest dipper is looked at by eye before the law.
+\item No grid-pilot star is treated as eclipsing. The deepest dimming star is looked at by eye before the law.
 \end{enumerate}

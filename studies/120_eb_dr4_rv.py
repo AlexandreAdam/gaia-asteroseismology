@@ -30,12 +30,12 @@ function gives
 an M dwarf, as TESS's depth says (0.30 R☉). #362's (ASAS-SN's 11.21 d) gives M₂ ≈ 0.81 M☉. #66's astrometric and
 spectroscopic orbit (68.6 d) is edge-on within its error: it eclipses if cos i < (R₁+R₂)/r at conjunction,
 r = a (1 − e²)/(1 + e sin ω) (``eclipse_inclination``; R₁+R₂ = ``SUM_RADII`` assumed, no FLAME radius), and TESS has
-never observed it. #362's Gaia dips fall at the mid-eclipse ASAS-SN's epoch and DR4's period predict (``fold_362``,
+never observed it. #362's Gaia dimmings fall at the mid-eclipse ASAS-SN's epoch and DR4's period predict (``fold_362``,
 figure ebo01): no free parameter. ebo02 draws #51 and #362: each orbit to scale (``draw_orbit``), Gaia's and
 TESS's photometry, and both folded on TESS's ephemeris; ``--fetch`` downloads #362's TESS light curves (MAST).
-TESS times each of #362's eclipses with a symmetric dip −d exp(−|(t − t₀)/w|^s) (``eclipse_time``) and fits one period
+TESS times each of #362's eclipses with a symmetric dimming −d exp(−|(t − t₀)/w|^s) (``eclipse_time``) and fits one period
 through both eclipses, t = t₀,k + n P (``tess_eclipses``); DR4's e and ω predict the second eclipse's phase and length
-ratio, (1 + e sin ω)/(1 − e sin ω) (``eclipse_spacing``), checked against TESS's; Gaia's dips are set against TESS's
+ratio, (1 + e sin ω)/(1 − e sin ω) (``eclipse_spacing``), checked against TESS's; Gaia's dimmings are set against TESS's
 eclipse shape at their hours (``tess_numbers``). M₂'s range draws K₁ and e from DR4's errors and M₁ with ``M1_SPREAD`` (assumed). Numbers ``ebo…``.
 
    ======  =========================================================================================
@@ -316,8 +316,8 @@ def eclipse_hours(row: dict, r1: float, m1: float, m2: float) -> float:
 def fold_362(row: dict, m2: float) -> dict:
     """#362's Gaia light curve against ASAS-SN's mid-eclipse time and DR4's period (both from outside Gaia's
     photometry: no free parameter). An epoch is in eclipse within half the predicted length, plus ``MARGIN_HOURS``,
-    plus the period's error times the cycles from ASAS-SN's epoch. The chance that the dips fall there regardless: the
-    windows' mean share of the period, raised to the number of dips in them (binomial)."""
+    plus the period's error times the cycles from ASAS-SN's epoch. The chance that the dimmings fall there regardless: the
+    windows' mean share of the period, raised to the number of dimmings in them (binomial)."""
     from scipy import stats
 
     from gaia_asteroseismology.observations.common_dimming import in_common_windows
@@ -329,13 +329,13 @@ def fold_362(row: dict, m2: float) -> dict:
     dt = 24 * known.f_period(t, t0, period)                             # h from the nearest predicted mid-eclipse
     cycles = np.abs(np.round((t - t0) / period))
     half = hours / 2 + MARGIN_HOURS + 24 * sigma * cycles
-    _, _, dip = known._dips(1e3 * y, in_common_windows(t))
+    _, _, dimming = known._dimmed_epochs(1e3 * y, in_common_windows(t))
     inside = np.abs(dt) <= half
-    share = float(np.mean(2 * half[dip] / (24 * period))) if dip.any() else 0.0
-    n_in = int((dip & inside).sum())
-    return {"t": t, "y": y, "dt": dt, "dip": dip, "inside": inside, "half": half, "hours": hours, "t0": t0,
-            "p_asassn": p_asassn, "cycles": cycles, "n_in": n_in, "n_dip": int(dip.sum()),
-            "chance": float(stats.binom.sf(n_in - 1, int(dip.sum()), share)) if n_in else 1.0}
+    share = float(np.mean(2 * half[dimming] / (24 * period))) if dimming.any() else 0.0
+    n_in = int((dimming & inside).sum())
+    return {"t": t, "y": y, "dt": dt, "dip": dimming, "inside": inside, "half": half, "hours": hours, "t0": t0,
+            "p_asassn": p_asassn, "cycles": cycles, "n_in": n_in, "n_dip": int(dimming.sum()),
+            "chance": float(stats.binom.sf(n_in - 1, int(dimming.sum()), share)) if n_in else 1.0}
 
 
 def draw_fold_362(f: dict) -> None:
@@ -362,21 +362,21 @@ def draw_fold_362(f: dict) -> None:
 
 def fold_numbers(f: dict) -> dict:
     """The fold's numbers for the book (``eboThreeSixtyTwo…``)."""
-    dips = np.flatnonzero(f["dip"])
+    dimmings = np.flatnonzero(f["dip"])
     near = np.flatnonzero(f["inside"] & ~f["dip"])
-    offsets = ", ".join(f"${f['dt'][i]:+.1f}$" for i in dips[np.argsort(f["dt"][dips])])
+    offsets = ", ".join(f"${f['dt'][i]:+.1f}$" for i in dimmings[np.argsort(f["dt"][dimmings])])
     return {"eboThreeSixtyTwoEpochs": len(f["t"]), "eboThreeSixtyTwoDips": f["n_dip"],
             "eboThreeSixtyTwoInEclipse": f["n_in"], "eboThreeSixtyTwoOffsets": offsets,
-            "eboThreeSixtyTwoDeepest": f"{-1e3 * f['y'][dips].min():.0f}" if dips.size else "--",
+            "eboThreeSixtyTwoDeepest": f"{-1e3 * f['y'][dimmings].min():.0f}" if dimmings.size else "--",
             "eboThreeSixtyTwoHours": f"{f['hours']:.1f}", "eboThreeSixtyTwoFoldChance": known.support.sci(f["chance"]),
-            "eboThreeSixtyTwoCycles": f"{f['cycles'][dips].max():.0f}" if dips.size else "--",
+            "eboThreeSixtyTwoCycles": f"{f['cycles'][dimmings].max():.0f}" if dimmings.size else "--",
             "eboThreeSixtyTwoFlatInside": len(near),
             "eboThreeSixtyTwoFlatCycles": ", ".join(dict.fromkeys(f"{f['cycles'][i]:.0f}" for i in near)) or "--",
             "eboThreeSixtyTwoFlatSlack": ", ".join(dict.fromkeys(f"{f['half'][i] - f['hours'] / 2 - MARGIN_HOURS:.1f}" for i in near))
             or "--",
-            "eboThreeSixtyTwoSpan": f"{f['dt'][dips].max() - f['dt'][dips].min():.1f}" if dips.size else "--",
-            "eboThreeSixtyTwoDriftHours": f"{f['half'][dips].max() - f['hours'] / 2 - MARGIN_HOURS:.1f}"
-            if dips.size else "--",
+            "eboThreeSixtyTwoSpan": f"{f['dt'][dimmings].max() - f['dt'][dimmings].min():.1f}" if dimmings.size else "--",
+            "eboThreeSixtyTwoDriftHours": f"{f['half'][dimmings].max() - f['hours'] / 2 - MARGIN_HOURS:.1f}"
+            if dimmings.size else "--",
             "eboMarginHours": f"{MARGIN_HOURS:.0f}"}
 
 
@@ -415,13 +415,13 @@ def tess_light(sid: int):
     return None
 
 
-def dip_shape(x, t0, d, w, s):
+def dimming_shape(x, t0, d, w, s):
     """A symmetric eclipse: −d exp(−|(x − t₀)/w|^s) (depth d, width w, shape s: 2 a Gaussian, larger flatter)."""
     return -d * np.exp(-np.abs((x - t0) / w) ** s)
 
 
 def eclipse_time(t, y, e, guess: float):
-    """One eclipse's mid-time [d] and its error, depth, width and shape (``dip_shape``)
+    """One eclipse's mid-time [d] and its error, depth, width and shape (``dimming_shape``)
     fitted within ``ECLIPSE_WINDOW`` of ``guess`` (started at the faintest point); None unless TESS covers both
     sides."""
     from scipy.optimize import curve_fit
@@ -432,7 +432,7 @@ def eclipse_time(t, y, e, guess: float):
     if min((t[k] < start - 0.03).sum(), (t[k] > start + 0.03).sum()) < 4:
         return None
     try:
-        p, c = curve_fit(dip_shape, t[k], y[k],
+        p, c = curve_fit(dimming_shape, t[k], y[k],
                          p0=[start, -float(y[k].min()), 0.08, 2.0], sigma=e[k], maxfev=20000)
     except RuntimeError:
         return None
@@ -483,8 +483,8 @@ def eclipse_spacing(e, omega_deg):
 def tess_numbers(row: dict, fold: dict, light) -> dict:
     """#362 in TESS (``eboThreeSixtyTwoTess…``): its two eclipses and one period (``tess_eclipses``), against DR4's
     period and what DR4's e and ω predict for the eclipses' spacing and lengths (``eclipse_spacing``, ``DRAWS``
-    draws of e and ω within their errors: 16th–84th percentiles); and Gaia's dips on TESS's ephemeris, the eclipse
-    ASAS-SN's epoch marks, each dip's depth against TESS's eclipse shape at its hour."""
+    draws of e and ω within their errors: 16th–84th percentiles); and Gaia's dimmings on TESS's ephemeris, the eclipse
+    ASAS-SN's epoch marks, each dimming's depth against TESS's eclipse shape at its hour."""
     t0, period, _ = ephemeris("ThreeSixtyTwo", row, light)
     ecl = tess_eclipses(light, float(row["period"]))
     deep = ecl["deep"]
@@ -497,11 +497,11 @@ def tess_numbers(row: dict, fold: dict, light) -> dict:
     from gaia_asteroseismology.conventions import TIME_REFERENCE_JD
     tb = fold["t"] + TIME_REFERENCE_JD - 2_450_000.0
     dt = known.f_period(tb, t0, period)
-    dips = np.flatnonzero(fold["dip"])
-    dips = dips[np.argsort(dt[dips])]
-    cycles = np.abs(np.round((tb[dips] - t0) / period))
+    dimmings = np.flatnonzero(fold["dip"])
+    dimmings = dimmings[np.argsort(dt[dimmings])]
+    cycles = np.abs(np.round((tb[dimmings] - t0) / period))
     k = gaia_kind
-    model = -1e3 * dip_shape(dt[dips], 0.0, ecl["depth"][k], ecl["width"][k], ecl["shape"][k])
+    model = -1e3 * dimming_shape(dt[dimmings], 0.0, ecl["depth"][k], ecl["width"][k], ecl["shape"][k])
     drift = 1440 * np.hypot(ecl["period_error"] * cycles.max(), ecl["t0_error"][k])
     q = lambda x: "--".join(f"{v:.2f}" for v in np.percentile(x, [16, 84]))  # noqa: E731
     return {"eboThreeSixtyTwoTessPeriod": f"{ecl['period']:.6f}",
@@ -515,10 +515,10 @@ def tess_numbers(row: dict, fold: dict, light) -> dict:
             "eboThreeSixtyTwoOrbitPhase": f"{np.median(phase):.2f}", "eboThreeSixtyTwoOrbitPhaseRange": q(phase),
             "eboThreeSixtyTwoOrbitRatio": f"{np.median(ratio):.2f}", "eboThreeSixtyTwoOrbitRatioRange": q(ratio),
             "eboThreeSixtyTwoGaiaEclipse": "shallower" if k != deep else "deeper",
-            "eboThreeSixtyTwoTessOffsets": ", ".join(f"${24 * x:+.1f}$" for x in dt[dips]),
+            "eboThreeSixtyTwoTessOffsets": ", ".join(f"${24 * x:+.1f}$" for x in dt[dimmings]),
             "eboThreeSixtyTwoTessCycles": f"{cycles.min():.0f}--{cycles.max():.0f}",
             "eboThreeSixtyTwoTessMinutes": f"{max(drift, 1.0):.0f}",
-            "eboThreeSixtyTwoGaiaDepths": ", ".join(f"{-1e3 * fold['y'][i]:.0f}" for i in dips),
+            "eboThreeSixtyTwoGaiaDepths": ", ".join(f"{-1e3 * fold['y'][i]:.0f}" for i in dimmings),
             "eboThreeSixtyTwoTessModelDepths": ", ".join(f"{x:.0f}" for x in model)}
 
 
@@ -604,7 +604,7 @@ def draw_systems(rows: list[dict]) -> None:
             o.set_title(rf"\#{row['rank']}", loc="left", fontsize=12)
             tg, yg = gaia[name]
             xg, yy, win = ps.bjd(tg), ps.PPT * yg, in_common_windows(tg)
-            _, _, red = known._dips(yy, win)
+            _, _, red = known._dimmed_epochs(yy, win)
             light = tess_light(sid)
             t0, period, source = ephemeris(name, row, light)
             low = yy.min()
@@ -626,7 +626,7 @@ def draw_systems(rows: list[dict]) -> None:
             a.set_ylabel(ps.FLUX_LABEL)
         from matplotlib.lines import Line2D
         axes[0, 1].legend(handles=[Line2D([], [], ls="", marker="o", ms=4, color=ps.COLOURS[0], label="Gaia"),
-                                   Line2D([], [], ls="", marker="o", ms=5, color=ps.COLOURS[3], label="Gaia dips"),
+                                   Line2D([], [], ls="", marker="o", ms=5, color=ps.COLOURS[3], label="Gaia dimmings"),
                                    Line2D([], [], ls="", marker=".", ms=6, color=ps.COLOURS[6], label="TESS")],
                           loc="center", bbox_to_anchor=(0.5, 0.45), frameon=False, fontsize=9,
                           handletextpad=0.2)

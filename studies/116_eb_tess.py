@@ -4,7 +4,7 @@ Study 116: TESS for the shortlisted eclipse candidates (2026-12-03).
 Gaia caught each candidate's eclipses once to a few times in five years, so their periods are undetermined (study 113:
 HS Cet's single eclipse fits 5 697 periods; #15's allowed periods span 2.2–8.6 d). TESS watches a field for ~27 days at
 a time, every 2 to 30 minutes: an eclipsing binary of a few days shows several eclipses in one sector. For study 113's
-shortlist (35 stars: at least two partner-confirmed dip epochs, at least two events), ``observations.tess``:
+shortlist (35 stars: at least two partner-confirmed dimmed epochs, at least two events), ``observations.tess``:
 
   TIC              the TESS Input Catalog entry nearest DR3's position within 5″ (MAST), its TESS magnitude, its Gaia
                    DR2 id (the match confirmed when it is the star's own) and ``contratio`` (neighbours' flux in a TESS
@@ -19,9 +19,9 @@ scattered light and data gaps make spurious periods, is flagged suspect and not 
 
 **The comparison with Gaia.** For each detection, Gaia's light curve is folded on TESS's period, with its own
 mid-eclipse time from a search at that one period (TESS's epoch cannot be carried over five years of Gaia without its
-own error), and its dip epochs counted inside the eclipse (half TESS's duration plus an hour, at phase 0 or ½: an
+own error), and its dimmed epochs counted inside the eclipse (half TESS's duration plus an hour, at phase 0 or ½: an
 eclipsing binary with alike eclipses is found at half its period). Gaia agrees when at least two, and at least half, of
-its dips fall inside, and that many would fall inside by chance with probability below 1 % (binomial, the windows'
+its dimmings fall inside, and that many would fall inside by chance with probability below 1 % (binomial, the windows'
 share of the phase: at periods under a day they cover most of it). HS Cet is the test: TESS should find VSX's 3.69098 d or half of it.
 
 **How big the stars can be.** A circular orbit of period P around a pair of total mass M has the semi-major axis
@@ -85,7 +85,7 @@ PERIODS = OUT / "periods.npz"
 PER_PAGE = 4
 TESS_ORBIT = 13.7                # d: TESS's orbit, whose scattered light and gaps make spurious periods near it
 SUSPECT = 0.08                   # a detection within this fraction of a grid edge or of TESS_ORBIT is suspect
-MIN_IN_ECLIPSE = 2               # Gaia's dips in TESS's eclipse (and at least half of them) for agreement
+MIN_IN_ECLIPSE = 2               # Gaia's dimmings in TESS's eclipse (and at least half of them) for agreement
 CHANCE = 0.01                    # ... and that many unlikely by chance (binomial, the windows' share of the phase)
 KEPLER_A = 4.2084                # a [R☉] = KEPLER_A (M/M☉)^⅓ (P/d)^⅔: Kepler's third law (215 R☉ per au, 365.25 d)
 G_SUN = 1.32712e20               # m³ s⁻²: G M☉
@@ -166,9 +166,9 @@ def suspect(period: float) -> bool:
 
 def gaia_check(results: dict) -> dict:
     """For each TESS detection: Gaia's light curve folded on TESS's period, its own mid-eclipse time from a search at
-    that one period, and how many of its dip epochs fall within the eclipse (half TESS's duration plus an hour of
+    that one period, and how many of its dimmed epochs fall within the eclipse (half TESS's duration plus an hour of
     either side of it, at phase 0 or ½: an eclipsing binary with alike eclipses is found at half its period).
-    ``agrees`` when at least ``MIN_IN_ECLIPSE`` and at least half of Gaia's dips do, and that many would fall in the
+    ``agrees`` when at least ``MIN_IN_ECLIPSE`` and at least half of Gaia's dimmings do, and that many would fall in the
     windows by chance with probability below ``CHANCE`` (binomial, the windows' share of the phase): at short periods
     the windows cover most of the phase, and agreement there means little."""
     from scipy import stats
@@ -181,7 +181,7 @@ def gaia_check(results: dict) -> dict:
         p, half = results[s]["period"], results[s]["duration"] / 2 + 1 / 24
         t, y, e = light[s]
         win = in_common_windows(t)
-        _, _, red = known._dips(1e3 * y, win)
+        _, _, red = known._dimmed_epochs(1e3 * y, win)
         t0 = _t0_at(t, y, e, p, known.DURATIONS)
         dt = known.f_period(t, t0, p)
         dt_half = known.f_period(t, t0 + p / 2, p)
@@ -214,13 +214,13 @@ def draw(rows, s, results, tic, check) -> None:
                 a.set_ylim(np.percentile(yy, 0.05) * 1.2, max(np.percentile(yy, 99.9) * 1.5, 5))
                 tg, yg = gaia[sid]
                 win = in_common_windows(tg)
-                med, mad, red = known._dips(ps.PPT * yg, win)
+                med, mad, red = known._dimmed_epochs(ps.PPT * yg, win)
                 phg = ((tg - check[sid]["t0_gaia"]) / r["period"] + 0.5) % 1 - 0.5
                 known._points(b, phg, ps.PPT * yg, win, red)
                 known._flux_axis(b, ps.PPT * yg, med, mad)
                 b.set_xlim(-0.5, 0.5)
                 ck = check[sid]
-                agree = (f"{ck['in_eclipse']} of {ck['dips']} dips in eclipse" + "\n"
+                agree = (f"{ck['in_eclipse']} of {ck['dips']} dimmings in eclipse" + "\n"
                          + f"(chance {ck['chance']:.2g}: " + ("agrees)" if ck["agrees"] else "not significant)"))
                 a.set_title(rf"\#{s['rank'][i]}  TIC {int(tic['ID'][j])}, $G$ {s['G'][i]:.1f}" + "\n"
                             + rf"TESS: $P$ = {r['period']:.5f} d, {r['sectors']} sectors" + "\n"
@@ -272,7 +272,7 @@ def draw_overlay(s, results, tic) -> None:
             ee = np.concatenate([x["err"] for x in lcs]) if lcs else np.zeros(0)
             tg, yg, eg = gaia[sid]
             win = in_common_windows(tg)
-            med, mad, red = known._dips(ps.PPT * yg, win)
+            med, mad, red = known._dimmed_epochs(ps.PPT * yg, win)
             # left: one time axis, BJD − 2 450 000
             xb, yb = _binned(tt + 7000.0, yy, 30 / 1440)
             a.plot(xb, yb, ".", ms=1.5, color=ps.COLOURS[6], rasterized=True, label="TESS (30 min)")

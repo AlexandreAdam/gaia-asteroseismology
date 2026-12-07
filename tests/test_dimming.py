@@ -1,4 +1,4 @@
-"""One-sided dips (``observations.dips``, tasks ``dip-flags``): a planted eclipse is flagged clear, symmetric
+"""One-sided dimming (``observations.dimming``, tasks ``dip-flags``): a planted eclipse is flagged clear, symmetric
 variability and large-amplitude sinusoids are not; the running median follows a slow trend; the tasks run on the
 simulated campaign's clean files."""
 import json
@@ -7,7 +7,7 @@ import numpy as np
 import pytest
 from test_dr4_campaign import project, run_campaign  # noqa: F401  (the fixture and the campaign's driver)
 
-from gaia_asteroseismology.observations import dips
+from gaia_asteroseismology.observations import dimming
 
 
 def _times(rng, visits=40):
@@ -21,8 +21,8 @@ def test_an_eclipse_is_flagged_clear():
     y = rng.normal(0, 1e-3, t.size)
     period, width = 37.3, 3.0                     # days: ~8 % of the epochs fall in eclipse
     y[(t % period) < width] -= 0.02
-    r = dips.one_sided(t, y)
-    assert r["flag"] == dips.FLAGS["clear"] and r["n_low"] >= 5 and r["deepest"] < -0.015 and r["mirror"] == 0
+    r = dimming.one_sided(t, y)
+    assert r["flag"] == dimming.FLAGS["clear"] and r["n_low"] >= 5 and r["deepest"] < -0.015 and r["mirror"] == 0
 
 
 def test_symmetric_variability_is_not_flagged():
@@ -31,16 +31,16 @@ def test_symmetric_variability_is_not_flagged():
     for _ in range(300):
         t = _times(rng)
         y = 0.05 * np.sin(2 * np.pi * t / 400.0) + rng.standard_t(3, t.size) * 1e-3   # an LSP and heavy tails
-        flags.append(dips.one_sided(t, y)["flag"])
+        flags.append(dimming.one_sided(t, y)["flag"])
     flags = np.array(flags)
-    assert np.mean(flags == dips.FLAGS["clear"]) < 0.01 and np.mean(flags == dips.FLAGS["candidate"]) < 0.05
+    assert np.mean(flags == dimming.FLAGS["clear"]) < 0.01 and np.mean(flags == dimming.FLAGS["candidate"]) < 0.05
 
 
 def test_the_running_median_follows_a_slow_trend():
     t = np.linspace(0, 1000, 400)
     y = 1e-5 * t
-    r = dips.residuals(t, y)
-    assert np.nanmax(np.abs(r)) < 0.0015 and np.isnan(dips.residuals(np.array([0.0, 100.0]), np.zeros(2))).all()
+    r = dimming.residuals(t, y)
+    assert np.nanmax(np.abs(r)) < 0.0015 and np.isnan(dimming.residuals(np.array([0.0, 100.0]), np.zeros(2))).all()
 
 
 @pytest.mark.slow

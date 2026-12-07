@@ -84,7 +84,7 @@ their binary label, not their S/N:
 
 | | Step | Where | Notes |
 |---|---|---|---|
-| 1 | **Labels for all of T1** (**built** 2026-12-05, study 129, `studies/129_binarity_labels.py`): `t1-ids` writes thermometer v5's T1 stars outside the held-out sky; `mirror-match` reads `AllSourceRvs`, `AllSourceFlags` and `GaiaSourceWithRv` for 34 columns (the robust RV scatter against its expected size, RV against scan angle, RUWE, the image fit's diagnostics), and every column of the small tables (DR4's orbits, masses, accelerations, RVS-only orbits, the LPV table with its photometric and RV periods, RV variability statistics, eclipsing-binary models); a `named` stage adds the epoch RVs of the two scan-angle dippers. A check run (`dr4-binarity-labels-check`: one task a stage, two cells each, `--max-cells 2`; worst 6.25 CPU-hours) measures the cost before the full run (placeholder 84 tasks, 162 CPU-hours) is sized | rusty, genx | GaiaSource is read column by column; the orbit tables are small |
+| 1 | **Labels for all of T1** (**built** 2026-12-05, study 129, `studies/129_binarity_labels.py`): `t1-ids` writes thermometer v5's T1 stars outside the held-out sky; `mirror-match` reads `AllSourceRvs`, `AllSourceFlags` and `GaiaSourceWithRv` for 34 columns (the robust RV scatter against its expected size, RV against scan angle, RUWE, the image fit's diagnostics), and every column of the small tables (DR4's orbits, masses, accelerations, RVS-only orbits, the LPV table with its photometric and RV periods, RV variability statistics, eclipsing-binary models); a `named` stage adds the epoch RVs of the two scan-angle dimming stars. A check run (`dr4-binarity-labels-check`: one task a stage, two cells each, `--max-cells 2`; worst 6.25 CPU-hours) measures the cost before the full run (placeholder 84 tasks, 162 CPU-hours) is sized | rusty, genx | GaiaSource is read column by column; the orbit tables are small |
 | 2 | **Choose the sample** (binaries, strong LSPs, controls) from step 1 and the thermometer; the dusty star added | local | a few thousand stars of each kind; the numbers set by step 1's counts |
 | 3 | **Epoch RVs** for the sample, from `Spectroscopy/RvsEpochParametersSingle` and `…Double` (`mirror-match`, every column) | rusty, genx | columns from the footer survey |
 | 4 | **The stage on the sample:** `pilot-select --source-ids` as study 127, then the NPE stage (dr4-npe-pilot-v1's head and instrument), the grid on a share as a check | rusty, GPU for NPE | cost from the NPE pilot's per-star time |
@@ -100,10 +100,10 @@ their binary label, not their S/N:
   read on all methods: 1.07, 13.4 %, 9.2 %, 15.5 %.)
 - **DR4's `non_single_star` is set for 96 731 (13.5 %).** The orbit tables will say how many of those are orbits and
   of which kind.
-- **Blends are rare in T1 but common among the dip flag's clear stars.** RUWE > 1.4: 2.2 % of T1 against 27.7 % of
+- **Blends are rare in T1 but common among the dimming flag's clear stars.** RUWE > 1.4: 2.2 % of T1 against 27.7 % of
   the 188 clear stars; two image peaks in > 10 % of transits: 0.9 % against 23.9 %; either, 37 %. RV scatter over 3 × its
-  errors (method 1): 20.6 % of the clear stars against 10.7 % of T1. So over a third of the dip flag's clear stars look like close
-  doubles in Gaia's images, as the two scan-angle dippers turned out to be: the dip flag needs a blend guard before
+  errors (method 1): 20.6 % of the clear stars against 10.7 % of T1. So over a third of the dimming flag's clear stars look like close
+  doubles in Gaia's images, as the two scan-angle dimming stars turned out to be: the dimming flag needs a blend guard before
   any of its stars is read as obscured or eclipsed.
 
 ## The quality flags (built 2026-12-06)
@@ -114,7 +114,7 @@ refuses a missing merge). The bits are no colour (the RVS/XP fit used neither XP
 σ(A₀) > 1 mag, RUWE > 1.4, two image peaks in > 10 % of transits, and a DR4 resolved pair. The catalogue leaves out the
 first two (26 stars of 714 038; the 11 without colour among them). The law (study 84, `population-fit --quality`, and
 the predictive check) leaves out the first four (resolved pairs only if their photometry is affected, to check): 18 931 stars (2.7 %) before the resolved pairs, which wait for v0's orbit
-merge. The dip flag's summary (`dip-flags-summary --quality`) keeps each star's flags and counts the unflagged. The
+merge. The dimming flag's summary (`dip-flags-summary --quality`) keeps each star's flags and counts the unflagged. The
 flags cover T1 outside the held-out sky; the held-out stars need theirs before the unveil.
 
 ## RVs from the co-added spectrum (2026-12-06)

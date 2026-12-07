@@ -22,7 +22,7 @@ conditions, ``REHEARSAL``): per star the weighted mean of each z less the head's
 x and the share of the proposal's draws within two of those widths of its mean, the effective draws, k̂, the share
 not flagged and the G rows' median error (numbers ``npfDr…``, ``npfReh…``).
 
-An approximation for the eye, like ``star_plots``: one band, no band offsets, outliers or blend terms. The common-dip
+An approximation for the eye, like ``star_plots``: one band, no band offsets, outliers or blend terms. The common-dimming
 windows are shaded (dropped from this run's light curves, widened, study 110).
 
 Outputs: ``data/npe_pilot_first_look/png/NNN_<source_id>.png`` for every star, ordered by log₁₀(ν_max / ν_max,exp),

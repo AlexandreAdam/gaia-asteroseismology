@@ -184,7 +184,7 @@ resolved pair & in DR4's multiplicity table & \bqfPair{} (\bqfPairShare\,\%) & r
 A star without colour has $T_{\rm eff}$ from the RVS spectrum alone and an unconstrained $E(B-V)$, so $\hat\ell$ and
 $\hat\tau$ are guesses: such a star cannot enter a catalogue of $(L,T_{\rm eff},\nu_{\max})$. Its light curve can still be
 fitted, and its $\nu_{\max}$ is kept as a measurement without a place on the H--R diagram. The law (study 84,
-\code{population-fit --quality}) and the dip flag's summary read the same file.
+\code{population-fit --quality}) and the dimming flag's summary read the same file.
 
 \paragraph{What DR4's binary tables hold for T1.} \bqfOrbits{} orbit solutions on \bqfOrbitStars{} stars
 (\bqfOrbitShare\,\%): \bqfAstroSpectro{} astrometric orbits with a spectroscopic one (AstroSpectroSB1), \bqfOrbital{}
@@ -273,7 +273,7 @@ So the plan:
 \item \emph{Model rather than cut, later.} The flux share as a nuisance, $L_{\rm obs}=L(1+f)$ with the amplitude diluted
   by $1/(1+f)$, $f\ge0$ with a prior from the flags, and the scan-angle blend columns already in the likelihood. A blend
   component in the population model (T1.13's contamination) would then replace the hard cut.
-\item \emph{Guard the dip flag.} Over a third of its clear stars look blended (\S\ref{sec:drb_blended_star}): no dip is
+\item \emph{Guard the dimming flag.} Over a third of its clear stars look blended (\S\ref{sec:drb_blended_star}): no dimming is
   read as an eclipse or obscuration while the star carries a blend sign or DR4's colour-problem flag.
 \item \emph{The held-out sky} needs its flags before the unveil; the same task runs on its stars then.
 \end{enumerate}
@@ -882,7 +882,7 @@ classifier, the eclipsing-binary models or the alerts.
 \centering
 \drbFigure{1}{dr35_dr4_flags}
 \caption{dr35, DR4's own flags on the stars that are not quiet, by study 108's kind and for study 110's eclipse
-candidates (its ``dips''): the share DR4 calls possibly variable (\texttt{phot\_variable\_flag}), the share it marks
+candidates (its ``dimmings''): the share DR4 calls possibly variable (\texttt{phot\_variable\_flag}), the share it marks
 as a non-single star (\texttt{non\_single\_star} $> 0$), and the share in a crowded environment (\texttt{sea\_env\_flag}
 $> 0$). The number of stars under each group.}\label{fig:drb_dr4_flags}
 \end{figure}
@@ -1485,7 +1485,7 @@ higher-frequency feature, the LSP taking the oscillations' power, or grids not y
 since: the red giants' white noise is underestimated by 1.5--9 times, and the excess follows colour
 (Sec.~\ref{sec:drb_white_noise}). The law on this pilot
 (\code{dr4-law-v1}) waits on the answer; it is biased by the S/N selection in any case. Eclipses do not explain it
-(Sec.~\ref{sec:drb_dips}).
+(Sec.~\ref{sec:drb_dimming}).
 
 \section{The network against the grid: NPE pilot v1 (2026-12-05)}\label{sec:drb_npe_pilot_v1}
 \code{dr4-npe-pilot-v1} ran study 119's unguided network (500k steps, prior \code{t1-dr4}) on the grid pilot's stars,
@@ -1569,15 +1569,15 @@ calling such stars undetected. Until it is understood, $\nu_{\max}$ above about 
 posterior median with its 68\,\% interval; black squares, each $\nu_{\max}$ bin's median; dashed, equality.}
 \end{figure}
 
-\section{Dips and eclipses in the giants (studies 125, 126, 2026-12-04)}\label{sec:drb_dips}
+\section{Dimming and eclipses in the giants (studies 125, 126, 2026-12-04)}\label{sec:drb_dimming}
 \paragraph{The question.} An eclipse, or a cloud of dust passing in front of the star, only dims it. With a few tens to
 a hundred sparse epochs, a few epochs in eclipse are sharp one-sided features that a Gaussian process could take as
 high-frequency power, and so pull $\nu_{\max}$ up. The likelihood's outlier mixture absorbs one deep epoch, and the LSP
-term absorbs a binary's smooth ellipsoidal swing, but repeated dips of tens of ppt might not be absorbed. A giant's own
+term absorbs a binary's smooth ellipsoidal swing, but repeated dimmings of tens of ppt might not be absorbed. A giant's own
 variability (oscillations, granulation, a long secondary period) goes up as often as down about its slow trend, and the
 flag uses that asymmetry.
 
-\subsection{The dip flag (study 125, \code{observations.dips})}
+\subsection{The dimming flag (study 125, \code{observations.dimming})}
 For one star's G-band epochs $(t_i, y_i)$, each flux relative to the star's median:
 \begin{enumerate}
 \item \emph{A baseline from the neighbouring visits.} Gaia sees a star in visits of a few transits over a couple of
@@ -1630,10 +1630,10 @@ so the purity cannot be estimated this way. All of the flag's stars are consiste
 residuals are not symmetric: something makes bright excursions commoner than faint ones. The mirror's stars are
 concentrated at the bright end (\dpvMirrorBright{} per $10^4$ at $G<11$ against \dpvMirrorFaint{} at $11<G<13$), while
 the flag's are not (\dpvClearBright{} against \dpvClearFaint{}). The flag's clear stars still differ from the
-population as eclipsing or obscured giants would: they dip deeper (median deepest residual $-\dpvDepthClear$\,ppt
+population as eclipsing or obscured giants would: they dim deeper (median deepest residual $-\dpvDepthClear$\,ppt
 against $-\dpvDepthAll$ for all of T1) and are bluer (median $BP-RP$ \dpvColourClear{} against \dpvColourAll{}). The
 median clear star has \dpvLowClear{} epochs below, the median mirror star \dpvHighMirror{} above.
-\item \emph{Planted signals (\code{tests/test\_dips.py}).} On Gaia-like sampling (a visit every $\sim$45 days, a few
+\item \emph{Planted signals (\code{tests/test\_dimming.py}).} On Gaia-like sampling (a visit every $\sim$45 days, a few
 transits over two days). A planted eclipse of 20\,ppt (period 37.3\,d, 3\,d long, about 8\,\% of the epochs in
 eclipse) under 1\,ppt of noise is flagged clear, and its mirror is not. The false-positive test: 300 simulated stars
 with a 50\,ppt, 400\,d long secondary period and heavy-tailed noise (Student's $t$ with three degrees of freedom,
@@ -1643,14 +1643,14 @@ bound the rate for symmetric variability with heavy tails, not for real giants, 
 \item \emph{Against each star's own model (study 126, below).} The baseline is a median, which a large-amplitude
 variable's own swings confuse. The Gaussian-process test predicts each visit from the others with the star's fitted
 model and so knows which excursions the star's variability explains. On the grid pilot's \dpvGridStars{} fitted stars
-the flag picks \dpvGridFlagged{} star, and the Gaussian-process test independently finds three or more dips in
+the flag picks \dpvGridFlagged{} star, and the Gaussian-process test independently finds three or more dimmings in
 \dpvGridFlaggedGP{} of them (the blended star below); the mirror picks \dpvGridMirror{}, which has three or more rises
 against its model in \dpvGridMirrorRises{} case. The Gaussian-process test, at $3\sigma$ from a model rather than
-$4$ robust scales from a median, finds \dpvGridGPDips{} stars with three or more dips: the flag is the stricter of the
+$4$ robust scales from a median, finds \dpvGridGPDips{} stars with three or more dimmings: the flag is the stricter of the
 two, and on the pilot it raises no star the model does not also see.
-\item \emph{Periodicity against shuffles (study 126).} Dips that repeat at one period are an eclipse; dips that do not
+\item \emph{Periodicity against shuffles (study 126).} Dimmings that repeat at one period are an eclipse; dimmings that do not
 are obscuration, spots or noise. The best periodic box's score is compared with the same search on 99 shuffles of
-whole visits, which keep the dips and their clumping within visits and destroy only their timing, giving each star
+whole visits, which keep the dimmings and their clumping within visits and destroy only their timing, giving each star
 a false-alarm probability (equation below). This is the false-positive control for the word \emph{eclipse}; the flag
 itself only says \emph{one-sided}.
 \end{enumerate}
@@ -1666,11 +1666,11 @@ is predicted from the epochs $O$ outside it:
 z_i = (y_i-\mu_i)/\sqrt{\Sigma_{ii}}\quad(i\in V).
 \end{equation}
 Leaving one epoch out would not do: an eclipse covering a visit would be predicted from its own visit's dimmed epochs.
-A model fitted with the dips in takes them as signal and grows its amplitude until they look ordinary, so the fit is
+A model fitted with the dimmings in takes them as signal and grows its amplitude until they look ordinary, so the fit is
 repeated without the epochs beyond $|z|>2.5$, which are also left out of every prediction, until the set stops
-changing (five passes at most). A dip is $z_i<-3$.
+changing (five passes at most). A dimming is $z_i<-3$.
 
-Then a periodic box with a veto. Each visit with dips is one event, however many of its epochs dip. For each duration
+Then a periodic box with a veto. Each visit with dimmings is one event, however many of its epochs dim. For each duration
 $q=0.05\times1.25^k$ (a fraction of the period, $k=0\ldots7$: a giant's eclipse lasts $q\approx R/\pi a\gtrsim0.05$)
 and each trial period from 10 to 1\,000\,d, a box starts at each event's phase. It is allowed only if no epoch inside
 it has $z_i>-1$ (an eclipse cannot skip an orbit), and it scores the events it holds. The statistic $S$ is the best
@@ -1680,18 +1680,18 @@ each visit's block of $z$ moved whole to another visit's times:
 p = \frac{1+\#\{S_{\rm shuffled}\ge S\}}{1+n_{\rm shuffles}},\qquad n_{\rm shuffles}=99,
 \end{equation}
 stopped as soon as $p$ can no longer reach 0.01. An eclipse is $S\ge3$ visits at $p\le0.01$. (A first version counted
-epochs and shuffled them one by one; it passed two stars whose every dip lay in one visit.)
+epochs and shuffled them one by one; it passed two stars whose every dimming lay in one visit.)
 
 Of \gpeStars{} stars: \gpeDips{} epochs below their model and \gpeRises{} above, \gpeThreeDips{} stars with three or
-more dips, \gpeEclipses{} periodic eclipses. The deepest dipper has no period from 10 to 1\,000\,d: a giant behind dust
+more dimmings, \gpeEclipses{} periodic eclipses. The deepest dimming star has no period from 10 to 1\,000\,d: a giant behind dust
 rather than a binary.
 
-\subsection{A star that dips at one scan angle: a blend, not dust}\label{sec:drb_blended_star}
- Gaia DR4 2032512600523519104 dips \gpdDips{} times below its model, down to $-\gpdDeepest$\,ppt, scattered over five
+\subsection{A star that dims at one scan angle: a blend, not dust}\label{sec:drb_blended_star}
+ Gaia DR4 2032512600523519104 dims \gpdDips{} times below its model, down to $-\gpdDeepest$\,ppt, scattered over five
 years with no period (figure gpe03). One-sided, aperiodic dimming over years first read as dust passing in front of the
-star. It is not: the dips are an artefact of Gaia's images of a close double.
+star. It is not: the dimmings are an artefact of Gaia's images of a close double.
 
-\paragraph{What the dips are (gpe06).} Against the star's median, \gpbDustyDips{} of its \gpbDustyEpochs{} G transits lie
+\paragraph{What the dimmings are (gpe06).} Against the star's median, \gpbDustyDips{} of its \gpbDustyEpochs{} G transits lie
 below $-40$\,ppt.
 \begin{itemize}
 \item \emph{Each lasts one transit.} For all \gpbDustyMateNormal{} of them, a transit through the other field of view
@@ -1709,16 +1709,16 @@ below $-40$\,ppt.
   a close orbit.
 \end{itemize}
 When Gaia scans across the pair the fit of the star's image fails for that transit, and the flux comes out low. A second
-pilot star, Gaia DR4 2065007945079913728, does the same: \gpbTwinDipsNear{} of its \gpbTwinDips{} dips near
+pilot star, Gaia DR4 2065007945079913728, does the same: \gpbTwinDipsNear{} of its \gpbTwinDips{} dimmings near
 $\psi=\pm90^\circ$ ($p=\gpbTwinP$), the same flag on every transit, RUWE \bnlTwinRuwe{}, two peaks in
 \bnlTwinMultiPeak\,\% of transits, flagged \code{blended}, and RVs as steady as their errors
 (\bnlTwinRvScatter{} against \bnlTwinRvError\,km\,s$^{-1}$). With no measured colour, thermometer v5's $\log L=2.41$,
 5\,141\,K and $A_0=0$ for the first star rest on inputs DR4 itself could not measure; its mass and expected $\nu_{\max}$
 are not known.
 
-\paragraph{Blends among the dip flag's stars.} Study 129 read DR4's image and RV diagnostics for all \bnlStars{} T1 stars
+\paragraph{Blends among the dimming flag's stars.} Study 129 read DR4's image and RV diagnostics for all \bnlStars{} T1 stars
 outside the held-out sky. RUWE above 1.4 marks \bnlRuwe\,\% of them, two image peaks in more than 10\,\% of transits
-\bnlMultiPeak\,\%. Among the dip flag's \bnlClear{} clear stars (\S\ref{sec:drb_dips}) the shares are \bnlClearRuwe\,\%
+\bnlMultiPeak\,\%. Among the dimming flag's \bnlClear{} clear stars (\S\ref{sec:drb_dimming}) the shares are \bnlClearRuwe\,\%
 and \bnlClearMultiPeak\,\%, and \bnlClearBlend\,\% show one or the other. Of those with velocities from single
 transits (DR4's RV method 1; \bnlClearMethodTwo\,\% of the clear stars have only the co-added spectrum's),
 \bnlClearRvOverThree\,\% have an RV scatter over three times its errors, against \bnlRvOverThree\,\% of T1's
@@ -1726,22 +1726,22 @@ transits (DR4's RV method 1; \bnlClearMethodTwo\,\% of the clear stars have only
 one-sided look like close doubles in Gaia's images. The flag needs a blend guard (RUWE, the multi-peak fraction, DR4's
 resolved pairs, the colour-problem flag) before any of its stars is read as eclipsed or obscured.
 
-\paragraph{What the likelihood did with the dips.} The question asked of the first reading still has an answer: do
-deep one-transit dips move $\nu_{\max}$? We ran the grid on the star twice (study 126, \code{dusty\_refit}; the pilot's
-stage options, prior and instrument), with every epoch and without the \gpdDips{} dipped transits, and compared the plain
+\paragraph{What the likelihood did with the dimmings.} The question asked of the first reading still has an answer: do
+deep one-transit dimmings move $\nu_{\max}$? We ran the grid on the star twice (study 126, \code{dusty\_refit}; the pilot's
+stage options, prior and instrument), with every epoch and without the \gpdDips{} dimmed transits, and compared the plain
 Gaussian likelihood with the pipeline's, with its outlier mixture (a Cauchy of width $\max(10\sigma,o_{\min})$ at rate
-$\varepsilon$; \S\ref{sec:drb_dip_likelihood}).
+$\varepsilon$; \S\ref{sec:drb_dimming_likelihood}).
 
 \paragraph{The light curve (gpe03).} Each curve is the Gaussian process's prediction at the grid's best cell, its
-amplitude refitted under that likelihood. The Gaussian, given every epoch, takes the dips as signal: its amplitude
-rises to \gpzAmpGauss\,ppt (against \gpzAmpClean\,ppt without the dips), its offset falls, and its mean
-swings down into each dipped visit. The mixture, given every epoch, puts \gpzDipsDown{} of the \gpdDips{} dips in its
+amplitude refitted under that likelihood. The Gaussian, given every epoch, takes the dimmings as signal: its amplitude
+rises to \gpzAmpGauss\,ppt (against \gpzAmpClean\,ppt without the dimmings), its offset falls, and its mean
+swings down into each dimmed visit. The mixture, given every epoch, puts \gpzDipsDown{} of the \gpdDips{} dimmings in its
 outlier component ($\gamma>0.5$; no other epoch), and its amplitude (\gpzAmpMix\,ppt) and prediction are those of the
-fit without the dips: in gpe03 its curve lies under the clean one. The two dips it keeps are the shallowest
+fit without the dimmings: in gpe03 its curve lies under the clean one. The two dimmings it keeps are the shallowest
 ($-44$\,ppt) and the shallower of a visit's two ($-86$\,ppt beside $-171$).
 
 \paragraph{The posterior (gpe04, left; gpe05).} The pipeline's grids give $\nu_{\max}=\gpzAll$
-(\gpzAllLo--\gpzAllHi)\,$\mu$Hz with every epoch and \gpzClean{} (\gpzCleanLo--\gpzCleanHi)\,$\mu$Hz without the dips: the
+(\gpzAllLo--\gpzAllHi)\,$\mu$Hz with every epoch and \gpzClean{} (\gpzCleanLo--\gpzCleanHi)\,$\mu$Hz without the dimmings: the
 same, as the light curve said. The corner plot of $\nu_{\max}$, $u$ and the LSP's three parameters (Q, s and the
 amplitude are fitted inside each cell, so they have no marginal of their own) overlays the two almost exactly: the dust
 move none of them. Both posteriors pile against the grid's top at \gpzTop\,$\mu$Hz, the edge of the T1 prior, and both
@@ -1749,26 +1749,26 @@ grids stopped on their time budget (status \code{\gpzAllStatus}) rather than set
 
 \paragraph{The likelihood in $\nu_{\max}$ (gpe04, right).} The profile likelihood: $\nu_{\max}$ on a 0.1\,$\mu$Hz grid,
 $u$, Q, s and the LSP at each grid's own best cell, the amplitude refitted at every point. All four profiles (two
-likelihoods, with and without the dips) are highest at the top, \gpzProfCleanGauss\,$\mu$Hz, and climb towards it from
+likelihoods, with and without the dimmings) are highest at the top, \gpzProfCleanGauss\,$\mu$Hz, and climb towards it from
 about 22\,$\mu$Hz, with shallow bumps (\gpzProfCleanGaussSecond\,$\mu$Hz, \gpzProfCleanGaussSecondDrop{} below the top,
-for the Gaussian without the dips). Below 20\,$\mu$Hz they fall: by \gpzProfCleanGaussAtTwenty{} units at 20\,$\mu$Hz under
+for the Gaussian without the dimmings). Below 20\,$\mu$Hz they fall: by \gpzProfCleanGaussAtTwenty{} units at 20\,$\mu$Hz under
 the Gaussian, only \gpzProfCleanMixAtTwenty{} under the mixture, whose outlier component lets a lower $\nu_{\max}$ off its
-worst-fitting epochs. \emph{A correction:} gpe02 (the first look) showed the profile without the dips peaking at
+worst-fitting epochs. \emph{A correction:} gpe02 (the first look) showed the profile without the dimmings peaking at
 \gpdPeakClean\,$\mu$Hz, near the scaling relation, with the top as a secondary maximum. That profile held Q, s and the LSP
-at the best cell of the fit \emph{with} the dips and used 0.66\,$\mu$Hz steps. With those refitted on the clean epochs
+at the best cell of the fit \emph{with} the dimmings and used 0.66\,$\mu$Hz steps. With those refitted on the clean epochs
 and a finer grid, the peak at \gpdPeakClean\,$\mu$Hz is one of several bumps 1--3 units below the
 top. It does not single out the scaling relation's value.
 
-\paragraph{Why the fit changes so much and the likelihood so little.} gpe03's Gaussian fit changes a lot with the dips,
+\paragraph{Why the fit changes so much and the likelihood so little.} gpe03's Gaussian fit changes a lot with the dimmings,
 but what changes is its amplitude and offset. Both are refitted at every $\nu_{\max}$, so the change shows in the height
 of the profile, not its shape. The right panel of gpe04 shows it: the log-likelihood with every epoch minus that without
-the dips. Between 15 and 29\,$\mu$Hz it is $-\gpzCostGauss$ under the Gaussian and $-\gpzCostMix$ under the mixture, flat
+the dimmings. Between 15 and 29\,$\mu$Hz it is $-\gpzCostGauss$ under the Gaussian and $-\gpzCostMix$ under the mixture, flat
 to within \gpzCostGaussRange{} and \gpzCostMixRange{} units. A constant drops out of a profile drawn relative to its
-maximum, and out of the posterior. The dips carry no frequency: each is one deep transit, mostly alone in its visit,
+maximum, and out of the posterior. The dimmings carry no frequency: each is one deep transit, mostly alone in its visit,
 weeks from the next visit, so the Gaussian pays for it through the signal's variance at zero lag, the same at every
 $\nu_{\max}$, and the mixture through its outlier term, which does not depend on $\nu_{\max}$ at all. Below 15\,$\mu$Hz
 the Gaussian's cost grows (\gpzCostGaussTwelve{} at 12\,$\mu$Hz). Likely this is where the kernel ties a visit's transits
-together more tightly, so a lone dip beside a normal transit is harder to absorb. Dips would move $\nu_{\max}$ only
+together more tightly, so a lone dimming beside a normal transit is harder to absorb. Dimmings would move $\nu_{\max}$ only
 if they dimmed whole visits, or on the oscillation's own time scale.
 
 \paragraph{The expected $\nu_{\max}$.} At thermometer v5's $L$ and $T_{\rm eff}$ the scaling relation would give
@@ -1776,12 +1776,12 @@ if they dimmed whole visits, or on the oscillation's own time scale.
 those inputs are not measured for this star (no colour in DR4), so the lines in gpe04 and gpe05 are illustrations, not
 an expectation.
 
-\paragraph{So.} The dips are Gaia's, not the star's: a close double whose image fit fails at some scan angles. The
+\paragraph{So.} The dimmings are Gaia's, not the star's: a close double whose image fit fails at some scan angles. The
 pipeline's outlier mixture already removes them, and $\nu_{\max}$ with and without them is the same, piled at the prior's
 top. The star should not be in a sample whose luminosity and temperature come from photometry DR4 could not measure;
 the blend guard above would have removed it.
 
-\subsection{A likelihood that knows about dips}\label{sec:drb_dip_likelihood}
+\subsection{A likelihood that knows about dimmings}\label{sec:drb_dimming_likelihood}
 \paragraph{What the likelihood does now.} Each row $j$ is either ordinary or an outlier, with prior probability
 $\varepsilon$ from the instrument's fit (about a per cent):
 \begin{equation}
@@ -1791,8 +1791,8 @@ t_{1}\!\big(r_j;0,\,w_j+v_j+o_j^2\big),\qquad o_j=\max(10\sigma_j,\,0.1),
 fitted by EM on the leave-one-out residuals $r_j$, each row predicted from all the others by the Gaussian process
 (model book B4). A single deep epoch is handled: its residual is far out, its weight $\gamma_j$ goes to one, and it
 stops pulling the signal. The blended star of \S\ref{sec:drb_blended_star} shows it working: \gpzDipsDown{} of its
-\gpdDips{} one-transit dips go to the outlier component, and the fit is the one without them (gpe03). It works there
-because those dips are deep (100--190\,ppt against a \gpzAmpMix\,ppt signal) and alone in their visit. Real obscuration
+\gpdDips{} one-transit dimmings go to the outlier component, and the fit is the one without them (gpe03). It works there
+because those dimmings are deep (100--190\,ppt against a \gpzAmpMix\,ppt signal) and alone in their visit. Real obscuration
 or eclipses would be harder, for two reasons:
 \begin{itemize}
 \item \emph{It is symmetric.} The outlier component spends as much probability on a bright excursion as on a faint
@@ -1801,7 +1801,7 @@ one, though dust and eclipses only dim.
 and the signal's kernel ties epochs hours apart. When dust covers a whole visit, each of its epochs is predicted from
 the visit's other, equally dimmed epochs, its leave-one-out residual is small, and the mixture keeps the whole
 visit as signal. The eclipse test met the same problem and fixed it by leaving whole visits out (study 126). In the
-blended star the two dips the mixture keeps are a shallow one and the shallower of a visit's pair.
+blended star the two dimmings the mixture keeps are a shallow one and the shallower of a visit's pair.
 \end{itemize}
 
 \paragraph{A one-sided, visit-level mixture.} Write the observed flux as the star's times a transmission,
@@ -1830,13 +1830,13 @@ is kept for single bad transits. It costs two parameters per star ($\eta$, $\tau
 star's own $\eta$ marginalised on a few nodes, as the blend prior is.
 
 \paragraph{Or a flag before the fit.} The alternative is what this section did by hand: flag the stars with one-sided
-dips (study 125's flag, or study 126's dips against the star's own model) and refit them with the dipped visits removed.
+dimmings (study 125's flag, or study 126's dimmings against the star's own model) and refit them with the dimmed visits removed.
 That is cheap and needs no change to the likelihood or the network, but it is a hard cut made from a first fit, and the
-network-guided stage would still see the dips unless the flag runs before it. On DR4 the flag lists \dpvClear{} clear
+network-guided stage would still see the dimmings unless the flag runs before it. On DR4 the flag lists \dpvClear{} clear
 stars outside the held-out sky: few enough to refit after the flag.
 
 \paragraph{Recommendation.} For DR4's first pass, keep the likelihood as it is and use the flag as a check: refit the
-flagged stars without their dipped visits and compare, as for the blended star, where nothing moved; and first apply the blend guard, since over a third of the
+flagged stars without their dimmed visits and compare, as for the blended star, where nothing moved; and first apply the blend guard, since over a third of the
 flag's clear stars look blended. Put the one-sided
 visit-level mixture in the likelihood only if the flagged stars show that the present mixture misses obscured visits
 often enough to matter for the population. If it goes in, the network's training stream must simulate obscured visits too, or its proposals will not
@@ -1846,9 +1846,9 @@ cover the stars it is meant for.
  Giants do not flare, but a blended M dwarf or a bound companion can, and a flare only brightens: the
 mirror of an eclipse. One flare lasts minutes to an hour, so it lands in one transit and the outlier mixture takes it;
 repeated flares on different visits are the risk. The mirror's clear stars are exactly those (bright excursions in five
-or more epochs, twice the faint ones): \dpvMirrorClear{} against the dips' \dpvClear{} on T1 outside the held-out sky,
+or more epochs, twice the faint ones): \dpvMirrorClear{} against the dimmings' \dpvClear{} on T1 outside the held-out sky,
 a median of \dpvHighMirror{} bright epochs, and \dpvMirrorBright{} per $10^4$ at $G<11$ against \dpvMirrorFaint{} at
-$11<G<13$ (the dips are flat in $G$). A flaring neighbour would be
+$11<G<13$ (the dimmings are flat in $G$). A flaring neighbour would be
 commoner among the faint stars, where a blend is a larger share of the light; saturation and gating at the bright end
 favour the instrument. Against the stars' own models (study 126) the grid pilot has \gpeRises{} epochs above against
 \gpeDips{} below and \gpeThreeRises{} stars with three or more rises: no excess either way. Whether the bright-clear
@@ -1856,7 +1856,7 @@ stars' excursions fall on the same dates (the instrument) or not (the star or a 
 
 \begin{figure}[htbp]
 \centering
-\drbFigure{0.6}{gpe01_dips_rises}
+\drbFigure{0.6}{gpe01_dimming_rises}
 \caption{gpe01, the grid pilot's stars against their own Gaussian-process models: each star's epochs below
 ($z<-3$) against above ($z>3$), each visit predicted from the others; dotted, equal numbers. No star passes the periodic
 eclipse test.}
@@ -1865,19 +1865,19 @@ eclipse test.}
 \begin{figure}[htbp]
 \centering
 \drbFigure{1}{gpe03_dusty_light_curve}
-\caption{gpe03, Gaia DR4 2032512600523519104's G-band light curve (grey; open circles, the dips, $z<-3$ against its own
+\caption{gpe03, Gaia DR4 2032512600523519104's G-band light curve (grey; open circles, the dimmings, $z<-3$ against its own
 model) with the Gaussian process's prediction, mean and $1\sigma$: the plain Gaussian fitted with every epoch (red),
-the pipeline's likelihood with its outlier mixture fitted with every epoch (green), and the same without the dips (blue;
-the green lies under it). Top, the five years; below, two dipped visits.}
+the pipeline's likelihood with its outlier mixture fitted with every epoch (green), and the same without the dimmings (blue;
+the green lies under it). Top, the five years; below, two dimmed visits.}
 \end{figure}
 
 \begin{figure}[htbp]
 \centering
 \drbFigure{1}{gpe04_dusty_numax_likelihood}
-\caption{gpe04, the same star's $\nu_{\max}$ with every epoch (red) and without the dips (blue). Left: the posterior from
+\caption{gpe04, the same star's $\nu_{\max}$ with every epoch (red) and without the dimmings (blue). Left: the posterior from
 the pipeline's grid (its likelihood with the outlier mixture). Right: the profile likelihood, the other parameters at
 each grid's best cell and the amplitude refitted at each point, under the plain Gaussian (solid) and under the mixture
-(dashed). Right: what the dipped epochs cost, the log-likelihood with every epoch minus that without them, under each
+(dashed). Right: what the dimmed epochs cost, the log-likelihood with every epoch minus that without them, under each
 likelihood. Black line, the expected $\nu_{\max}$ by the scaling relation for 3\,M$_\odot$ at the star's luminosity and
 temperature; grey band, 2--4\,M$_\odot$ (cut at 30\,$\mu$Hz); dotted, the grid's top.}
 \end{figure}
@@ -1885,16 +1885,16 @@ temperature; grey band, 2--4\,M$_\odot$ (cut at 30\,$\mu$Hz); dotted, the grid's
 \begin{figure}[htbp]
 \centering
 \drbFigure{1}{gpe05_dusty_corner}
-\caption{gpe05, the same star's posteriors from the two grids, every epoch (red) and without the dips (blue): $\nu_{\max}$,
+\caption{gpe05, the same star's posteriors from the two grids, every epoch (red) and without the dimmings (blue): $\nu_{\max}$,
 the template's $u$ and the LSP term's $\sigma_L$, $\nu_L$ (d$^{-1}$) and $Q_L$; contours at 39 and 86\,\%. Black line, the
 expected $\nu_{\max}$ for 3\,M$_\odot$.}
 \end{figure}
 
 \begin{figure}[htbp]
 \centering
-\drbFigure{1}{gpe06_scan_angle_dips}
-\caption{gpe06, the two stars whose dips follow the scan direction: each G transit's $\Delta F/F$ against Gaia's scan
-angle $\psi$, the dips (below $-40$\,ppt) in red; grey bands, within \gpbNearDeg$^\circ$ of $\psi=\pm90^\circ$. Left, the
+\drbFigure{1}{gpe06_scan_angle_dimming}
+\caption{gpe06, the two stars whose dimmings follow the scan direction: each G transit's $\Delta F/F$ against Gaia's scan
+angle $\psi$, the dimmings (below $-40$\,ppt) in red; grey bands, within \gpbNearDeg$^\circ$ of $\psi=\pm90^\circ$. Left, the
 star first read as dusty; right, its twin. Both are close doubles in DR4's images.}
 \end{figure}
 

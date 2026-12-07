@@ -1,8 +1,8 @@
-"""One-sided dips flagged on every T1 candidate (study 125; PLAN T1.26; lab notebook A76; ``observations.dips``).
+"""One-sided dimming flagged on every T1 candidate (study 125; PLAN T1.26; lab notebook A76; ``observations.dimming``).
 
 * ``dip-flags --clean C --batches B --thermometer T``: index i of N takes clean files i, i + N, … of C; every star in
   T1's band by T (status 0, ``amortized.domain.T1``) and G range (``star_list.G_T1``) gets the statistic of its G epochs
-  (``observations.dips.one_sided``: n₋, n₊, the robust scale, the deepest residual, ρ, the binomial tail p, the flag,
+  (``observations.dimming.one_sided``: n₋, n₊, the robust scale, the deepest residual, ρ, the binomial tail p, the flag,
   0 none, 1 candidate, 2 clear, and the mirror's flag). Writes ``dips_<i>.npz``, one row a star.
 * ``dip-flags-summary --from-stage S --from-count N [--from-dir D --hold-out-sky test]``: the shards into ``dips.npz`` (sorted by source_id) and
   ``summary.json`` (stars, candidates, clear; the mirror's counts, the same rules on the light curves turned upside
@@ -22,7 +22,7 @@ code                math        meaning
 ``flag``            —           0 none, 1 candidate, 2 clear
 ==================  ==========  ===============================================================
 
-Reference: the lab notebook (notes/lab_notebook), Chapter A76, "One-sided dips".
+Reference: the lab notebook (notes/lab_notebook), Chapter A76, "One-sided dimming".
 """
 from __future__ import annotations
 
@@ -42,10 +42,10 @@ def _path(ctx, p: str) -> Path:
 
 
 @task("dip-flags")
-def dip_flags(ctx, clean: str = "", batches: int = 0, thermometer: str = ""):
-    """This index's clean files: every T1 star's one-sided-dip statistic (module docstring)."""
+def dimming_flags(ctx, clean: str = "", batches: int = 0, thermometer: str = ""):
+    """This index's clean files: every T1 star's one-sided-dimming statistic (module docstring)."""
     from ..amortized.domain import T1
-    from ..observations.dips import one_sided
+    from ..observations.dimming import one_sided
     from ..observations.hdf5_files import read_lightcurves
     from ..stars.star_list import G_T1
     from .epoch_files import clean_file_of
@@ -84,14 +84,14 @@ def dip_flags(ctx, clean: str = "", batches: int = 0, thermometer: str = ""):
 
 
 @task("dip-flags-summary")
-def dip_flags_summary(ctx, from_stage: str = "dip-flags", from_count: int = 0, from_dir: str = "",
+def dimming_flags_summary(ctx, from_stage: str = "dip-flags", from_count: int = 0, from_dir: str = "",
                       hold_out_sky: str = HELD_OUT, quality: str = ""):
     """The shards into ``dips.npz`` and ``summary.json`` (module docstring); with ``from_dir``, another run's shards;
     the stars of ``hold_out_sky`` dropped (DR4's held-out sky by default, kept from every measurement until the
     unveil; ``none`` keeps every star: ``held_out_sky.leave_out``). ``quality``: a quality-flags file; each star's
     flags are kept in ``dips.npz`` (``quality``) and the summary counts the clear and candidate stars without a flag for
     the law (no colour, unconstrained extinction, a blend: study 129 found 37 % of the clear stars blended)."""
-    from ..observations.dips import FLAGS
+    from ..observations.dimming import FLAGS
     from ..validation.held_out_sky import leave_out
     from .runner import missing_indices
     if from_count < 1:

@@ -47,7 +47,7 @@ pixels. Its paths are given when the run is planned (options ``gaia_source``, ``
   first K cells of each task's share, to measure a run's cost before sizing it (study 129).
 * ``quality-flags --ids F --thermometer T --labels L --rv R --orbits O``: each star's quality flags
   (``stars.quality_flags``: no colour, unconstrained extinction, RUWE, two image peaks, a DR4 resolved pair) from the
-  thermometer, the RVS/XP labels and study 129's merged labels: ``quality.npz`` for the law and the dip flag.
+  thermometer, the RVS/XP labels and study 129's merged labels: ``quality.npz`` for the law and the dimming flag.
 * ``t1-ids --thermometer T --hold-out-sky R``: T1's stars (thermometer status 0, inside T1's band) outside the held-out
   sky, as ``ids.npz`` for ``mirror-match`` (study 129's labels).
 * ``labels-cut --table P --ids F``: one large Parquet file of labels from outside (2026-12-03: RVS and XP spectra fits,

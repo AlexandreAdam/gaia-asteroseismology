@@ -18,7 +18,7 @@ most of a hot pixel's excess (``e^η > 2`` and the largest s_sd² − σ² of it
 separate study: ``two-state`` when 20–80 % of its epochs sit above 1.5× its median flux, spread over the five years
 (not one episode, so not microlensing: a neighbour in the window on some scan directions, or a resolved pair),
 ``glitch`` when at most ``GLITCH_EPOCHS`` epochs are off and the rest is quiet-like (a bad epoch the
-cleaning kept: a flux many times the star's, a transit of a neighbour), ``dips`` when the excursions are mostly fainter and the robust scatter is quiet-like (q < ``Q_QUIET``,
+cleaning kept: a flux many times the star's, a transit of a neighbour), ``dimmings`` when the excursions are mostly fainter and the robust scatter is quiet-like (q < ``Q_QUIET``,
 f_dip > 0.75: eclipses), ``variable`` when the robust scatter itself is high (q ≥ ``Q_QUIET``: pulsators, rotators),
 ``excursions`` otherwise. DR4's own variability classification is not read here (the mirror's variability tables are
 to be checked); ``phot_variable_flag`` was already used to choose the quiet stars.
@@ -156,7 +156,7 @@ def noise_numbers(st: dict) -> dict:
     return nums
 
 
-KIND_WORDS = {"variable": "Variable", "dips": "Dips (eclipse-like)", "excursions": "Excursions both ways",
+KIND_WORDS = {"variable": "Variable", "dips": "Dimmings (eclipse-like)", "excursions": "Excursions both ways",
               "glitch": "Glitch (one or two bad epochs)", "two-state": "Two-state"}
 
 
@@ -243,23 +243,23 @@ def common_dimming(path=RUN / "quiet" / "epochs.npz", write: bool = True) -> dic
     high = np.bincount(k[ok], weights=(dev[m] > 5)[ok].astype(float), minlength=edges.size - 1)
     with np.errstate(invalid="ignore", divide="ignore"):
         low_share, high_share = np.where(n > 200, 100 * low / n, np.nan), np.where(n > 200, 100 * high / n, np.nan)
-    nums, stars_any, dipped_any = {}, np.zeros(y.shape[0], bool), np.zeros(y.shape[0], bool)
+    nums, stars_any, dimmed_any = {}, np.zeros(y.shape[0], bool), np.zeros(y.shape[0], bool)
     words = ("One", "Two", "Three", "Four", "Five")
     for word, (lo, hi) in zip(words, DR4_COMMON_DIMMING_WINDOWS, strict=True):
         w = m & (b >= lo) & (b < hi)
-        seen, dipped = w.any(1), (w & (dev < -5)).any(1)
+        seen, dimmed = w.any(1), (w & (dev < -5)).any(1)
         stars_any |= seen
-        dipped_any |= dipped
+        dimmed_any |= dimmed
         nums[f"qoCd{word}Lon"] = f"{lo:.0f}--{hi:.0f}"
         nums[f"qoCd{word}Seen"] = f"{int(seen.sum()):,}".replace(",", r"\,")
-        nums[f"qoCd{word}Dipped"] = f"{int(dipped.sum()):,}".replace(",", r"\,")
-        nums[f"qoCd{word}Share"] = f"{100 * dipped.sum() / max(seen.sum(), 1):.0f}"
+        nums[f"qoCd{word}Dipped"] = f"{int(dimmed.sum()):,}".replace(",", r"\,")
+        nums[f"qoCd{word}Share"] = f"{100 * dimmed.sum() / max(seen.sum(), 1):.0f}"
         nums[f"qoCd{word}Peak"] = f"{np.nanmax(low_share[(edges[:-1] >= lo) & (edges[:-1] < hi)]):.0f}"
     nums.update(qoCdStars=f"{y.shape[0]:,}".replace(",", r"\,"),
                 qoCdSeen=f"{int(stars_any.sum()):,}".replace(",", r"\,"),
                 qoCdSeenShare=f"{100 * stars_any.mean():.0f}",
-                qoCdDipped=f"{int(dipped_any.sum()):,}".replace(",", r"\,"),
-                qoCdDippedShare=f"{100 * dipped_any.mean():.0f}",
+                qoCdDipped=f"{int(dimmed_any.sum()):,}".replace(",", r"\,"),
+                qoCdDippedShare=f"{100 * dimmed_any.mean():.0f}",
                 qoCdBaseline=f"{np.nanmedian(low_share):.1f}")
     with ps.style():
         fig, ax = plt.subplots(2, 1, figsize=(ps.WIDTH, 6.4), gridspec_kw={"height_ratios": [1.1, 1]})

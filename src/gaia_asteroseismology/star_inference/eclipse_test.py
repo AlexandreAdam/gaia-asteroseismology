@@ -9,25 +9,25 @@ With the star's covariance C = K + N (the signal's kernel and the noise) and O t
     μ_V = C_VO C_OO⁻¹ (y_O − m) + m,      Σ_V = C_VV − C_VO C_OO⁻¹ C_OV,      zᵢ = (yᵢ − μᵢ) / √Σᵢᵢ   (i ∈ V),
 
 exact for a Gaussian process. An eclipse's epochs still pull the predictions of the visits beside them, so the
-residuals are taken twice (``robust_residuals``): the epochs with |zᵢ| > ``K_DIP`` are left out of O, and every visit
-predicted again. A dip is an epoch with zᵢ < −``K_DIP``. (``loo``, the single-epoch version, αᵢ/√[C⁻¹]ᵢᵢ with
+residuals are taken twice (``robust_residuals``): the epochs with |zᵢ| > ``K_DIMMING`` are left out of O, and every visit
+predicted again. A dimming is an epoch with zᵢ < −``K_DIMMING``. (``loo``, the single-epoch version, αᵢ/√[C⁻¹]ᵢᵢ with
 α = C⁻¹(y − m), is kept as its check.)
 
 **A periodic box with a veto.** Eclipses repeat at one period P, phase φ₀ and duration q (a fraction of P), and an
 eclipse cannot skip an orbit: every epoch whose phase falls in the box must be low. A visit's epochs are hours apart,
-so a dip seen in one visit is one event, however many epochs show it: the box counts **visits**. Each visit with dips
-is one event at its dips' mean time; for each q in ``DURATIONS`` and each trial frequency f (from 1/``P_MAX`` to
+so a dimming seen in one visit is one event, however many epochs show it: the box counts **visits**. Each visit with dimmings
+is one event at its dimmings' mean time; for each q in ``DURATIONS`` and each trial frequency f (from 1/``P_MAX`` to
 1/``P_MIN``, step q/(2T), T the span), a box starts at each event's phase; it is **allowed** if no epoch in it has
 zᵢ > ``VETO`` (clearly normal), and it scores the events it holds. The statistic is the best score S = max over
 (f, q, φ₀) of the events in an allowed box (``box_search``). Its false-alarm probability comes from the same search with
 the visits' residuals shuffled among the visits (each visit's block of z moved whole to another visit's times: the
-dips, and their clumping within a visit, kept; their timing destroyed; ``false_alarm``):
+dimmings, and their clumping within a visit, kept; their timing destroyed; ``false_alarm``):
 
     p = (1 + #{S_shuffled ≥ S}) / (1 + n_shuffles),
 
 99 shuffles, stopped as soon as p can no longer reach ``P_ECLIPSE``. A star is an **eclipse candidate** if S ≥
 ``MIN_EVENTS`` = 3 visits and p ≤ ``P_ECLIPSE`` = 0.01. (2026-12-04: counting epochs and shuffling them one by one
-passed two stars whose every dip lay in a single visit.) Giants are large, so their eclipses last long: q ≈ R/(πa) is
+passed two stars whose every dimming lay in a single visit.) Giants are large, so their eclipses last long: q ≈ R/(πa) is
 0.05–0.25 for P of 30–1000 d, and ``P_MIN`` = 10 d.
 
 Symbols
@@ -42,7 +42,7 @@ code                math        meaning
 ``period``          P           the box's period [d]
 ``phase``           φ₀          its start, a fraction of P
 ``duration``        q           its length, a fraction of P
-``score``           S           the visits with dips in the best allowed box
+``score``           S           the visits with dimmings in the best allowed box
 ``p``               p           the false-alarm probability from the shuffles
 ==================  ==========  ===============================================================
 
@@ -52,12 +52,12 @@ from __future__ import annotations
 
 import numpy as np
 
-K_DIP = 3.0
+K_DIMMING = 3.0
 VISIT_GAP = 2.0                      # d
 VETO = -1.0
 DURATIONS = tuple(0.05 * 1.25 ** np.arange(8))         # a giant's eclipse: q ≈ R/(πa) ≳ 0.05
 P_MIN, P_MAX = 10.0, 1000.0
-MIN_EVENTS = 3                       # visits with dips in the box
+MIN_EVENTS = 3                       # visits with dimmings in the box
 P_ECLIPSE = 0.01
 
 
@@ -97,7 +97,7 @@ def visit_residuals(c, y, t, m: float = 0.0, exclude=None, gap: float = VISIT_GA
     return z
 
 
-def robust_residuals(c, y, t, m: float = 0.0, k: float = K_DIP, gap: float = VISIT_GAP) -> np.ndarray:
+def robust_residuals(c, y, t, m: float = 0.0, k: float = K_DIMMING, gap: float = VISIT_GAP) -> np.ndarray:
     """zᵢ taken twice, the first pass's |z| > k left out of the second's predictions (module docstring)."""
     z = visit_residuals(c, y, t, m, gap=gap)
     flagged = np.abs(z) > k
@@ -106,15 +106,15 @@ def robust_residuals(c, y, t, m: float = 0.0, k: float = K_DIP, gap: float = VIS
     return visit_residuals(c, y, t, m, exclude=flagged, gap=gap)
 
 
-def box_search(t, z, k: float = K_DIP, veto: float = VETO, durations=DURATIONS, p_min: float = P_MIN,
+def box_search(t, z, k: float = K_DIMMING, veto: float = VETO, durations=DURATIONS, p_min: float = P_MIN,
                p_max: float = P_MAX, chunk: int = 2048, gap: float = VISIT_GAP) -> dict:
-    """The best allowed box (module docstring): its score (visits with dips), period, phase and duration."""
+    """The best allowed box (module docstring): its score (visits with dimmings), period, phase and duration."""
     t, z = np.asarray(t, float), np.asarray(z, float)
     v = visits(t, gap)
-    dip = z < -k
-    events = np.array([t[dip & (v == u)].mean() for u in np.unique(v[dip])]) if dip.any() else np.zeros(0)
+    dimming = z < -k
+    events = np.array([t[dimming & (v == u)].mean() for u in np.unique(v[dimming])]) if dimming.any() else np.zeros(0)
     best = {"score": int(events.size), "period": np.nan, "phase": np.nan, "duration": np.nan,
-            "dips": int(dip.sum()), "events": int(events.size)}
+            "dips": int(dimming.sum()), "events": int(events.size)}
     if events.size < 2:
         return best
     best["score"] = 0
@@ -167,7 +167,7 @@ def false_alarm(t, z, observed: int, n_shuffles: int = 99, rng=None, stop_at: fl
 
 def eclipse_test(t, z, n_shuffles: int = 99, rng=None) -> dict:
     """The box search, its false-alarm probability and the verdict (module docstring); the shuffles only when the
-    observed box holds at least ``MIN_EVENTS`` visits with dips."""
+    observed box holds at least ``MIN_EVENTS`` visits with dimmings."""
     best = box_search(t, z)
     p = false_alarm(t, z, best["score"], n_shuffles, rng) if best["score"] >= MIN_EVENTS else 1.0
     return {**best, "p": p, "eclipse": bool(best["score"] >= MIN_EVENTS and p <= P_ECLIPSE)}

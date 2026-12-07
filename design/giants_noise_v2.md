@@ -3,7 +3,7 @@
 Status: **proposed** 2026-12-05 (Alexandre, in discussion: "start with step 1 and write up the design note"). Step 1
 is built, not yet run on the cluster. Related: PLAN T1.25 (the giants' white noise, study 124), T1.28 R3 and R5 (the
 noise model and the bad-time windows, `single_source_of_truth.md`), the DR4 book's chapters on the instrument and on
-dips and flares.
+dimmings and flares.
 
 ## Why
 
@@ -31,7 +31,7 @@ What we learned, 2026-12-04/05:
    it is the stars', not the instrument's.
 5. **No star is a clean null.** Quiet stars granulate too, just faster and weaker; and if picked for low scatter, their
    noise is biased low by the choice.
-6. **Deep dips go to the outlier term** (the dusty star, DR4 book): the mixture took 12 of 14 dips of 100–190 ppt.
+6. **Deep dimmings go to the outlier term** (the dusty star, DR4 book): the mixture took 12 of 14 dimmings of 100–190 ppt.
    The outlier rate then stands for the instrument *and* for astrophysical events, and shallow events are where the
    rate matters.
 
@@ -55,7 +55,7 @@ by a factor ~1.7 in σ on DR4 (the expected failure in `test_short_lag_task.py`)
      grows with the lag.
 4. **The reported error is tested within each star** (below): it is kept as a per-epoch weight only if it carries
    information epoch by epoch.
-5. **The outliers are split by cause** (later; the DR4 book's "A likelihood that knows about dips"): a symmetric,
+5. **The outliers are split by cause** (later; the DR4 book's "A likelihood that knows about dimmings"): a symmetric,
    single-transit instrument term whose rate depends on the observing conditions, a one-sided bright term (flares:
    minutes to an hour, one transit) and a one-sided faint, visit-level term (obscuration, eclipses), the last two with
    rates that belong to the star or its class. First measure whether the outliers are asymmetric at all (step 3).
@@ -87,7 +87,7 @@ granulation, oscillations or long secondary period do not know which epoch got t
 
 **Caveats.**
 
-- A dip makes the fractional photon error slightly larger (σ/F ∝ F^{−1/2}): negligible at T1's few-per-cent
+- A dimming makes the fractional photon error slightly larger (σ/F ∝ F^{−1/2}): negligible at T1's few-per-cent
   amplitudes, but not zero.
 - For one star, ψ follows the scanning law, so it correlates with time. The ψ-dependence is identified only across
   many stars.
@@ -119,13 +119,13 @@ shards carry the per-epoch columns (879 048 stars, 26.4 M short-lag pairs, 3.0 G
   v = s σ² + j² with s ≈ 1.5–3.5 by bin, measured within stars.
 - **Single-epoch outliers are symmetric in colour and lopsided in G.** An epoch shared by a short and a next pair (by
   transit id) is an outlier if both pairs are beyond 5 robust σ with the sign it implies: 64 128 of 12.6 M epochs.
-  The faint share is 0.47–0.52 in every colour bin, so there is no red excess of dips or flares. By G it is 0.14 at
+  The faint share is 0.47–0.52 in every colour bin, so there is no red excess of dimmings or flares. By G it is 0.14 at
   8–9.5 and 0.27 at 9.5–10.8 (bright outliers dominate), 0.56–0.60 at 10.8–12.5. The rate is 2.4–7 per 1 000 epochs,
   falling with colour, and 11 per 1 000 in the gate bin. Outlier epochs carry 8 × (bright) to 19 × (faint) the star's
   median reported σ: Gaia's error already marks most of them.
 - **The scan angle matters, modestly within a star.** Against all epochs, outliers of both signs are up to 1.9 × as
   common near ψ ≈ 75°. Against each star's own scan angles, mostly the sky's doing, it shrinks to ±5–16 % (p 10⁻⁷ faint,
-  10⁻²² bright). Real, but a second-order term, except for stars like the two scan-angle dippers.
+  10⁻²² bright). Real, but a second-order term, except for stars like the two scan-angle dimming stars.
 
 What this means for decision 5: the outliers' asymmetry is the instrument's (it follows G and the field, not colour),
 so a one-sided instrument term by G, not an astrophysical one, comes first. Next: the full within-star fit (s(σ) per

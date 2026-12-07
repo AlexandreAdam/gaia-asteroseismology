@@ -1,30 +1,30 @@
 """
-Study 125: one-sided dips, a flag for the stars whose light curves dip as an eclipse's would (PLAN T1.26;
-``observations.dips``; ``tasks.dips``; lab notebook A76).
+Study 125: one-sided dimming, a flag for the stars whose light curves dim as an eclipse's would (PLAN T1.26;
+``observations.dimming``; ``tasks.dimming``; lab notebook A76).
 
 **The worry** (Alexandre, 2026-12-04): eclipses read as the giant's signal. An eclipse only dims; a few sparse epochs in
 eclipse are sharp one-sided features that a Gaussian process can take as high-frequency power. The likelihood's outlier
-mixture absorbs an isolated deep epoch, and the LSP a binary's smooth ellipsoidal swing, but repeated dips of tens of
+mixture absorbs an isolated deep epoch, and the LSP a binary's smooth ellipsoidal swing, but repeated dimmings of tens of
 ppt could pull ν_max up. The flag lists the stars to look at: each epoch against the median of the neighbouring visits
 (240 d, its own visit left out), the epochs more than 4 robust scales below and above counted, and the third-deepest
-over the third-highest (``observations.dips``: clear if n₋ ≥ 5, n₋ > 2 n₊ and ρ ≥ 4; a candidate at n₋ ≥ 3, ρ ≥ 2).
+over the third-highest (``observations.dimming``: clear if n₋ ≥ 5, n₋ > 2 n₊ and ρ ≥ 4; a candidate at n₋ ≥ 3, ρ ≥ 2).
 The same rules on the light curve turned upside down (the mirror) give the chance level: no eclipse makes a star
 one-sided towards bright.
 
-**Local** (``python studies/125_one_sided_dips.py``): the two pilots' 1 200 DR4 giants; the flagged stars' sheets (the
+**Local** (``python studies/125_one_sided_dimming.py``): the two pilots' 1 200 DR4 giants; the flagged stars' sheets (the
 grid pilot's, study 112) copied to ``data/first_look_dr4-grid-pilot-v0/dips_flagged/``. **On rusty** (``run()``,
 ``dr4-dip-flags-v0``): every T1 candidate in the network pilot's clean files, in T1's band by thermometer v5
 (``dip-flags``: 32 genx tasks of 8 files; ``dip-flags-summary``: ``dips.npz`` and the counts with the mirror's).
 
 Found (2026-12-04, the pilots): 1 clear and 5 candidates, against 3 and 9 for the mirror: no excess of eclipses among
-the pilots' giants; the flag is a list to look at. Numbers ``dip``.
+the pilots' giants; the flag is a list to look at. Numbers ``dimming``.
 
 Usage:
 
-    python studies/125_one_sided_dips.py                                    # the pilots (local)
-    gaia-seismo-jobs plan studies/125_one_sided_dips.py --machine rusty     # every T1 candidate (Alexandre)
+    python studies/125_one_sided_dimming.py                                    # the pilots (local)
+    gaia-seismo-jobs plan studies/125_one_sided_dimming.py --machine rusty     # every T1 candidate (Alexandre)
     gaia-seismo-jobs submit dr4-dip-flags-v0 --context --resources
-    STUDY125_RUN=v1 gaia-seismo-jobs plan studies/125_one_sided_dips.py --machine rusty   # without the held-out sky
+    STUDY125_RUN=v1 gaia-seismo-jobs plan studies/125_one_sided_dimming.py --machine rusty   # without the held-out sky
     gaia-seismo-jobs submit dr4-dip-flags-v1 --context --resources
 
 v0 counted DR4's held-out sky's stars; v1 drops them from v0's shards (2026-12-04, Alexandre: the held-out sky is kept
@@ -55,7 +55,7 @@ PILOTS = (support.DATA / "runs" / "dr4-grid-pilot-v0" / "pilot" / "pilot.h5",
 SHEETS = support.DATA / "first_look_dr4-grid-pilot-v0"
 
 
-DIPS_V1 = "dr4-dip-flags-v1"          # v0's flags without DR4's held-out sky (2026-12-04)
+DIMMING_V1 = "dr4-dip-flags-v1"          # v0's flags without DR4's held-out sky (2026-12-04)
 
 
 def run(local: bool = False):
@@ -63,10 +63,10 @@ def run(local: bool = False):
 
     from gaia_asteroseismology.tasks import Run, Stage
     if os.environ.get("STUDY125_RUN") == "v1":      # v0's shards, the held-out sky's stars dropped
-        return Run(DIPS_V1, (
+        return Run(DIMMING_V1, (
             Stage("summary", "dip-flags-summary", {"from_dir": f"{NAME}/dip-flags", "from_count": 1 if local else TASKS,
                                                    "hold_out_sky": "test"}, resources={} if local else RES["summary"]),
-        ), description="Study 125: the dip flags without DR4's held-out sky (v0's shards)")
+        ), description="Study 125: the dimming flags without DR4's held-out sky (v0's shards)")
     res = (lambda name: {}) if local else (lambda name: RES[name])
     n = 1 if local else TASKS
     return Run(NAME, (
@@ -74,13 +74,13 @@ def run(local: bool = False):
               resources=res("dip-flags")),
         Stage("summary", "dip-flags-summary", {"from_stage": "dip-flags", "from_count": n}, resources=res("summary"),
               depends_on=("dip-flags",)),
-    ), description="Study 125: one-sided dips flagged on every T1 candidate, with the mirror's count as the chance level")
+    ), description="Study 125: one-sided dimming flagged on every T1 candidate, with the mirror's count as the chance level")
 
 
 def pilot_flags() -> list[dict]:
     import h5py
 
-    from gaia_asteroseismology.observations.dips import one_sided
+    from gaia_asteroseismology.observations.dimming import one_sided
     rows, seen = [], set()
     for path in PILOTS:
         with h5py.File(path) as h:
@@ -99,7 +99,7 @@ def pilot_flags() -> list[dict]:
 
 
 def main(write: bool = True) -> dict:
-    from gaia_asteroseismology.observations.dips import FLAGS
+    from gaia_asteroseismology.observations.dimming import FLAGS
     rows = pilot_flags()
     flag = np.array([r["flag"] for r in rows])
     mirror = np.array([r["mirror"] for r in rows])
@@ -133,14 +133,14 @@ def main(write: bool = True) -> dict:
     return nums
 
 
-V1_SUMMARY = support.DATA / "runs" / DIPS_V1 / "summary" / "dips.npz"
+V1_SUMMARY = support.DATA / "runs" / DIMMING_V1 / "summary" / "dips.npz"
 GP_TABLE = support.DATA / "eclipse_test" / "table.csv"
 
 
 def v1_numbers(write: bool = True) -> dict:
     """The flags on T1 outside the held-out sky (``dr4-dip-flags-v1``) against the mirror's, by G; and the grid pilot's
-    flags against study 126's dips and rises beyond 3σ from each star's own model (numbers ``dpv``)."""
-    from gaia_asteroseismology.observations.dips import FLAGS
+    flags against study 126's dimmings and rises beyond 3σ from each star's own model (numbers ``dpv``)."""
+    from gaia_asteroseismology.observations.dimming import FLAGS
     with np.load(V1_SUMMARY) as z:
         d = {k: z[k] for k in z.files}
     clear, mirror = d["flag"] == FLAGS["clear"], d["mirror"] == FLAGS["clear"]
@@ -158,10 +158,10 @@ def v1_numbers(write: bool = True) -> dict:
             "dpvLowClear": str(int(np.median(d["n_low"][clear]))), "dpvHighMirror": str(int(np.median(d["n_high"][mirror])))}
     gp = {int(r["source_id"]): r for r in csv.DictReader(open(GP_TABLE))}
     rows = [r for r in pilot_flags() if r["pilot"] == "dr4-grid-pilot-v0" and r["source_id"] in gp]
-    gp_dips = {sid for sid, r in gp.items() if int(r["dips"]) >= 3}
+    gp_dimming = {sid for sid, r in gp.items() if int(r["dips"]) >= 3}
     flagged = {r["source_id"] for r in rows if r["flag"] != FLAGS["none"]}
     nums.update({"dpvGridStars": str(len(rows)), "dpvGridFlagged": str(len(flagged)),
-                 "dpvGridFlaggedGP": str(len(flagged & gp_dips)), "dpvGridGPDips": str(len(gp_dips)),
+                 "dpvGridFlaggedGP": str(len(flagged & gp_dimming)), "dpvGridGPDips": str(len(gp_dimming)),
                  "dpvGridMirror": str(sum(r["mirror"] != FLAGS["none"] for r in rows)),
                  "dpvGridMirrorRises": str(sum(r["mirror"] != FLAGS["none"] and int(gp[r["source_id"]]["rises"]) >= 3
                                                for r in rows))})

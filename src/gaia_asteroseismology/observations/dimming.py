@@ -1,4 +1,4 @@
-"""One-sided dips in a light curve: a flag for the stars whose faint excursions outnumber their bright ones, as an
+"""One-sided dimming in a light curve: a flag for the stars whose faint excursions outnumber their bright ones, as an
 eclipse's would (study 125; PLAN T1.26; lab notebook A76).
 
 A giant's own variability, an oscillation or a long secondary period, goes up as often as down about its slow trend;
@@ -15,7 +15,7 @@ Gaia sees a star in visits of a few transits over a couple of days, ~35 days apa
 but the star's own visit, and an eclipse covering the visit moves the visit's median with it. So each epoch is compared
 with the other visits only (its own, within ``OWN_VISIT`` = 2 d, left out), over a window of 240 d (4–6 visits each
 side: one eclipsed visit among them does not move their median). Planted eclipses of 20 ppt under 1 ppt of noise are all
-found; dips of a few times the scatter are not (k = 4); a large-amplitude variable's own swings within the window raise
+found; dimmings of a few times the scatter are not (k = 4); a large-amplitude variable's own swings within the window raise
 s and hide shallow eclipses in it.
 
 Three things set an eclipse apart: its excursions are many, one-sided and deep beyond anything on the bright side.
@@ -46,7 +46,7 @@ code                math        meaning
 ``flag``            —           0 none, 1 candidate, 2 clear (``FLAGS``)
 ==================  ==========  ===============================================================
 
-Reference: the lab notebook (notes/lab_notebook), Chapter A76, "One-sided dips".
+Reference: the lab notebook (notes/lab_notebook), Chapter A76, "One-sided dimming".
 """
 from __future__ import annotations
 

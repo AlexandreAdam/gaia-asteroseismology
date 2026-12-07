@@ -91,7 +91,7 @@ def test_the_summary_reads_both_readings():
     from gaia_asteroseismology.tasks.star_checks import summarize
     n = 30
     p, clean = np.full(n, 0.5), np.full(n, 0.5)
-    p[:9] = 1e-4                                      # failures from the dips, gone once they are left out
+    p[:9] = 1e-4                                      # failures from the dimmings, gone once they are left out
     checks = {"source_id": np.arange(n), "held_out": np.zeros(n, bool), "error": np.array([""] * n), "ppc_p": p,
               "ppc_chi2": np.ones(n), "ppc_p_clean": clean, "rows_in_dips": np.full(n, 6.0), "G": np.linspace(10, 14, n)}
     for k in ("chi2", "ls_low", "ls_high", "outliers"):

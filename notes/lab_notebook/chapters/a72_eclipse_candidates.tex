@@ -1,8 +1,8 @@
 \chapter[The eclipse candidates (study 113)]{The eclipse candidates: what
-catalogues know, and what the dips share (2026-12-03)}\label{ch:a72_eclipse_candidates}
+catalogues know, and what the dimmings share (2026-12-03)}\label{ch:a72_eclipse_candidates}
 
 \section{Purpose}\label{sec:a72_purpose}
-Study 108's catalogue of quiet stars that are not quiet (Chapter~\ref{ch:a71_quiet_outliers}) holds a kind ``dips'':
+Study 108's catalogue of quiet stars that are not quiet (Chapter~\ref{ch:a71_quiet_outliers}) holds a kind ``dimmings'':
 stars quiet but for a few epochs, nearly all fainter. Study 110 made them a list of their own, \ebStars{} candidates
 once the five common windows of DR4 are left out (with the windows in, most of its first list dimmed in the same ten
 days: the instrument, not eclipses). \textbf{The question}: which of the candidates are binaries Gaia caught in
@@ -16,19 +16,19 @@ reverse.
 Study 113 (\code{studies/\allowbreak{}113\_eb\_known.py}, the module \code{observations.known\_variables}) does four
 things.
 \begin{enumerate}
-\item \emph{A shortlist.} At least two dip epochs with a measured partner, at least half of those partners low too,
-and at least two events (dip epochs within 2 days); ``repeating'' if at least two events reach half the deepest
+\item \emph{A shortlist.} At least two dimmed epochs with a measured partner, at least half of those partners low too,
+and at least two events (dimmed epochs within 2 days); ``repeating'' if at least two events reach half the deepest
 one's depth, ``one event'' otherwise.
-\item \emph{Shared dips.} Every pair of candidates within \kvNearDeg$^\circ$ on the sky, and whether they share an
+\item \emph{Shared dimmings.} Every pair of candidates within \kvNearDeg$^\circ$ on the sky, and whether they share an
 event within \kvSameDays{} days, against the same count with the candidates' event-time lists shuffled among them
 (\kvShuffles{} times, each star keeping its number of events).
 \item \emph{DR4's epoch flags.} The share of $G$ epochs carrying each of Gaia's flag bits (our bits 1--7,
 \code{gaia\_epochs.FLAG\_MAP}) on the \kvFlagStars{} quiet stars of the campaign's clean files: outside the common
-windows, in them, and on the candidates' dip and other epochs.
+windows, in them, and on the candidates' dimmed and other epochs.
 \item \emph{The catalogues.} Gaia DR3 by source\_id (\code{gaia\_source}, \code{vari\_eclipsing\_binary}, the
 classifier's best class, \code{nss\_two\_body\_orbit}), and VSX and SIMBAD by DR3's position within 3$''$, the nearest
-match kept. Each candidate with a period from a catalogue is folded on it, phase 0 at its deepest dip, where an
-eclipsing binary's other dips fall at phase 0 or near $\pm\frac12$.
+match kept. Each candidate with a period from a catalogue is folded on it, phase 0 at its deepest dimming, where an
+eclipsing binary's other dimmings fall at phase 0 or near $\pm\frac12$.
 \end{enumerate}
 The queries go out by hand (\code{--fetch}; a few small ones, source\_ids and positions only). CDS's cross-match
 service at Strasbourg did not answer from Flatiron, over HTTP or HTTPS, so VSX goes through VizieR's multi-position
@@ -38,18 +38,18 @@ section ``The eclipse candidates'' presents the targets; every candidate's page 
 
 \section{Results}\label{sec:a72_results}
 \paragraph{The shortlist.} \kvShortlist{} of the \ebStars{} candidates: \kvRepeating{} repeating
-(Figure~\ref{fig:a72_repeating}) and \kvOneEvent{} with one event. Of the rest, \ebPartnerNone{} have no dip epoch with
+(Figure~\ref{fig:a72_repeating}) and \kvOneEvent{} with one event. Of the rest, \ebPartnerNone{} have no dimmed epoch with
 a low partner: single bad transits. Among the repeating, \#15 (Gaia 330070440016090368, $G$ 13.2) is the one that
 looks most like a detached eclipsing binary: \kvFifteenDeep{} of its \kvFifteenEvents{} events by
 \kvFifteenDepthLow--\kvFifteenDepthHigh\,ppt, single epochs spread over the five years, flat in between; \#51 and \#4
 are alike with fewer events. \#3 and \#77 lose most of their flux, which two stars eclipsing each other cannot do
 unless the dimmer one is dark and covers the brighter whole: more likely Gaia's window missed the star on those
-passes. \#2, \#6 and \#225 dip often and shallowly, not at an eclipse's fixed depth.
+passes. \#2, \#6 and \#225 dim often and shallowly, not at an eclipse's fixed depth.
 
 \begin{figure}[htbp]
 \centering
 \includegraphics[width=\textwidth]{kv01_detached}
-\caption{The detached eclipsing-binary candidates, \#15, \#51 and \#4: left, the $G$ light curve (red: dip epochs;
+\caption{The detached eclipsing-binary candidates, \#15, \#51 and \#4: left, the $G$ light curve (red: dimmed epochs;
 grey: the common windows, left out); right, the three days around the deepest epoch, in hours. Every candidate's page
 is in \code{data/\allowbreak{}eb\_candidates/\allowbreak{}known/}.}\label{fig:a72_repeating}
 \end{figure}
@@ -65,16 +65,16 @@ the quiet stars do not show.
 
 \begin{figure}[htbp]
 \centering
-\includegraphics[width=\textwidth]{kv03_shared_dips}
+\includegraphics[width=\textwidth]{kv03_shared_dimming}
 \caption{Left: candidate pairs within \kvNearDeg$^\circ$ sharing an event within \kvSameDays{} days, observed (red)
 and with the event times shuffled among the candidates (grey, \kvShuffles{} shuffles). Right: the number of candidates
-dipping at each shared time; orange, the common windows (as widened).}\label{fig:a72_shared}
+dimming at each shared time; orange, the common windows (as widened).}\label{fig:a72_shared}
 \end{figure}
 
-\paragraph{DR4's flags do not mark the dips.} Only two bits are ever set: ``cosmetic or attitude'' (bit 4) and, on at
+\paragraph{DR4's flags do not mark the dimmings.} Only two bits are ever set: ``cosmetic or attitude'' (bit 4) and, on at
 most \kvFlagOtherMax\,\% of epochs, ``colour'' (bit 7). Bit 4 is on \kvFlagOutside\,\% of the epochs outside the
 windows, \kvFlagDips\,\% in the five dimming windows, \kvFlagBright\,\% in the bright window, \kvFlagCandDip\,\% of the
-candidates' \kvFlagCandDipN{} dip epochs and \kvFlagCandOther\,\% of their other epochs: no more often where the dips
+candidates' \kvFlagCandDipN{} dimmed epochs and \kvFlagCandOther\,\% of their other epochs: no more often where the dimmings
 are.
 
 \paragraph{What the catalogues know.} DR3 has \kvDrThreeRows{} of the candidates, none in its eclipsing-binary table
@@ -88,7 +88,7 @@ $P=\kvHsPeriod$\,d. Of its \kvHsEpochs{} epochs, one pass fell in eclipse, both 
 \kvHsPartner\,ppt), and the epochs nearest in phase are shallow a few hours before and flat a few hours after: the
 shortlist's rule found a known eclipsing binary, which it calls ``one event'' because Gaia's sampling caught one
 eclipse in five years.
-\item \emph{The DR3 orbits} do not fold their dips into eclipses (study 113's fold pages), and in most no dip epoch has a
+\item \emph{The DR3 orbits} do not fold their dimmings into eclipses (study 113's fold pages), and in most no dimmed epoch has a
 low partner: bad transits on stars that happen to be spectroscopic binaries.
 \item \emph{\#121's binary is a neighbour's}: VSX's contact binary ASAS J172828-4724.7 lies 2.7$''$ away and SIMBAD
 names it as another Gaia source, so \#121 counts as known when it is not (\kvNeighbour{} such match).
@@ -102,7 +102,7 @@ whose list of stars predates them.
 \begin{figure}[htbp]
 \centering
 \includegraphics[width=\textwidth]{kv04_hs_cet}
-\caption{HS Cet (\#\kvHsRank): left, its $G$ light curve (red: dip epochs); right, folded on VSX's period
+\caption{HS Cet (\#\kvHsRank): left, its $G$ light curve (red: dimmed epochs); right, folded on VSX's period
 \kvHsPeriod\,d, the 24 hours around the deepest epoch.}\label{fig:a72_hs_cet}
 \end{figure}
 
@@ -110,19 +110,19 @@ whose list of stars predates them.
 box-shaped eclipse (BLS, astropy; trial periods from 0.5\,d to the five years). On HS Cet the search finds
 \kvHsAliases{} periods that fit as well, VSX's among them: one eclipse caught cannot fix a period. \#15's
 allowed periods lie between \kvEbFifteenLow{} and \kvEbFifteenHigh\,d (best \kvEbFifteenP\,d), yet only
-\kvEbFifteenInBox{} of its \kvEbFifteenDips{} dips fall in the eclipse at any of them; \#51 (\kvEbFiftyOneAliases{}
+\kvEbFifteenInBox{} of its \kvEbFifteenDips{} dimmings fall in the eclipse at any of them; \#51 (\kvEbFiftyOneAliases{}
 periods) and \#4 (\kvEbFourAliases) fold cleanly but are undetermined. None of the four has a spectroscopic orbit in
 DR3 or a spectroscopic flag in DR4 (\#15's radial velocity varies, below). The DR4 book's Figure kv05 shows them
 folded.
 
 \paragraph{TESS (study 116).} For the \tessShortlist{} shortlisted stars, \tessWithLc{} with TESS light curves
 (\tessSectorsMedian{} sectors in the median): each sector searched for a box-shaped eclipse, the sectors summed, Gaia's
-dips then counted inside TESS's eclipse against chance. \#51 is an eclipsing binary, in no catalogue:
-$P=\tessFiftyOneP$\,d, \tessFiftyOneDepth\,ppt deep, S/N \tessFiftyOneSnr, \tessFiftyOneInEclipse{} of Gaia's dips in the
+dimmings then counted inside TESS's eclipse against chance. \#51 is an eclipsing binary, in no catalogue:
+$P=\tessFiftyOneP$\,d, \tessFiftyOneDepth\,ppt deep, S/N \tessFiftyOneSnr, \tessFiftyOneInEclipse{} of Gaia's dimmings in the
 eclipse (chance \tessFiftyOneChance). HS Cet's two eclipses are equal (\tessHsDepthOne{} and \tessHsDepthTwo\,ppt at
 twice TESS's \tessHsP\,d), so VSX's period and its half fit alike. \#15 shows nothing deeper than
-\tessFifteenDeepest\,ppt in \tessFifteenSectors{} sectors where Gaia's dips of up to \kvFifteenDepthHigh\,ppt would
-repeat several times: not an eclipsing binary of its own, its dips most likely the resolved pair's. Of \tessDetected{}
+\tessFifteenDeepest\,ppt in \tessFifteenSectors{} sectors where Gaia's dimmings of up to \kvFifteenDepthHigh\,ppt would
+repeat several times: not an eclipsing binary of its own, its dimmings most likely the resolved pair's. Of \tessDetected{}
 periodic TESS signals, \tessSuspect{} lie at the search's edges or near TESS's 13.7-day orbit, and of the rest only
 \#51's agrees with Gaia beyond doubt. The DR4 book's Figure tess02 shows TESS over Gaia.
 
@@ -131,7 +131,7 @@ within 3$''$) match \kvSurveyStars{} candidates. ATLAS has \kvSurveyAtlas, all \
 ``dubious'' by its own classifier, with no fitted period: stars near its bright limit whose periodograms peak at
 fractions of a day, the ground's sampling. ASAS-SN has \kvSurveyAsassn: HS Cet as a variable without a period, \#121's
 neighbour, and \#\kvSurveyAsassnEaRank, a detached eclipsing binary of $P=\kvSurveyAsassnEaPeriod$\,d not on the
-shortlist (its dips have no low partner). ZTF has \kvSurveyZtf, Catalina \kvSurveyCatalina, WISE \kvSurveyWise: these
+shortlist (its dimmings have no low partner). ZTF has \kvSurveyZtf, Catalina \kvSurveyCatalina, WISE \kvSurveyWise: these
 stars are at or above their bright limits. K2 observed none of the \kvKTwoAsked{} shortlisted stars. \#51 is in none.
 DR3's eclipsing-binary table holds none of the candidates because DR3's variability analysis passed over them: it
 searched only the stars it first found variable, and DR3 flags \kvDrThreeVariable{} of them so.
@@ -167,22 +167,22 @@ $K_1=\eboFiftyOneK\pm\eboFiftyOneKError$\,km/s (predicted about \tessFiftyOneSem
 (\eboFiftyOneMTwoLow--\eboFiftyOneMTwoHigh; $M_1=\eboFiftyOneMOne\pm\eboMOneSpread$ assumed). An M dwarf of that mass is
 about $0.3\,R_\odot$, the radius TESS's depth gave.
 \item \emph{\#362} (ASAS-SN's EA): SB1 at $P=\eboThreeSixtyTwoPeriod$\,d, $K_1=\eboThreeSixtyTwoK$\,km/s,
-$M_2=\eboThreeSixtyTwoMTwo\,M_\odot$ around $\eboThreeSixtyTwoMOne\,M_\odot$. Its Gaia dips fold on ASAS-SN's epoch and DR4's period, nothing
+$M_2=\eboThreeSixtyTwoMTwo\,M_\odot$ around $\eboThreeSixtyTwoMOne\,M_\odot$. Its Gaia dimmings fold on ASAS-SN's epoch and DR4's period, nothing
 fitted (Figure~\ref{fig:a72_ebo01}): all \eboThreeSixtyTwoInEclipse{} of \eboThreeSixtyTwoDips{} (deepest
 \eboThreeSixtyTwoDeepest\,ppt) within the predicted eclipse \eboThreeSixtyTwoCycles{} cycles on, at
 \eboThreeSixtyTwoOffsets{} hours; by chance \eboThreeSixtyTwoFoldChance. The window: half the central eclipse's
 \eboThreeSixtyTwoHours{} hours, plus \eboMarginHours{} hour, plus the period's error times the cycles
 (\eboThreeSixtyTwoDriftHours{} hours here). Two flat epochs (one transit) in such a window lie \eboThreeSixtyTwoFlatCycles{} cycles on,
 where the period's error is \eboThreeSixtyTwoFlatSlack{} hours.
-TESS (Figure~\ref{fig:a72_ebo02}; \eboThreeSixtyTwoTessEclipses{} eclipses, each timed by a symmetric dip fitted
+TESS (Figure~\ref{fig:a72_ebo02}; \eboThreeSixtyTwoTessEclipses{} eclipses, each timed by a symmetric dimming fitted
 to it, one period through all): $P=\eboThreeSixtyTwoTessPeriod\pm\eboThreeSixtyTwoTessPeriodError$\,d, DR4's within
 \eboThreeSixtyTwoTessPeriodSigma\,$\sigma$. Two eclipses, \eboThreeSixtyTwoTessDeepDepth{} and
 \eboThreeSixtyTwoTessOtherDepth\,ppt; the shallower \eboThreeSixtyTwoTessPhase{} of a period after the deeper and
 \eboThreeSixtyTwoTessRatio{} times as long. DR4's $e$ and $\omega$ predict \eboThreeSixtyTwoOrbitPhase{}
 (\eboThreeSixtyTwoOrbitPhaseRange) and \eboThreeSixtyTwoOrbitRatio{} (\eboThreeSixtyTwoOrbitRatioRange) with the primary
-behind at the deeper. Gaia's dips, on TESS's ephemeris \eboThreeSixtyTwoTessCycles{} cycles back (to about
+behind at the deeper. Gaia's dimmings, on TESS's ephemeris \eboThreeSixtyTwoTessCycles{} cycles back (to about
 \eboThreeSixtyTwoTessMinutes{} minute), sit on the \eboThreeSixtyTwoGaiaEclipse{} eclipse at \eboThreeSixtyTwoTessOffsets{}
-hours: TESS's eclipse there is \eboThreeSixtyTwoTessModelDepths\,ppt deep, Gaia's dips \eboThreeSixtyTwoGaiaDepths\,ppt.
+hours: TESS's eclipse there is \eboThreeSixtyTwoTessModelDepths\,ppt deep, Gaia's dimmings \eboThreeSixtyTwoGaiaDepths\,ppt.
 The near-equal depths suggest stars closer in temperature than a K dwarf beside an F star; open until a light-curve
 model.
 \item \emph{\#66}: astrometric and spectroscopic orbit, $P=\eboSixtySixPeriod$\,d, $e=\eboSixtySixEcc$,
@@ -196,7 +196,7 @@ it would last about \eboSixtySixHours{} hours. TESS never observed it.
 \centering
 \includegraphics[width=\textwidth]{ebo01_362_fold}
 \caption{\#362's Gaia light curve and its epochs against the hours from the mid-eclipse ASAS-SN's epoch and DR4's
-period predict (grey: a central eclipse's predicted length; red: the dips).}\label{fig:a72_ebo01}
+period predict (grey: a central eclipse's predicted length; red: the dimmings).}\label{fig:a72_ebo01}
 \end{figure}
 
 \begin{figure}[htbp]
@@ -205,7 +205,7 @@ period predict (grey: a central eclipse's predicted length; red: the dips).}\lab
 \caption{ebo02: the two eclipsing binaries with a DR4 orbit. Left, each seen from above its orbit, us below: both
 stars' orbits about the centre of mass (+), drawn to scale from DR4's period and eccentricity, FLAME's mass and the
 companion's from the mass function; each symbol's area is proportional to its star's mass, and the stars are shown
-side by side, where the velocity is largest. Middle, Gaia's light curve (red: the dips) and TESS's (grey, 30-minute
+side by side, where the velocity is largest. Middle, Gaia's light curve (red: the dimmings) and TESS's (grey, 30-minute
 bins). Right, both folded on one ephemeris that Gaia's photometry does not set (TESS's period and eclipse time; for
 \#362, of the TESS eclipse on ASAS-SN's epoch), in hours from mid-eclipse.}\label{fig:a72_ebo02}
 \end{figure}
@@ -215,7 +215,7 @@ bins). Right, both folded on one ephemeris that Gaia's photometry does not set (
 photometrically non-variable, \#51 included. All \eboStars{} have DR4 epoch velocities, not read here.
 
 \section{Discussion}\label{sec:a72_discussion}
-The list is mostly the data's. The partner transit removes most of it, and the shared dips show that what remains
+The list is mostly the data's. The partner transit removes most of it, and the shared dimmings show that what remains
 still holds the instrument: events too small or too local to show among all the quiet stars, but repeated in
 neighbours on the sky. Of real eclipses there is one known (HS Cet) and a handful of likely ones (\#15, \#51, \#4),
 none known to any catalogue. Gaia's sampling, a pass every few weeks, catches an eclipse of hours once or twice in
@@ -223,11 +223,11 @@ five years, so ``one event'' is what most real eclipsing binaries look like here
 is a candidate, not a reject. None of the eclipsing binaries holds a giant, and the candidates are mostly dwarfs: the
 pre-cut lets reddened dwarfs through (it allows each line of sight its most dust), and a companion's eclipse is deeper on a
 small star. The eclipsing giant that would test the scaling relations is still to be found, among the candidates with
-$M_G<\kvGiantMg$. DR4's orbits confirm what TESS and Gaia's dips found for \#51, with the companion's mass, and point to
+$M_G<\kvGiantMg$. DR4's orbits confirm what TESS and Gaia's dimmings found for \#51, with the companion's mass, and point to
 a target neither found: \#66, edge-on at \eboSixtySixPeriod{} days, whose eclipse TESS has never had a chance to see. Gaia's own sampling
-did not mark any of these as eclipsing; the dip search, TESS and DR4's orbits each see what the others miss. DR4's flags are no help, so the instrument's events must be found from the stars
+did not mark any of these as eclipsing; the dimming search, TESS and DR4's orbits each see what the others miss. DR4's flags are no help, so the instrument's events must be found from the stars
 themselves, as the common windows were. A positional match within 3$''$ can be a neighbour's; \#121 shows it, and a
-neighbour bright enough to enter Gaia's window can also be what dips.
+neighbour bright enough to enter Gaia's window can also be what dims.
 
 \section{Decisions}\label{sec:a72_decisions}
 \begin{decision}{The common windows widened where the candidates' shared dimming sat just outside them (2026-12-03,
@@ -244,8 +244,8 @@ Alexandre's call (Section~\ref{sec:q_eclipse_candidates}).
 \end{decision}
 
 \begin{decision}{\#51 an eclipsing binary, \#15 not one (2026-12-03, accepted)}
-\#51: TESS's period, \tessFiftyOneP\,d, folds all of Gaia's dips. \#15: TESS sees no eclipse where Gaia's would repeat;
-its dips are to be explained by the resolved pair (the scan-angle check). \emph{Why:} study 116.
+\#51: TESS's period, \tessFiftyOneP\,d, folds all of Gaia's dimmings. \#15: TESS sees no eclipse where Gaia's would repeat;
+its dimmings are to be explained by the resolved pair (the scan-angle check). \emph{Why:} study 116.
 \end{decision}
 
 \begin{decision}{\#51 an F star with a low-mass companion, not a giant (2026-12-03, accepted)}
@@ -255,11 +255,11 @@ mirror to measure the companion's mass. \emph{Why:} the eclipsing binaries this 
 
 \begin{decision}{\#51's companion an M dwarf of \eboFiftyOneMTwo\,$M_\odot$ (2026-12-03, accepted)}
 DR4's SB1 orbit, at TESS's period, gives the mass; the epoch velocities need not be fetched for it. \#66 joins the
-targets: its Gaia dips are to be checked against the conjunction times DR4's orbit predicts. \emph{Why:} study 120.
+targets: its Gaia dimmings are to be checked against the conjunction times DR4's orbit predicts. \emph{Why:} study 120.
 \end{decision}
 
 \begin{decision}{\#362 an eclipsing binary in Gaia's own photometry (2026-12-03, accepted)}
-Its three dips fall at ASAS-SN's eclipses, folded on DR4's period with nothing fitted. With HS Cet and \#51, three
+Its three dimmings fall at ASAS-SN's eclipses, folded on DR4's period with nothing fitted. With HS Cet and \#51, three
 eclipsing binaries among the candidates: two known (VSX, ASAS-SN), one new (\#51). \emph{Why:} study 120's fold.
 \end{decision}
 

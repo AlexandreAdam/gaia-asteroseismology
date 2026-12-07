@@ -1,6 +1,6 @@
 """Eclipses against the star's own model (``star_inference.eclipse_test``): the closed-form leave-one-out residuals equal
-the brute-force ones; the robust pass finds a planted dip that the first pass's fit partly absorbs; a planted eclipse
-seen in five or more visits is found at its period and passes the shuffles, random dips do not; dips in a single visit
+the brute-force ones; the robust pass finds a planted dimming that the first pass's fit partly absorbs; a planted eclipse
+seen in five or more visits is found at its period and passes the shuffles, random dimmings do not; dimmings in a single visit
 are one event and no eclipse."""
 import numpy as np
 
@@ -39,14 +39,14 @@ def test_a_whole_visit_in_eclipse_stands_out_against_the_other_visits():
     y = rng.multivariate_normal(np.zeros(t.size), c)
     v = et.visits(t)
     counts = np.bincount(v)
-    dip = np.flatnonzero(v == int(np.flatnonzero(counts >= 3)[len(counts) // 3]))     # a visit of 3+ epochs, all of it
-    y[dip] -= 6.0
-    assert np.min(et.loo(c, y)[dip]) > -et.K_DIP                       # a single epoch's: blind to it
+    dimming = np.flatnonzero(v == int(np.flatnonzero(counts >= 3)[len(counts) // 3]))     # a visit of 3+ epochs, all of it
+    y[dimming] -= 6.0
+    assert np.min(et.loo(c, y)[dimming]) > -et.K_DIMMING                       # a single epoch's: blind to it
     z = et.robust_residuals(c, y, t)
-    assert np.all(z[dip] < -et.K_DIP) and np.sum(np.abs(np.delete(z, dip)) > et.K_DIP) <= 1
+    assert np.all(z[dimming] < -et.K_DIMMING) and np.sum(np.abs(np.delete(z, dimming)) > et.K_DIMMING) <= 1
 
 
-def test_a_planted_eclipse_is_found_and_random_dips_are_not():
+def test_a_planted_eclipse_is_found_and_random_dimming_is_not():
     rng = np.random.default_rng(2)
     t = _times(rng)
     z = rng.normal(0, 1, t.size)
@@ -60,8 +60,8 @@ def test_a_planted_eclipse_is_found_and_random_dips_are_not():
     assert not et.eclipse_test(t, z2)["eclipse"]
 
 
-def test_dips_in_a_single_visit_are_no_eclipse():
-    """Every dip in one visit: one event, however many epochs show it (2026-12-04: two such stars passed when epochs were
+def test_dimming_in_a_single_visit_is_no_eclipse():
+    """Every dimming in one visit: one event, however many epochs show it (2026-12-04: two such stars passed when epochs were
     counted and shuffled one by one)."""
     rng = np.random.default_rng(3)
     t = _times(rng)
@@ -69,4 +69,4 @@ def test_dips_in_a_single_visit_are_no_eclipse():
     v = et.visits(t)
     z[v == v[t.size // 2]] = -6.0
     r = et.eclipse_test(t, z)
-    assert r["events"] <= 2 and not r["eclipse"]          # the visit's event, and at most one chance dip
+    assert r["events"] <= 2 and not r["eclipse"]          # the visit's event, and at most one chance dimming
