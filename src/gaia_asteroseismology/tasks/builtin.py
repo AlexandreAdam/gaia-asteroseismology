@@ -134,6 +134,7 @@ from . import (  # noqa: E402,F401  (registers their tasks)
     prior_shape,
     production_arms,
     profiling,
+    quiet_noise,
     rehearsal,
     scaling,
     short_lag,

@@ -286,3 +286,57 @@ def test_the_6h_pairs_measure_each_field_s_scale(f):
     sr = float(np.median(np.r_[t["sigma1"], t["sigma2"]]))
     r = pn.six_hour_fit(same, sr, n_boot=4)
     assert abs(float(r["f"]) - f) < max(0.1, 3 * r["f_err"])
+
+
+@pytest.mark.parametrize("truth", [{"s_ref": 2.0, "c": 0.3, "j": 0.6}, {"s_ref": 3.5, "c": 0.0, "j": 0.0}])
+def test_the_free_form_recovers_a_floor_and_a_pure_scale(truth):
+    """MW's W(σ) follows v(σ) whether the noise has a floor (j > 0) or is ∝ σ (j = 0, where M2's c–j ridge drove j to
+    zero in v1), and its held-out z is calibrated."""
+    t = synthetic_table(seed=8)
+    t["d"], _ = pn.simulate(t, {**truth, "eps": 0.0, "signal": 0.0}, seed=9)
+    half = pn.split_by_visit(t, seed=0)
+    train, test = half == 0, half == 1
+    fit = pn.fit_crossed(t, "MW", train, test, max_iter=1500)
+    sig = np.quantile(np.r_[t["sigma1"], t["sigma2"]], [0.1, 0.5, 0.9])
+    sr = float(np.median(np.r_[t["sigma1"], t["sigma2"]]))
+    v = truth["s_ref"] * (sig / sr) ** truth["c"] * sig ** 2 + (truth["j"] * sr) ** 2
+    assert np.allclose(pn.log_v(fit, sig), np.log(v), atol=0.15)     # M2 itself is off by 0.10 on this draw
+    ev = pn.evaluate(t, fit, test, train=train, offsets=pn.offsets(t, fit, train))
+    assert np.var(ev["z"]) == pytest.approx(1.0, abs=0.04)
+
+
+def test_the_reported_errors_are_calibrated_when_they_are_the_whole_noise():
+    """``noise_scale.error_model_checks``: pairs whose noise is Gaia's σ alone (s = 1, j = 0) give var z ≈ 1 under the
+    reported errors and less under the renormalised ones, which add 2 a(G)²."""
+    from gaia_asteroseismology.tasks.noise_scale import error_model_checks
+    t = synthetic_table(seed=10)
+    t["d"], _ = pn.simulate(t, {"s_ref": 1.0, "c": 0.0, "j": 0.0, "eps": 0.0, "signal": 0.0}, seed=11)
+    half = pn.split_by_visit(t, seed=0)
+    fit = pn.fit_crossed(t, "M2", half == 0, half == 1, max_iter=800)
+    out = error_model_checks(t, fit, half == 0, half == 1, np.zeros(t["n_stars"], int), np.zeros(t["n_stars"], int))
+    assert out["reported"]["var_z"] == pytest.approx(1.0, abs=0.05)
+    assert out["renormalised"]["var_z"] < 0.6
+
+
+@pytest.mark.parametrize("local", [False, True])
+def test_study_124_noise_parts_run_is_wired_as_planned(monkeypatch, local):
+    import importlib.util
+    from pathlib import Path
+    monkeypatch.setenv("STUDY124_RUN", "noise-parts")
+    spec = importlib.util.spec_from_file_location("s124", Path(__file__).parent.parent / "studies" /
+                                                  "124_giants_white_noise.py")
+    s124 = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(s124)
+    run = s124.run(local)
+    st = {s.name: s for s in run.stages}
+    assert run.name == "dr4-noise-parts-proto-v0"
+    for name in ("giants", "giants-inject"):
+        assert st[name].task == "noise-scale-fit" and st[name].config["forms"] == "M2,MW"
+        assert st[name].config["bins"] == "6,11" and st[name].config["hold_out_sky"] == "test"
+    assert st["giants-inject"].config["inject"] and st["giants-inject"].count == 4
+    assert st["quiet"].task == "quiet-noise-parts"
+    assert st["quiet"].count == (1 if local else len(s124.NOISE_PARTS_G.split(",")) - 1)
+    assert st["quiet"].config["flags"] == "dr4-quiet-flags-v0/merge"
+    if not local:
+        for s in run.stages:
+            assert s.resources["partition"] == "genx" and s.resources["cpus_per_task"] == 1

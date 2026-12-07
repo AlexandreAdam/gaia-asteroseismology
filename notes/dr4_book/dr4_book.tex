@@ -1751,6 +1751,124 @@ the quiet stars' $X(\tau)$, at least where it is not theirs.
 Gaia's $a$ then becomes a check: our three parts at long lags should add up to it. That is a change to the noise model,
 not a recalibration, and it needs a decision before it goes in.
 
+\section{Do blends make the noise? (2026-12-07)}\label{sec:drb_blending}
+The giants are bright and rare on the sky; subgiants and dwarfs at the same $G$ are nearer and more often blended with a
+neighbour, and a blend changes with the scan angle: the image shared with a neighbour differs from one transit to the
+next. If blends made a large part of the noise beyond $\sigma$, a calibration on quiet stars would not carry over to the
+giants. We measured it on the quiet stars (\code{blending\_test} in study 124; Table~\ref{tab:drb_blending}). Per group of
+$G$, \rblendStars{} stars of each kind (held-out sky left out, $BP-RP$ unrestricted), and per star the noise beyond its
+reported $\sigma$ at three lags: 1.8\,h (the field offset removed), 6\,h and over 100\,d, the median over stars. The kinds:
+\begin{itemize}
+\item \textbf{blends}, flagged by DR4's image parameters as multi-peaked or as a resolved pair: \rblendShareBlend\% of the
+quiet stars matched to the flags;
+\item \textbf{binaries}, flagged by RUWE or as non-single stars, and not as blends: \rblendShareBinary\%;
+\item \textbf{unflagged}, \rblendShareUnflagged\%, and among them those in crowded ($|b|<10^\circ$) and sparse ($|b|>30^\circ$) sky.
+\end{itemize}
+
+What it shows:
+\begin{enumerate}
+\item \textbf{Blends add \rblendBlendLo--\rblendBlendHi\% to the noise beyond $\sigma$} against unflagged stars of the same
+$G$, at every lag; most at $G$ 10.8--11.6. It is real, but it is not what makes the noise: the unflagged stars carry the same
+shape in $G$ and lag, the $G\approx11$ feature included.
+\item \textbf{Binaries add almost nothing}: their noise is within a few per cent of the unflagged stars'.
+\item \textbf{Crowding does not matter for unflagged stars}: crowded and sparse sky differ by at most \rblendCrowdMax\%, in
+both directions, which is the sampling noise of a few hundred stars.
+\end{enumerate}
+So the calibration uses unflagged quiet stars only (as \code{quiet-noise-parts} does), and the giants, which are rarely
+flagged as blends, need no blending term of their own. A giant flagged as a blend is better left out than modelled. This
+table is the reference for the question; repeat it if the flags or the quiet-star selection change.
+
+\begin{table}[htbp]
+\centering
+\caption{The quiet stars' noise beyond the reported error [ppt], median over \rblendStars{} stars per row, by kind
+(Section~\ref{sec:drb_blending}).}\label{tab:drb_blending}
+\begin{tabular}{llccc}
+\toprule
+$G$ & stars & 1.8\,h & 6\,h & $>100$\,d \\
+\midrule
+9.5--10.8 & unflagged & \rblendUnflaggedShortA & \rblendUnflaggedSixA & \rblendUnflaggedLongA \\
+ & blend & \rblendBlendShortA & \rblendBlendSixA & \rblendBlendLongA \\
+ & binary & \rblendBinaryShortA & \rblendBinarySixA & \rblendBinaryLongA \\
+ & unflagged, $|b|<10^\circ$ & \rblendCrowdedShortA & \rblendCrowdedSixA & \rblendCrowdedLongA \\
+ & unflagged, $|b|>30^\circ$ & \rblendSparseShortA & \rblendSparseSixA & \rblendSparseLongA \\
+\addlinespace
+10.8--11.6 & unflagged & \rblendUnflaggedShortB & \rblendUnflaggedSixB & \rblendUnflaggedLongB \\
+ & blend & \rblendBlendShortB & \rblendBlendSixB & \rblendBlendLongB \\
+ & binary & \rblendBinaryShortB & \rblendBinarySixB & \rblendBinaryLongB \\
+ & unflagged, $|b|<10^\circ$ & \rblendCrowdedShortB & \rblendCrowdedSixB & \rblendCrowdedLongB \\
+ & unflagged, $|b|>30^\circ$ & \rblendSparseShortB & \rblendSparseSixB & \rblendSparseLongB \\
+\addlinespace
+11.6--12.5 & unflagged & \rblendUnflaggedShortC & \rblendUnflaggedSixC & \rblendUnflaggedLongC \\
+ & blend & \rblendBlendShortC & \rblendBlendSixC & \rblendBlendLongC \\
+ & binary & \rblendBinaryShortC & \rblendBinarySixC & \rblendBinaryLongC \\
+ & unflagged, $|b|<10^\circ$ & \rblendCrowdedShortC & \rblendCrowdedSixC & \rblendCrowdedLongC \\
+ & unflagged, $|b|>30^\circ$ & \rblendSparseShortC & \rblendSparseSixC & \rblendSparseLongC \\
+\addlinespace
+12.5--13.5 & unflagged & \rblendUnflaggedShortD & \rblendUnflaggedSixD & \rblendUnflaggedLongD \\
+ & blend & \rblendBlendShortD & \rblendBlendSixD & \rblendBlendLongD \\
+ & binary & \rblendBinaryShortD & \rblendBinarySixD & \rblendBinaryLongD \\
+ & unflagged, $|b|<10^\circ$ & \rblendCrowdedShortD & \rblendCrowdedSixD & \rblendCrowdedLongD \\
+ & unflagged, $|b|>30^\circ$ & \rblendSparseShortD & \rblendSparseSixD & \rblendSparseLongD \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\section{The calibration run: the noise in three parts (2026-12-07)}\label{sec:drb_calibration_run}
+Sections~\ref{sec:drb_lag}--\ref{sec:drb_blending} lead to a noise model in three parts, and a first run to fit it
+(\texttt{dr4-noise-parts-proto-v0}, study 124 with \code{STUDY124\_RUN=noise-parts}). An epoch of a star is
+\begin{equation}
+y_i=\mu+d(t_i)+o_{F(i)}+c(t_i)+n_i,
+\end{equation}
+with $d$ the drift (common to all stars, fitted by the instrument), $o_F$ an offset per field of view $F$, $c$ a slow
+noise, and $n_i$ white. The covariance of a star's epochs is
+\begin{equation}
+C_{ij}=\delta_{ij}\big[\sigma_i^2+W(\sigma_i;G,C)\big]+\tau_o^2\,[F(i)=F(j)]+\kappa^2e^{-|t_i-t_j|/\ell},
+\end{equation}
+\begin{itemize}
+\item $\sigma_i$ Gaia's \emph{published} error. The renormalised error $\sigma^2+a(G)^2$ is not used inside the model:
+$a$ holds the white part and the slow part together (Section~\ref{sec:drb_j_zero}). Gaia's tables are now in the package
+(\code{observations.gaia\_renormalisation}), as a check.
+\item $W(\sigma;G,C)$, the white excess, is free in $\sigma$ (the form MW of \code{pair\_noise}): $\ln W$ is linear by
+pieces in $\ln\sigma$ on four knots at the 5, 35, 65 and 95\% quantiles of $\sigma$ in the bin, per bin of $G$ and observed
+colour $C$. It replaces $s\sigma^2+j^2$ and with it the $c$--$j$ degeneracy: a floor, a scale or anything between is one
+curve.
+\item $\tau_o$, the field offset; the pair model already fits it per star.
+\item $\kappa$, $\ell$, the slow part, per $G$ and measured on the quiet stars; at $G\approx11$ a second, shorter term may be
+needed for the runs of large-error epochs (ren08). Whether a sky term is needed as well is left to the held-out
+likelihood: it stays only if it wins there.
+\end{itemize}
+Who measures what: the giants carry $W$ and $\tau_o$ (their 1.8\,h pairs, where the slow part has not grown and the
+oscillations are nearly the same in both epochs); the quiet stars carry $\kappa$ and $\ell$ (no signal of their own at long
+lags, blue of $BP-RP=1.8$, unflagged).
+
+\paragraph{The prototype run.} Three stages, 14 small CPU tasks on \texttt{genx}:
+\begin{enumerate}
+\item \textbf{giants} (2 tasks): \code{noise-scale-fit} on the short-lag pairs in two bins, $G$ 9.5--10.8 and 10.8--11.6 at
+$BP-RP$ 1.6--2.0, with the present form M2 and with MW, compared by held-out likelihood on the test stars;
+\item \textbf{giants-inject} (4 tasks): the same on pairs simulated from a known noise, to check that MW recovers it;
+\item \textbf{quiet} (8 tasks): \code{quiet-noise-parts}, one $G$ bin each from 9.5 to 13.5: on half of the stars (a hash of
+the source\_id) the pairs at every lag fitted with $s$, $j$, $\tau_o$, $\nu$ and one or two slow terms; on the other half
+the check.
+\end{enumerate}
+
+\paragraph{The checks, and what we will report.} Each stage judges each model on stars it did not see by the variance of
+$z=(y_j-y_i)/\sqrt{\mathrm{Var}}$, which should be 1, by lag (quiet) or at 1.8\,h (giants), and by quartile of $\sigma$
+and colour. Beside our model, the same $z$ under the two error models one would use without it:
+\begin{itemize}
+\item Gaia's published errors alone, $\mathrm{Var}=\sigma_i^2+\sigma_j^2$;
+\item the renormalised errors, $\mathrm{Var}=\sigma_i^2+\sigma_j^2+2a(G)^2$.
+\end{itemize}
+That comparison is the number to report: by how much the published errors underestimate the noise, how far the
+renormalisation corrects it and where it does not (short lags, colour, the quartiles of $\sigma$), and what our parts add.
+Expected from Section~\ref{sec:drb_lag}: the published errors too narrow everywhere, the renormalised ones right at long
+lags and too wide at short ones, ours near 1 at every lag.
+
+\paragraph{In the likelihood.} Both added parts are cheap. The field offsets are already nuisance parameters of each star
+(\code{object\_nuisance.fov\_offsets}). The slow part is one more exponential kernel with $\kappa$, $\ell$ fixed per $G$,
+added to the star's quasiseparable Gaussian process: the cost grows linearly with the number of epochs, as now. $W$ is a
+curve in $\sigma$ the instrument already supports (\code{instrument\_model.error\_curve}). The network (NPE) must be
+retrained with the new noise in its simulations.
+
 \section{What DR4 itself says of the stars that are not quiet (study 111)}\label{sec:drb_dr4_flags}
 Study 108 found \drbCatStars{} of the quiet stars not quiet; study 111 looked each of them up in DR4's own tables on the
 mirror: the variability tables (its summary, classifier, eclipsing-binary models and the others), the non-single-star

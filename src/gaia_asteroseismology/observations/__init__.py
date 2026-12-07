@@ -8,6 +8,7 @@ lightcurve            LightCurve (one star, all bands)
 lightcurve_set        LightCurveSet (ragged storage), Batch (padded, masked)
 photometric_systems   Band, PhotometricSystem, the Gaia DR3 system
 unit_conversions      Gaia flux ↔ Vega/AB magnitude ↔ Jy ↔ relative flux, with errors
+gaia_renormalisation  DR4's added epoch-photometry error a(m) (DPAC CU5's tables)
 file_schema           schema v1 of the light-curve, truth and estimates files (stdlib only)
 cleaning              clean-up of raw rows: drop unusable rows, group by star, report
 file_validation       structural checks of the files; the `gaia-seismo validate` CLI

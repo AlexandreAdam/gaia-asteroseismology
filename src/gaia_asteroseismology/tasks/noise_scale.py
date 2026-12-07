@@ -15,7 +15,8 @@ in ``star_inference.pair_noise``).
   term** (with ``--instrument``, the base instrument I): each star's quiet-star jitter j_q = j₀ e^{η_p} from I, the
   bin's pair-weighted ⟨j_q²⟩, and M0–M2 judged again on the held-out half with each pair's variance shifted by
   2 (j_q² − ⟨j_q²⟩) (both epochs the star's): the held-out gain of keeping the sky term, and C1 under it; C2's
-  single-epoch slope under M2; C4's per-star lag excess. With ``--inject``, index i is bin i mod 25, replica i // 25:
+  single-epoch slope under M2; C4's per-star lag excess; the error models the calibration is reported against
+  (``error_model_checks``: Gaia's published σ alone, and σ² + a(G)², on the same held-out pairs). With ``--inject``, index i is bin i mod 25, replica i // 25:
   the same pairs' d drawn again under a known M2 truth with a granulating, oscillating star behind them
   (``pair_noise.simulate``; C5), M2 fitted and bootstrapped, C2 on the draws. Writes ``bin_<i>.json`` (every number)
   and ``bin_<i>.npz`` (per star: source_id, ℓ, M2's offset, posterior means of ln j_i and ln b_i, C4's z² at each
@@ -52,7 +53,7 @@ from .short_lag import COLOUR_EDGES, CURVE_LOG_SIGMA, G_EDGES
 
 N_BINS = (len(G_EDGES) - 1) * (len(COLOUR_EDGES) - 1)
 FORMS_FITTED = ("M0", "M1", "M2", "M3", "M4", "M5")
-BOOTSTRAPPED = ("M2", "M4", "M5")
+BOOTSTRAPPED = ("M2", "M4", "M5", "MW")
 INSTRUMENT_FORMS = ("M0", "M1", "M2")      # what an instrument file's noise curve can hold
 CRITERIA = {"c1_flat": 0.03, "c1_sigma": 2.0, "c2_sigma": 2.0, "c3_ratio": 1.5, "c4_sigma": 3.0,
             "c5_mean": 0.2, "c5_width": (0.7, 1.3), "f3_chi2": 2.0, "c6_better": True,
@@ -109,6 +110,10 @@ def _globals(fit: dict) -> dict:
         out["gamma"] = float(fit["g"])
     if form == "M5":
         out["fov_ln_ratio"] = float(fit["f"])
+    if form == "MW":                    # the curve, not s and j: those keys stay for the table's layout
+        out.update(w=[float(v) for v in fit["w"]], knots=[float(v) for v in fit["knots"]],
+                   sigma_xi=float(np.exp(fit["lsj"])), s_ref=float("nan"), ln_s_ref=float("nan"), ln_j=float("nan"),
+                   j_rel=float("nan"), sigma_j=float("nan"))
     return out
 
 
@@ -126,8 +131,11 @@ def ecliptic_band(source_id) -> np.ndarray:
 @task("noise-scale-fit")
 def noise_scale_fit(ctx, pairs: str = "", from_count: int = 0, thermometer: str = "", hold_out_sky: str = HELD_OUT,
                     max_stars: int = 6000, min_pairs: int = 12, seed: int = 0, n_boot: int = 8, inject: bool = False,
-                    max_iter: int = 3000, instrument: str = ""):
-    """One bin's fits and checks (module docstring)."""
+                    max_iter: int = 3000, instrument: str = "", forms: str = "", bins: str = ""):
+    """One bin's fits and checks (module docstring). ``forms``: a comma list in place of ``FORMS_FITTED`` (M2 is
+    always fitted first, the others' start; with ``--inject`` the forms beyond M2 are fitted on the draws too).
+    ``bins``: a comma list of bins, index i taking bin ``bins[i mod n]`` (replica i // n with ``--inject``), in place
+    of index i taking bin i (the noise-parts prototype, 2026-12-07)."""
     from ..star_inference import pair_noise as pn
     from ..validation.held_out_sky import fold_by_sky, leave_out
     from .runner import missing_indices
@@ -137,10 +145,15 @@ def noise_scale_fit(ctx, pairs: str = "", from_count: int = 0, thermometer: str 
     missing = missing_indices(stage_dir.parent, stage_dir.name, from_count)
     if missing:
         raise RuntimeError(f"stage {stage_dir}: indices {missing} are not done")
-    b = ctx.index % N_BINS if inject else ctx.index
-    if b >= N_BINS:
-        raise ValueError(f"index {ctx.index}: {N_BINS} bins")
-    replica = ctx.index // N_BINS
+    chosen = [int(x) for x in bins.split(",") if x.strip()] if bins else list(range(N_BINS))
+    b = chosen[ctx.index % len(chosen)] if (inject or bins) else ctx.index
+    if b >= N_BINS or (not inject and ctx.index >= len(chosen)):
+        raise ValueError(f"index {ctx.index}: {len(chosen)} bins")
+    replica = ctx.index // len(chosen)
+    wanted = tuple(f.strip() for f in forms.split(",") if f.strip()) if forms else FORMS_FITTED
+    unknown = set(wanted) - set(pn.FORMS)
+    if unknown:
+        raise ValueError(f"--forms {sorted(unknown)}: not in {pn.FORMS}")
     g_range, c_range, gi, ci = bin_edges(b)
     paths = [stage_dir / f"short_lag_{i:04d}.npz" for i in range(from_count)]
     table = pn.read_bin(paths, g_range, c_range, keep=lambda s: ~leave_out(s, hold_out_sky), min_pairs=min_pairs,
@@ -187,8 +200,9 @@ def noise_scale_fit(ctx, pairs: str = "", from_count: int = 0, thermometer: str 
     kw = {"sigma_ref": sigma_ref, "ell_ref": ell_ref, "max_iter": max_iter}
     fits, res = {}, {}
     fits["M2"] = pn.fit_crossed(table, "M2", train, test, **kw)
-    forms = ("M2",) if inject else FORMS_FITTED
-    for form in forms:
+    todo = ("M2",) + tuple(f for f in wanted if f != "M2" and (not inject or forms)) if inject else \
+        ("M2",) + tuple(f for f in wanted if f != "M2")
+    for form in todo:
         f = fits.get(form) or pn.fit_crossed(table, form, train, test, start=pn._params(fits["M2"]), **kw)
         fits[form] = f
         held = pn.offsets(table, f, train)                     # the held-out half's offsets, from the fitted half
@@ -213,6 +227,7 @@ def noise_scale_fit(ctx, pairs: str = "", from_count: int = 0, thermometer: str 
         res[form] = r
         if form == "M2":
             ev2 = ev
+    head["error_models"] = error_model_checks(table, fits["M2"], train, test, fold, band)
     head["c2"] = pn.single_epoch_slope(table, fits["M2"])
     head["six_hour"] = six_hour_record(table, sigma_ref, n_boot, seed + 11 + b)
     head["forms"] = res
@@ -221,6 +236,31 @@ def noise_scale_fit(ctx, pairs: str = "", from_count: int = 0, thermometer: str 
     np.savez(ctx.output_dir / f"bin_{ctx.index:04d}.npz", source_id=table["source_id"], ell=table["ell"],
              o=fits["M2"]["o"], lnj_star=ev2["lnj_star"], lnb_star=ev2["lnb_star"], **lag_excess)
     return {"bin": b, "stars": table["n_stars"], "s_ref": res["M2"]["fit"]["s_ref"], "c": res["M2"]["fit"]["c"]}
+
+
+def error_model_checks(table: dict, fit: dict, train, test, fold, band) -> dict:
+    """The two error models the noise model's calibration is reported against, judged on the held-out pairs as the
+    forms are (each star's offset from the fitted half under ``fit``, its variance added): Gaia's published σ alone,
+    V = σ₁² + σ₂² (``reported``), and the renormalised errors, V = σ₁² + σ₂² + 2 a(G)² (``renormalised``,
+    ``observations.gaia_renormalisation``, a at the star's G). Neither has the star's own signal over the lag, which
+    the forms' b_i λ holds: the comparison is of the error models, as a star fit would use them. C1's cells and the
+    share beyond 3 for each."""
+    from ..observations import gaia_renormalisation
+    from ..star_inference import pair_noise as pn
+    sr = fit["sigma_ref"]
+    o, var_o = pn.offsets(table, fit, train)
+    idx = np.flatnonzero(test)
+    star = table["star"][idx]
+    d = np.asarray(table["d"], float)[idx] / sr
+    v = (table["sigma1"][idx] ** 2 + table["sigma2"][idx] ** 2) / sr ** 2
+    a2 = (gaia_renormalisation.relative(table["G"]) / sr) ** 2
+    out = {}
+    for name, V in (("reported", v), ("renormalised", v + 2 * a2[star])):
+        z = (d - o[star]) / np.sqrt(V + var_o[star])
+        zc = z[np.abs(z) < 5]
+        out[name] = {"var_z": float(np.var(zc)), "above3": float(np.mean(np.abs(z) > 3)),
+                     "c1": pn.cells(table, z, test, fold, band)}
+    return out
 
 
 # --- the summary ---------------------------------------------------------------------------------------------------

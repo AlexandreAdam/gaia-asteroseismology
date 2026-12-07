@@ -87,6 +87,8 @@ from pathlib import Path
 
 import numpy as np
 
+from gaia_asteroseismology.observations import gaia_renormalisation as renorm
+
 sys.path.insert(0, str(Path(__file__).parent))
 import dr4_inputs  # noqa: E402
 import plot_style as ps  # noqa: E402
@@ -133,6 +135,8 @@ def run(local: bool = False):
         return noise_scale_run(local, NOISE_SCALE_V1)
     if os.environ.get("STUDY124_RUN") == "quiet-refit":
         return quiet_refit_run(local)
+    if os.environ.get("STUDY124_RUN") == "noise-parts":
+        return noise_parts_run(local)
     if os.environ.get("STUDY124_RUN") in ("quiet-flags", "quiet-flags-check"):
         return quiet_flags_run(local, check=os.environ["STUDY124_RUN"] == "quiet-flags-check")
     from gaia_asteroseismology.tasks import Run, Stage
@@ -406,6 +410,50 @@ def noise_scale_run(local: bool = False, name: str = NOISE_SCALE):
     ), description="Study 124: the giants' noise with the error scale s fitted within stars (forms M0-M5 by bin), "
                    "checks C1-C5 on held-out pairs and injections, the candidate giants-v2 instrument, and C6 "
                    "(dr4-npe-pilot-v1's stage under it, predictive checks against the old noise)")
+
+
+NOISE_PARTS = "dr4-noise-parts-proto-v0"      # the three-part noise model's prototype (2026-12-07)
+NOISE_PARTS_BINS = "6,11"                      # the giants' bins: G 9.5–10.8 and 10.8–11.6, BP − RP 1.6–2.0
+NOISE_PARTS_G = "9.5,10.8,11.0,11.25,11.6,12.0,12.5,13.0,13.5"   # the quiet stars' G bins
+
+
+def noise_parts_run(local: bool = False):
+    """The three-part noise model's prototype (``NOISE_PARTS``; ``STUDY124_RUN=noise-parts``; Alexandre, 2026-12-07: "go
+    ahead with the two-bin prototype", then "this should run on the cluster"; DR4 book, "The calibration run"):
+
+    ==============  =====================  =================================================================
+    stage           task                   what it does
+    ==============  =====================  =================================================================
+    giants          noise-scale-fit        two of v1's bins (``NOISE_PARTS_BINS``), M2 beside MW (the free
+                                           form W(σ), no j), crossed fit and held-out judgement as v1, both
+                                           bootstrapped
+    giants-inject   noise-scale-fit        the same bins' pairs drawn again under a known M2 truth, 2
+                                           replicas: does MW recover ln v(σ)
+    quiet           quiet-noise-parts      per G bin of ``NOISE_PARTS_G``: the quiet stars' white part, fields'
+                                           offset and slow part(s) from pairs at every lag (unflagged, BP − RP
+                                           < 1.8, held-out sky out, the drift removed), one and two slow
+                                           terms, bootstrapped; held-out var z by lag on the other stars
+    ==============  =====================  =================================================================
+
+    Sized from v1 (whose fit tasks, 6 forms and 24 bootstrap refits, finished within 6 h; here 2 forms and 16) and from
+    the laptop (a quiet bin: 263 s with one bootstrap refit each, 1.4 GB; eight each about 25 min)."""
+    from gaia_asteroseismology.tasks import Run, Stage
+    i = dr4_inputs.inputs_of(PAIRS_V1)
+    genx = (lambda mem, time: {}) if local else (lambda mem, time: {**RES["summary"], "mem": mem, "time": time})
+    fit_opts = {"pairs": f"{PAIRS_V1}/short-lag", "from_count": 1 if local else TASKS, "thermometer": i["thermometer"],
+                "hold_out_sky": "test", "forms": "M2,MW", "bins": NOISE_PARTS_BINS,
+                **({"max_stars": 300, "n_boot": 2} if local else {})}
+    n_g = len(NOISE_PARTS_G.split(",")) - 1
+    return Run(NOISE_PARTS, (
+        Stage("giants", "noise-scale-fit", fit_opts, count=2, resources=genx("8G", FIT_TIME_V1)),
+        Stage("giants-inject", "noise-scale-fit", {**fit_opts, "inject": True}, count=4,
+              resources=genx("8G", INJECT_TIME_V1)),
+        Stage("quiet", "quiet-noise-parts", {"epochs": QUIET_IDS, "flags": f"{QUIET_FLAGS}/merge",
+                                             "instrument": f"{QUIET_REFIT}/unflagged/instrument.npz",
+                                             "g_edges": NOISE_PARTS_G, **({"max_stars": 300, "n_boot": 1} if local else {})},
+              count=1 if local else n_g, resources=genx("4G", "01:00:00")),
+    ), description="Study 124: the three-part noise model's prototype: the giants' free-form white noise (MW) beside "
+                   "M2 in two bins, with injections, and the quiet stars' white, fields' offset and slow parts by G")
 
 
 def latitude_figure(summary_dir, luminosity_dir=None, write: bool = True) -> dict:
@@ -1019,29 +1067,8 @@ def six_hour_check(write: bool = True) -> dict:
     return nums
 
 
-RENORMALISATION = "dr4-coefficients-for-photometric-error-renormalization"   # DPAC CU5's tables (data, downloaded)
 RENORMALISATION_BANDS = (("Gfov", "$G$, per transit"), ("Gccd", "$G$, per CCD"), ("Bp", "$BP$"), ("Rp", "$RP$"))
 AF_CCDS = 9                                   # the astrometric field's CCDs a G transit averages
-
-
-def renormalisation_table(band: str = "Gfov") -> tuple[np.ndarray, np.ndarray]:
-    """DPAC's added flux error a(m) [e⁻ s⁻¹] by magnitude for one band (``AdditionalErrors{band}.csv``): to be added
-    in quadrature to DR4's epoch flux errors, σ'² = σ² + a(m)², interpolated in m and clamped at the table's ends."""
-    import csv
-    rows = list(csv.reader((support.DATA / RENORMALISATION / f"AdditionalErrors{band}.csv").open()))[1:]
-    return np.array([float(r[0]) for r in rows]), np.array([float(r[1]) for r in rows])
-
-
-def renormalisation_relative(m, band: str = "Gfov") -> np.ndarray:
-    """a(m)/F(m), the added error as a fraction of the flux, F = 10^(−0.4 (m − ZP)) e⁻ s⁻¹. ZP is DR3's (Riello et
-    al. 2021): DR4's are not yet filled in (``design/dr4_assumptions.md`` B2); a change δZP scales the ratio by
-    10^(−0.4 δZP), 1 % for 0.01 mag."""
-    from gaia_asteroseismology.observations.photometric_systems import GAIA_DR3
-    band_key = {"Gfov": "G", "Gccd": "G", "Bp": "BP", "Rp": "RP"}[band]
-    zp = GAIA_DR3.zero_point(band_key, "vega")
-    mt, a = renormalisation_table(band)
-    m = np.asarray(m, float)
-    return np.interp(m, mt, a) / 10 ** (-0.4 * (m - zp))
 
 
 def renormalisation_figure(write: bool = True) -> dict:
@@ -1070,17 +1097,17 @@ def renormalisation_figure(write: bool = True) -> dict:
     j_rel = np.array([b["j_rel"] for b in v1])                 # j over σ_ref; on the c–j ridge it can collapse to 0
     s_ref = np.array([b["s_ref"] for b in v1])
     ours = np.sqrt(s_ref + j_rel**2)
-    a_g = renormalisation_relative(g_mid)
+    a_g = renorm.relative(g_mid)
     gaia = np.sqrt(1 + (a_g / sr) ** 2)
     # the added error per transit against per CCD
     t1 = np.arange(8.25, 13.0, 0.5)
-    ratio = renormalisation_relative(t1, "Gfov") / renormalisation_relative(t1, "Gccd")
+    ratio = renorm.relative(t1, "Gfov") / renorm.relative(t1, "Gccd")
     rho = (ratio**2 - 1 / AF_CCDS) / (1 - 1 / AF_CCDS)
     pooled = np.sqrt(np.nansum(np.where(n_q >= 20, n_q * j0**2, 0), 1) / np.sum(np.where(n_q >= 20, n_q, 0), 1))
     with ps.style():
         fig, axs = plt.subplots(1, 2, figsize=(1.25 * ps.WIDTH, 0.55 * ps.WIDTH))
         gg = np.linspace(7.5, 13.5, 200)
-        axs[0].plot(gg, 1e3 * renormalisation_relative(gg), color="k", lw=2.5, label="Gaia")
+        axs[0].plot(gg, 1e3 * renorm.relative(gg), color="k", lw=2.5, label="Gaia")
         axs[0].plot(q_mid, 1e3 * pooled, "o-", ms=8, lw=2.5, color=ps.COLOURS[0], label="Ours")
         axs[0].set_xlabel("$G$ [mag]")
         axs[0].set_ylabel("Added noise per epoch [ppt]")
@@ -1104,7 +1131,7 @@ def renormalisation_figure(write: bool = True) -> dict:
         fig, ax = plt.subplots(figsize=(0.65 * ps.WIDTH, 0.5 * ps.WIDTH))
         m = np.linspace(5, 20, 400)
         for k, (band, word) in enumerate(RENORMALISATION_BANDS):
-            ax.plot(m, 1e3 * renormalisation_relative(m, band), color=ps.COLOURS[k], lw=2, label=word)
+            ax.plot(m, 1e3 * renorm.relative(m, band), color=ps.COLOURS[k], lw=2, label=word)
         ax.axvspan(8, 13, color="0.9", zorder=0)
         ax.text(10.5, 0.75, "T1", ha="center")
         ax.set_yscale("log")
@@ -1113,12 +1140,12 @@ def renormalisation_figure(write: bool = True) -> dict:
         ax.set_ylabel("Gaia's added error [ppt]")
         ax.legend(frameon=False)
         ps.save(fig, "ren02_gaia_renormalisation_tables.pdf", write)
-    in_t1 = 1e3 * renormalisation_relative(t1)
-    a_q = renormalisation_relative(q_mid)
+    in_t1 = 1e3 * renorm.relative(t1)
+    a_q = renorm.relative(q_mid)
     rq = (a_q[:, None] / j0)[n_q >= 20]
     nums = {"renLo": f"{in_t1.min():.2f}", "renHi": f"{in_t1.max():.2f}",
-            "renCcdLo": f"{1e3 * renormalisation_relative(t1, 'Gccd').min():.2f}",
-            "renCcdHi": f"{1e3 * renormalisation_relative(t1, 'Gccd').max():.2f}",
+            "renCcdLo": f"{1e3 * renorm.relative(t1, 'Gccd').min():.2f}",
+            "renCcdHi": f"{1e3 * renorm.relative(t1, 'Gccd').max():.2f}",
             "renTransitCcdLo": f"{ratio.min():.2f}", "renTransitCcdHi": f"{ratio.max():.2f}",
             "renTransitCcdMedian": f"{np.median(ratio):.2f}", "renRhoMedian": f"{np.median(rho):.2f}",
             "renIndependent": f"{1 / np.sqrt(AF_CCDS):.2f}",
@@ -1198,7 +1225,7 @@ def renormalisation_test(write: bool = True) -> dict:
         idx = np.sort(rng.choice(pool, min(RT_STARS, len(pool)), replace=False))
         y, s, m, t = (f[k][idx] for k in ("y", "sigma", "mask", "t"))
         j = inst.jitter(sid[idx], G[idx], C[idx])
-        aF = renormalisation_relative(G[idx], "Gfov")
+        aF = renorm.relative(G[idx], "Gfov")
         ex = np.full((len(idx), nl), np.nan)
         hist = np.zeros((len(RT_MODELS), nl, len(RT_Z) - 1))
         z2 = np.zeros((len(RT_MODELS), nl))
@@ -1235,7 +1262,7 @@ def renormalisation_test(write: bool = True) -> dict:
         xm = np.nanmedian(ex, axis=0)
         out["groups"].append({
             "G": [lo, hi], "stars": int(len(idx)), "G_median": float(np.median(G[idx])),
-            "sigma_median": float(np.median(s[m])), "aF": float(renormalisation_relative(np.median(G[idx]), "Gfov")),
+            "sigma_median": float(np.median(s[m])), "aF": float(renorm.relative(np.median(G[idx]), "Gfov")),
             "j_median": float(np.median(j)),
             "excess": (np.sign(xm) * np.sqrt(np.abs(xm))).tolist(),
             "var_z": (z2 / nz).tolist(), "var_z_robust": ((1.4826 * med) ** 2).tolist(), "above3": tail3.tolist(),
@@ -1603,6 +1630,87 @@ def renormalisation_bump(write: bool = True) -> dict:
         path = support.DATA / "runs" / RENORM_TEST / "bump.json"
         path.write_text(json.dumps(rows, indent=1))
         support.replace_numbers("rbump", nums)
+    return nums
+
+
+BLEND_G = ((9.5, 10.8), (10.8, 11.6), (11.6, 12.5), (12.5, 13.5))   # the blending test's G groups
+BLEND_STARS = 700                                                   # quiet stars drawn per group and class
+
+
+def blending_test(write: bool = True) -> dict:
+    """Do blends drive the quiet stars' noise (Alexandre, 2026-12-07: "for subgiants, blending is more of an issue")?
+    Per G group of BLEND_G, BLEND_STARS quiet stars (held-out sky left out) of each class: flagged as blends (image
+    multi-peak or a resolved pair, ``quality_flags.binary_or_blend``'s signs), flagged as binaries (RUWE or
+    non_single_star, not blends), unflagged, and unflagged in crowded (|b| < 10°) and sparse (|b| > 30°) sky; each
+    star's excess beyond σ (``_robust_excess``) at 106.5 min (offset removed), 6 h and lags over 100 d, the median over
+    the stars. The table goes to the DR4 book; numbers ``rblend``. Writes ``data/runs/RENORM_TEST/blending.json``."""
+    import astropy.units as u
+    import healpy as hp
+    from astropy.coordinates import SkyCoord
+
+    from gaia_asteroseismology.stars.quality_flags import binary_or_blend
+    from gaia_asteroseismology.validation.held_out_sky import leave_out
+    f = np.load(support.DATA / "runs" / QUIET_IDS)
+    sid, G = f["source_id"], f["G"]
+    keep = ~leave_out(sid, "test")
+    fl = binary_or_blend(sid, support.DATA / "runs" / QUIET_FLAGS / "merge")
+    blend = fl["multi_peak"] | fl["resolved_pair"]
+    binary = (fl["ruwe"] | fl["non_single_star"]) & ~blend
+    clean = fl["matched"] & ~fl["flagged"]
+    th, ph = hp.pix2ang(2 ** 12, sid // 2 ** 35, nest=True)
+    b = np.abs(SkyCoord(ra=np.degrees(ph) * u.deg, dec=(90 - np.degrees(th)) * u.deg).galactic.b.deg)
+    rng = np.random.default_rng(9)
+    classes = (("Unflagged", clean), ("Blend", blend), ("Binary", binary), ("Crowded", clean & (b < 10)),
+               ("Sparse", clean & (b > 30)))
+
+    def measure(sel):
+        idx = np.sort(rng.choice(np.flatnonzero(sel), min(BLEND_STARS, int(sel.sum())), replace=False))
+        y, s, m, t = (f[k][idx] for k in ("y", "sigma", "mask", "t"))
+        acc = [[], [], []]
+        for k in range(len(idx)):
+            mk = m[k]
+            tt, yy, ss = t[k][mk], y[k][mk], s[k][mk]
+            if len(tt) < 30:
+                continue
+            a, bb = np.triu_indices(len(tt), 1)
+            lag = tt[bb] - tt[a]
+            d = yy[bb] - yy[a]
+            v = ss[a] ** 2 + ss[bb] ** 2
+            sh, six, lg = np.abs(lag - 106.5 / 1440) < 0.01, (lag > 0.2) & (lag < 0.3), lag > 100
+            if sh.sum() < 10 or six.sum() < 5 or lg.sum() < 20:
+                continue
+            acc[0].append(_robust_excess(d[sh], v[sh], offset=True))
+            acc[1].append(_robust_excess(d[six], v[six]))
+            acc[2].append(_robust_excess(d[lg], v[lg]))
+        med = [float(np.median(x)) for x in acc]
+        return len(acc[0]), [float(np.sign(x) * np.sqrt(abs(x))) for x in med]
+
+    rows = []
+    for lo, hi in BLEND_G:
+        w = keep & (G >= lo) & (G < hi)
+        for name, sel in classes:
+            n, x = measure(w & sel)
+            rows.append({"G": [lo, hi], "class": name, "stars": n, "short": x[0], "six": x[1], "long": x[2]})
+            print(rows[-1], flush=True)
+    shares = {"blend": float(blend[fl["matched"]].mean()), "binary": float(binary[fl["matched"]].mean()),
+              "unflagged": float(clean[fl["matched"]].mean())}
+    nums = {f"rblendShare{k.capitalize()}": f"{100 * v:.0f}" for k, v in shares.items()}
+    nums["rblendStars"] = str(BLEND_STARS)
+    words = ("A", "B", "C", "D")
+    lagw = {"short": "Short", "six": "Six", "long": "Long"}
+    for r in rows:
+        w = words[[g for g, _ in BLEND_G].index(r["G"][0])]
+        for k, lw in lagw.items():
+            nums[f"rblend{r['class']}{lw}{w}"] = f"{1e3 * r[k]:.2f}"
+    ratio = [r_b[k] / r_c[k] for r_b, r_c in zip(rows[1::5], rows[0::5], strict=True) for k in lagw]
+    sparse = [abs(r_c[k] / r_s[k] - 1) for r_c, r_s in zip(rows[3::5], rows[4::5], strict=True) for k in lagw]
+    nums.update(rblendBlendLo=f"{100 * (min(ratio) - 1):.0f}", rblendBlendHi=f"{100 * (max(ratio) - 1):.0f}",
+                rblendCrowdMax=f"{100 * max(sparse):.0f}")
+    print(json.dumps(nums, indent=1))
+    if write:
+        (support.DATA / "runs" / RENORM_TEST / "blending.json").write_text(json.dumps({"rows": rows, "shares": shares},
+                                                                                      indent=1))
+        support.replace_numbers("rblend", nums)
     return nums
 
 
@@ -2418,6 +2526,8 @@ if __name__ == "__main__":
         renormalisation_test_figures()
     elif sys.argv[1:2] == ["renormalisation-bump"]:     # the day-scale excess at G ≈ 11: the stars' or the instrument's
         renormalisation_bump()
+    elif sys.argv[1:2] == ["blending-test"]:     # do blends drive the quiet stars' noise (DR4 book table)
+        blending_test()
     elif sys.argv[1:2] == ["noise-model-figures"]:
         noise_model_figures()
     else:

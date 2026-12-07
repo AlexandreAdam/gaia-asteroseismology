@@ -34,6 +34,13 @@ Six nested forms, each fitted per (G, colour) bin (``FORMS``):
     M3   M2, j_i² (e^{h·f(ψ₁)} + e^{h·f(ψ₂)}), f = (cos ψ, sin ψ, cos 2ψ, sin 2ψ)      the scan angle
     M4   M2, the population's mean μ_j + γ (ℓ − ℓ_ref)      the stars' luminosity (F2)
     M5   M2, s₁ = s(σ₁) e^{−f/2}, s₂ = s(σ₂) e^{+f/2}       a scale per field of view (a check)
+    MW   V = [W(σ₁) + W(σ₂)] e^{2ξ_i} + b_i λ            the free form (2026-12-07)
+
+**MW, the free form.** The epoch's whole white variance is one curve W(σ), ln W piecewise linear in ln(σ/σ_ref) on
+``W_KNOTS`` knots at the fitted pairs' σ quantiles (extended linearly beyond the end knots), with no j: a floor (W flat)
+and a scale (W ∝ σ²) are both special cases, so the c–j ridge of M2 (j → 0 at G 10.8–11.6 in v1, where the noise is
+∝ σ) has nowhere to sit. The stars' spread is a factor e^{2ξ_i} on the whole curve, ξ_i ~ N(0, σ_ξ²) integrated on the
+nodes in place of ln j_i (``mj`` held at 0, ``lsj`` = ln σ_ξ); W is the median star's curve.
 
 M5 is a check, not an instrument form: every pair holds one epoch of each field (epoch 1 is always FoV 1's, at either
 lag), so the pairs see the fields' scales only through how σ₁² and σ₂² vary apart, and an instrument file's noise curve
@@ -73,6 +80,7 @@ code                math        meaning
 ``g``               γ           d μ_j / dℓ (M4)
 ``h``               h₁…h₄       the scan angle's harmonics in ln j² (M3)
 ``f``               f           ln(s of FoV 2 / s of FoV 1) (M5)
+``w``, ``knots``    w_k, κ_k    MW: ln W at the knots κ_k = ln(σ/σ_ref) quantiles (σ_ref² units)
 ``field``           —           an epoch's field of view (1 or 2)
 ``le``              logit ε     the pairs' outlier rate
 ``o``               o_i         the star's offset
@@ -90,17 +98,19 @@ import numpy as np
 
 from .instrument_model import OUTLIER_DOF, OUTLIER_FLOOR, OUTLIER_SCALE
 
-FORMS = ("M0", "M1", "M2", "M3", "M4", "M5")
+FORMS = ("M0", "M1", "M2", "M3", "M4", "M5", "MW")
 LAGS = (106.5 / 1440.0, (360.0 - 106.5) / 1440.0, 0.25)  # short, next (``short_lag.LAGS``), one spin [d]
 SPIN = 2                                              # the lag index of a 6 h pair (``six_hour_pairs``)
 VISIT_GAP = 1.0                                       # [d] epochs further apart start a new visit
 NODES = 8                                             # Gauss–Hermite nodes per star term
 WINDOW = 20                                           # iterations the stopping rule looks back over
 EPOCH = ("sigma", "t", "psi", "transit")
-PARAMS = ("a", "c", "h", "f", "le", "mj", "lsj", "mb", "lsb", "g", "o")
+PARAMS = ("a", "c", "h", "f", "w", "knots", "le", "mj", "lsj", "mb", "lsb", "g", "o")
+W_KNOTS = (0.05, 0.35, 0.65, 0.95)                    # MW: the knots' σ quantiles (5 overfit: a 0.14 dip at 300 stars)
 FREE = {"M0": ("le", "mj", "lsj", "mb", "lsb"), "M1": ("a", "le", "mj", "lsj", "mb", "lsb"),
         "M2": ("a", "c", "le", "mj", "lsj", "mb", "lsb"), "M3": ("a", "c", "h", "le", "mj", "lsj", "mb", "lsb"),
-        "M4": ("a", "c", "g", "le", "mj", "lsj", "mb", "lsb"), "M5": ("a", "c", "f", "le", "mj", "lsj", "mb", "lsb")}
+        "M4": ("a", "c", "g", "le", "mj", "lsj", "mb", "lsb"), "M5": ("a", "c", "f", "le", "mj", "lsj", "mb", "lsb"),
+        "MW": ("w", "le", "lsj", "mb", "lsb")}
 SLOPE_FORMS = ("M2", "M3", "M4", "M5")                  # the forms with s's slope c in σ
 
 
@@ -218,6 +228,14 @@ def _psi_factor(h, psi):
     return jnp.exp(h[0] * jnp.cos(psi) + h[1] * jnp.sin(psi) + h[2] * jnp.cos(2 * psi) + h[3] * jnp.sin(2 * psi))
 
 
+def ln_w(w, knots, ln_s, xp=np):
+    """MW's ln W at ln(σ/σ_ref) = ``ln_s``: piecewise linear through (κ_k, w_k), extended along the end segments."""
+    inner = xp.interp(ln_s, knots, w)
+    lo = w[0] + (w[1] - w[0]) / (knots[1] - knots[0]) * (ln_s - knots[0])
+    hi = w[-1] + (w[-1] - w[-2]) / (knots[-1] - knots[-2]) * (ln_s - knots[-1])
+    return xp.where(ln_s < knots[0], lo, xp.where(ln_s > knots[-1], hi, inner))
+
+
 def _star_grid(p, x, form, n, ell):
     """Each pair's log density on the (ln j_i, ln b_i) nodes, summed per star: (n, K, K)."""
     import jax
@@ -230,11 +248,16 @@ def _star_grid(p, x, form, n, ell):
     u = (jnp.exp(a + x["fs1"] * half_f + c * jnp.log(x["s1"])) * x["s1"] ** 2
          + jnp.exp(a + x["fs2"] * half_f + c * jnp.log(x["s2"])) * x["s2"] ** 2)
     jfac = (_psi_factor(p["h"], x["p1"]) + _psi_factor(p["h"], x["p2"])) if form == "M3" else 2.0
+    if form == "MW":                       # the whole curve, times the star's factor e^{2ξ}
+        jfac = (jnp.exp(ln_w(p["w"], p["knots"], jnp.log(x["s1"]), jnp))
+                + jnp.exp(ln_w(p["w"], p["knots"], jnp.log(x["s2"]), jnp)))
+        u = 0.0 * u
     mean_j = p["mj"] + (p["g"] * ell if form == "M4" else 0.0 * ell)                    # (n,)
     lnj = mean_j[:, None] + jnp.exp(p["lsj"]) * xn[None, :]                              # (n, K)
     lnb = p["mb"] + jnp.exp(p["lsb"]) * xn                                               # (K,)
     j2 = jnp.exp(2 * lnj)[x["star"]]                                                     # (P, K)
-    V = (u[:, None, None] + (jfac * jnp.ones_like(u))[:, None, None] * j2[:, :, None]
+    jfac = jfac * jnp.ones_like(x["s1"])
+    V = (u[:, None, None] + jfac[:, None, None] * j2[:, :, None]
          + jnp.exp(lnb)[None, None, :] * x["lam"][:, None, None]
          + x["vo"][:, None, None])                                                       # (P, K, K)
     r = (x["d"] - p["o"][x["star"]])[:, None, None]
@@ -265,7 +288,7 @@ def _start(table, idx, sigma_ref):
     for i in range(n):
         seg = d[order[bounds[i]:bounds[i + 1]]]
         o[i] = np.median(seg) if seg.size else 0.0
-    return {"a": jnp.asarray(0.0), "c": jnp.asarray(0.0), "h": jnp.zeros(4), "f": jnp.asarray(0.0), "le": jnp.asarray(np.log(0.005 / 0.995)),
+    return {"a": jnp.asarray(0.0), "c": jnp.asarray(0.0), "h": jnp.zeros(4), "f": jnp.asarray(0.0), "w": jnp.zeros(len(W_KNOTS)), "knots": jnp.asarray(np.linspace(-1.0, 1.0, len(W_KNOTS))), "le": jnp.asarray(np.log(0.005 / 0.995)),
             "mj": jnp.asarray(np.log(0.5)), "lsj": jnp.asarray(np.log(0.5)), "mb": jnp.asarray(np.log(0.5)),
             "lsb": jnp.asarray(np.log(1.5)), "g": jnp.asarray(0.0), "o": jnp.asarray(o)}
 
@@ -294,6 +317,12 @@ def fit_form(table: dict, form: str, mask=None, start: dict | None = None, star_
     p0 = dict(start if start is not None else _start(table, idx, sigma_ref))
     if offsets is not None:
         p0["o"] = jnp.asarray(offsets[0], float)
+    if form == "MW" and (start is None or not np.any(np.asarray(start.get("w", 0.0)))):
+        ln_s = np.log(np.r_[table["sigma1"][idx], table["sigma2"][idx]] / sigma_ref)
+        knots = np.quantile(ln_s, W_KNOTS)
+        p0["knots"] = jnp.asarray(knots)
+        p0["w"] = jnp.asarray(np.log(np.exp(2 * knots) + 1.0))     # a floor of σ_ref plus the reported σ²
+        p0["mj"] = jnp.asarray(0.0)
     free = FREE[form] + (("o",) if offsets is None else ())
     fixed = {k: v for k, v in p0.items() if k not in free}
     n_pairs = float(idx.size)
@@ -345,6 +374,8 @@ def _population_variance(table, fit, idx):
     s1, s2, _, lam, _ = (a[idx] for a in _units(table, fit["sigma_ref"]))
     sr = fit["sigma_ref"]
     f1, f2 = _fields(table, idx)
+    if fit["form"] == "MW":
+        return epoch_variance(fit, s1 * sr) / sr ** 2 + epoch_variance(fit, s2 * sr) / sr ** 2 + np.exp(float(fit["mb"])) * lam
     return (scale_at(fit, s1 * sr, f1) * s1 ** 2 + scale_at(fit, s2 * sr, f2) * s2 ** 2 + 2 * np.exp(2 * float(fit["mj"]))
             + np.exp(float(fit["mb"])) * lam)
 
@@ -383,7 +414,8 @@ def offsets(table: dict, fit: dict, mask) -> tuple[np.ndarray, np.ndarray]:
     o_k = np.argsort(key, kind="stable")
     key, row, sgn, sig = key[o_k], row[o_k], sgn[o_k], sig[o_k]
     sr = fit["sigma_ref"]
-    v_e = scale_at(fit, sig, np.where(sgn > 0, 1, 2)) * (sig / sr) ** 2 + np.exp(2 * float(fit["mj"]))
+    v_e = (epoch_variance(fit, sig) / sr ** 2 if fit["form"] == "MW" else
+           scale_at(fit, sig, np.where(sgn > 0, 1, 2)) * (sig / sr) ** 2 + np.exp(2 * float(fit["mj"])))
     for shift in range(1, 4):                                   # an epoch is in at most a few pairs
         same = key[shift:] == key[:-shift]
         if not same.any():
@@ -463,8 +495,12 @@ def _mean_variance(table: dict, fit: dict, idx, terms) -> np.ndarray:
     s1, s2, _, lam, _ = (a[idx] for a in _units(table, sr))
     star = table["star"][idx]
     f1, f2 = _fields(table, idx)
-    u = scale_at(fit, s1 * sr, f1) * s1 ** 2 + scale_at(fit, s2 * sr, f2) * s2 ** 2
-    jf = _j_factor(fit, table["psi1"][idx], table["psi2"][idx])
+    if fit["form"] == "MW":
+        u = np.zeros(idx.size)
+        jf = (epoch_variance(fit, s1 * sr) + epoch_variance(fit, s2 * sr)) / sr ** 2
+    else:
+        u = scale_at(fit, s1 * sr, f1) * s1 ** 2 + scale_at(fit, s2 * sr, f2) * s2 ** 2
+        jf = _j_factor(fit, table["psi1"][idx], table["psi2"][idx])
     return u + jf * terms["j2_star"][star] + terms["b_star"][star] * lam
 
 
@@ -511,6 +547,9 @@ def evaluate(table: dict, fit: dict, mask=None, train=None, offsets=None) -> dic
 def scale_at(fit: dict, sigma, field=None) -> np.ndarray:
     """s(σ) of the fit, σ in relative flux; under M5 the scale of the epoch's ``field`` (1 or 2, per epoch or one for
     all), or the two fields' mean e^a cosh(f/2) without one (an epoch of either field, equally likely)."""
+    if fit["form"] == "MW":                    # W(σ)/σ²: the curve as a scale, no j beside it
+        ln_s = np.log(np.asarray(sigma, float) / fit["sigma_ref"])
+        return np.exp(ln_w(np.asarray(fit["w"], float), np.asarray(fit["knots"], float), ln_s) - 2 * ln_s)
     a = float(fit["a"]) if fit["form"] != "M0" else 0.0
     c = float(fit["c"]) if fit["form"] in SLOPE_FORMS else 0.0
     s = np.exp(a + c * np.log(np.asarray(sigma, float) / fit["sigma_ref"]))
@@ -526,6 +565,8 @@ def epoch_variance(fit: dict, sigma) -> np.ndarray:
     """The epoch's white-noise variance v(σ) = s(σ) σ² + j² [relative flux²], j the bin's √median j_i² (the scan
     angle's harmonics averaged out)."""
     sigma = np.asarray(sigma, float)
+    if fit["form"] == "MW":                    # MW: W(σ) of the median star (ξ = 0)
+        return scale_at(fit, sigma) * sigma ** 2
     return scale_at(fit, sigma) * sigma ** 2 + (np.exp(float(fit["lj"])) * fit["sigma_ref"]) ** 2
 
 
@@ -545,7 +586,8 @@ def bootstrap(table: dict, fit: dict, mask, n: int = 8, seed: int = 1, max_iter:
         f = fit_form(table, fit["form"], mask, start=_params(fit), star_weight=wts, max_iter=max_iter,
                      sigma_ref=fit["sigma_ref"], ell_ref=fit["ell_ref"],
                      offsets=None if fit.get("var_o") is None else (fit["o"], fit["var_o"]))
-        draws.append({k: f[k] for k in ("a", "c", "f", "mj", "lsj", "mb", "lsb", "g", "le", "form", "sigma_ref")})
+        draws.append({k: f[k] for k in ("a", "c", "f", "w", "knots", "mj", "lsj", "mb", "lsb", "g", "le", "form",
+                                        "sigma_ref")})
     return draws
 
 
