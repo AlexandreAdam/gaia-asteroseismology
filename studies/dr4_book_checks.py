@@ -425,7 +425,7 @@ def held_out_sky_figure(P, nums, save):
     pick = rng.choice(sid.size, size=min(40_000, sid.size), replace=False)
     ra, dec = hp.pix2ang(2**12, sid[pick] // ps.GAIA_ID_SHIFT, nest=True, lonlat=True)
     x, y = gal_xy(SkyCoord(ra=ra * u.deg, dec=dec * u.deg))
-    colours = plt.get_cmap("tab10")([0, 2, 3, 4, 5, 6, 8, 9])      # no orange: kept from the lune
+    colours = ps.CATEGORY_COLOURS                                   # no orange: kept from the lune
     fig = plt.figure(figsize=(ps.WIDTH, 4.4))
     ax = ps.sky_axes(fig, 111)
     t, f = test[pick], fold[pick]

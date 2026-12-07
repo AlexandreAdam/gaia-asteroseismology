@@ -36,6 +36,12 @@ Usage:
     gaia-seismo-jobs submit dr4-instrument-errors-v0 --context --resources
     STUDY124_RUN=luminosity gaia-seismo-jobs plan studies/124_giants_white_noise.py --machine rusty   # experiment 1
     gaia-seismo-jobs submit dr4-short-lag-luminosity-v0 --context --resources
+    STUDY124_RUN=noise-scale gaia-seismo-jobs plan studies/124_giants_white_noise.py --machine rusty  # s fitted, C1-C6
+    gaia-seismo-jobs submit dr4-noise-scale-v0 --context --resources
+    STUDY124_RUN=quiet-flags-check gaia-seismo-jobs plan studies/124_giants_white_noise.py --machine rusty  # cost check
+    gaia-seismo-jobs submit dr4-quiet-flags-check --context --resources
+    STUDY124_RUN=quiet-flags gaia-seismo-jobs plan studies/124_giants_white_noise.py --machine rusty  # after the check
+    gaia-seismo-jobs submit dr4-quiet-flags-v0 --context --resources
 
 **The cluster's table** (2026-12-04, ``dr4-short-lag-v0``, 903 546 giants in 25 G × colour bins): the white noise at
 zero lag rises with colour far past the jitter applied (~0.7 ppt): 0.3–0.8 ppt at BP − RP 1–1.6, 1–3 ppt at 2.5–3.2,
@@ -97,6 +103,10 @@ def run(local: bool = False):
         return latitude_run(local)
     if os.environ.get("STUDY124_RUN") == "pairs-v1":
         return pairs_v1_run(local)
+    if os.environ.get("STUDY124_RUN") == "noise-scale":
+        return noise_scale_run(local)
+    if os.environ.get("STUDY124_RUN") in ("quiet-flags", "quiet-flags-check"):
+        return quiet_flags_run(local, check=os.environ["STUDY124_RUN"] == "quiet-flags-check")
     from gaia_asteroseismology.tasks import Run, Stage
     res = (lambda name: {}) if local else (lambda name: RES[name])
     n = 1 if local else TASKS
@@ -210,6 +220,126 @@ def pairs_v1_run(local: bool = False):
               resources={} if local else RES["summary"], depends_on=("short-lag",)),
     ), description="Study 124: the giants' short-lag pairs v1, each pair with its two epochs' own reported error, time, "
                    "scan angle, flag and transit id (the per-epoch noise fit), and the table without the held-out sky")
+
+
+NOISE_SCALE = "dr4-noise-scale-v0"     # the fits and checks with the error scale s (2026-12-06)
+QUIET_FLAGS = "dr4-quiet-flags-v0"     # the quiet stars' binary and blend flags (2026-12-06)
+QUIET_FLAGS_CHECK = "dr4-quiet-flags-check"
+QUIET_IDS = "dr4-campaign-v0/quiet/epochs.npz"          # the 309 638 quiet stars bright-v0's instrument fit read
+MIRROR = "/mnt/home/gaia/ceph/dr4"
+QUIET_FLAG_TABLES = ("All-source/AllSourceAstrometry", "All-source/AllSourceFlags", "Non-single_stars/NssMultiplicity")
+QUIET_FLAG_COLUMNS = ("ruwe", "astrometric_excess_noise", "ipd_frac_multi_peak", "ipd_frac_odd_win",
+                      "ipd_gof_harmonic_amplitude", "ipd_gof_harmonic_phase", "non_single_star", "phot_variable_flag",
+                      "number_of_pairs", "solution_id")      # a column a table lacks is skipped (mirror-match)
+QUIET_FLAG_TASKS = 32      # placeholder until the check's done markers give a cell's seconds (study 129's tables: 11 s
+#                            for 2 cells of three, 0.3-0.5 GB; AllSourceAstrometry holds every source, so measure first)
+
+
+def quiet_flags_run(local: bool = False, check: bool = False):
+    """The quiet stars' binary and blend flags (``QUIET_FLAGS``; ``STUDY124_RUN=quiet-flags``; Alexandre, 2026-12-06:
+    "plan it", after the giants' sky structure turned out unrelated to the quiet stars' η). The same signs study 129
+    reads for T1 (RUWE, the image fit's multi-peak and harmonic diagnostics, ``non_single_star``, DR4's resolved pairs),
+    for every quiet star of the instrument fit (``QUIET_IDS``; the whole sky: the quiet stars are not the science
+    sample). ``match`` (``mirror-match``) reads ``QUIET_FLAG_COLUMNS`` of ``QUIET_FLAG_TABLES``, its share of DR4's
+    cells; ``merge`` writes one file per table. Then, on the laptop: the quiet stars' jitter and η without the flagged
+    stars, beside the giants' own sky map. ``check=True`` (``STUDY124_RUN=quiet-flags-check``,
+    ``QUIET_FLAGS_CHECK``): one task reading two cells, to size the full run (``QUIET_FLAG_TASKS``)."""
+    from gaia_asteroseismology.tasks import Run, Stage
+    name = QUIET_FLAGS_CHECK if check else QUIET_FLAGS
+    n = 1 if (local or check) else QUIET_FLAG_TASKS
+    res = (lambda r: {}) if local else (lambda r: {"partition": "genx", "cpus_per_task": 1, **r})
+    opts = {"ids": QUIET_IDS, "tables": ",".join(f"{MIRROR}/{t}" for t in QUIET_FLAG_TABLES),
+            "columns": ",".join(QUIET_FLAG_COLUMNS), **({"max_cells": 2} if check else {})}
+    return Run(name, (
+        Stage("match", "mirror-match", opts, count=n,
+              resources=res({"mem": "8G", "time": "00:30:00" if check else "02:00:00"})),
+        Stage("merge", "mirror-match-merge", {"from_stage": "match", "from_count": n},
+              resources=res({"mem": "8G", "time": "00:30:00"}), depends_on=("match",)),
+    ), description="Study 124: the quiet stars' binary and blend flags (RUWE, image multi-peak and harmonics, "
+                   "non_single_star, resolved pairs) for the instrument fit's 309 638 stars"
+                   + (" (cost check, two cells)" if check else ""))
+NOISE_BINS = 25                        # short_lag.G_EDGES × COLOUR_EDGES
+NOISE_REPLICAS = 2                     # C5: injections per bin
+NOISE_STAR_TASKS = 20                  # C6: the grid pilot's 300 stars, 15 a task (as dr4-npe-pilot-v1)
+NOISE_CHECK_TASKS = 10                 # C6: 30 stars a task, 20–60 s a star
+
+
+def noise_scale_run(local: bool = False):
+    """The giants' noise with the error scale s fitted, and every check of it, in one campaign (``NOISE_SCALE``;
+    ``STUDY124_RUN=noise-scale``; 2026-12-06, Alexandre: "plan the jobs for the noise fits, all to be done on the
+    cluster in a single campaign"; design ``giants_noise_v2.md``, "The fits and checks with the scale s"):
+
+    ==============  =====================  =================================================================
+    stage           task                   what it does
+    ==============  =====================  =================================================================
+    fit             noise-scale-fit        per (G, colour) bin (25): forms M0–M5 on half of each star's pairs
+                                           (split by visit), judged on the other half (C1 with ecliptic bands,
+                                           C3), M2, M4 and M5 bootstrapped (M5's f: the FoV check), C2's
+                                           single-epoch slope, C4's per-star lag excess; the sky term (the
+                                           base instrument's j₀ e^η, mean zero over the bin's pairs) judged on
+                                           the held-out half, its ⟨j_q²⟩ kept for the instrument
+    inject          noise-scale-fit        C5: the same pairs drawn again under a known truth, 2 per bin
+    summary         noise-scale-summary    the table, F2, F3, C1–C5's verdict, the noise table
+    instrument      instrument-errors      the candidate giants-v2: the quiet stars' instrument (drift, ε) with
+                                           each bin's v(σ) as its noise curve
+    stars, merge    star-stage, star-merge C6: dr4-npe-pilot-v1's stage again (study 119's v0 head, t1-dr4,
+                                           thermometer v5, the grid pilot's 300 stars), only the instrument new
+    checks-new/old  star-checks (+ merge)  C6: the posterior predictive checks on both
+    verdict         noise-scale-verdict    C6 against the old noise; C1–C6 into verdict.json
+    ==============  =====================  =================================================================
+
+    Reads ``dr4-short-lag-v2``'s 32 shards (the held-out sky dropped in every fit), thermometer v5 for ℓ, the bright
+    run's instrument as the base (as giants-v1 and errors-v0), ``dr4-npe-pilot-v1``'s merged stars for the old noise's
+    checks. The instrument written here is a candidate: ``dr4_inputs`` gains giants-v2 only if the verdict accepts."""
+    import importlib.util
+
+    from gaia_asteroseismology.tasks import Run, Stage
+    i = dr4_inputs.inputs_of(PAIRS_V1)
+    spec = importlib.util.spec_from_file_location("s83", Path(__file__).parent / "83_dr4_campaign.py")
+    s83 = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(s83)
+    pilot = s83.npe_pilot_v1(local)
+    stage0 = pilot.stages[0]
+    n_bins = 2 if local else NOISE_BINS
+    fit_opts = {"pairs": f"{PAIRS_V1}/short-lag", "from_count": 1 if local else TASKS, "thermometer": i["thermometer"],
+                "hold_out_sky": "test", "instrument": i["base_instrument"],
+                **({"max_stars": 300, "n_boot": 2} if local else {})}
+    genx = (lambda mem, time: {}) if local else (lambda mem, time: {**RES["summary"], "mem": mem, "time": time})
+    n_inject = n_bins * NOISE_REPLICAS
+    n_stars = 1 if local else NOISE_STAR_TASKS
+    n_checks = 1 if local else NOISE_CHECK_TASKS
+    instrument = f"{NOISE_SCALE}/instrument/instrument.npz"
+    old_stars = f"{s83.NPE_PILOT_V1}/merge1/stars.h5"
+    return Run(NOISE_SCALE, (
+        # a 3 000-star bin's crossed fit took 45–110 s a form on the laptop; 6 000 stars, 5 forms and 16 bootstrap
+        # refits: about an hour at worst
+        Stage("fit", "noise-scale-fit", fit_opts, count=n_bins, resources=genx("8G", "03:00:00")),
+        Stage("inject", "noise-scale-fit", {**fit_opts, "inject": True}, count=n_inject,
+              resources=genx("8G", "02:00:00")),
+        Stage("summary", "noise-scale-summary", {"from_stage": "fit", "from_count": n_bins, "inject_stage": "inject",
+                                                 "inject_count": n_inject},
+              resources=genx("4G", "00:30:00"), depends_on=("fit", "inject")),
+        Stage("instrument", "instrument-errors", {"instrument": i["base_instrument"],
+                                                  "errors": f"{NOISE_SCALE}/summary/noise_table.npz"},
+              resources=genx("4G", "00:15:00"), depends_on=("summary",)),
+        Stage("stars", "star-stage", {**stage0.config, "instrument": instrument}, count=n_stars,
+              resources=stage0.resources, depends_on=("instrument",)),
+        Stage("merge", "star-merge", {"from_stage": "stars", "from_count": n_stars},
+              resources=genx("16G", "00:30:00"), depends_on=("stars",)),
+        Stage("checks-new", "star-checks", {"stars": f"{NOISE_SCALE}/merge/stars.h5"}, count=n_checks,
+              resources=genx("8G", "02:00:00"), depends_on=("merge",)),
+        Stage("checks-new-merge", "star-checks-merge", {"from_stage": "checks-new", "from_count": n_checks},
+              resources=genx("4G", "00:15:00"), depends_on=("checks-new",)),
+        Stage("checks-old", "star-checks", {"stars": old_stars}, count=n_checks, resources=genx("8G", "02:00:00")),
+        Stage("checks-old-merge", "star-checks-merge", {"from_stage": "checks-old", "from_count": n_checks},
+              resources=genx("4G", "00:15:00"), depends_on=("checks-old",)),
+        Stage("verdict", "noise-scale-verdict", {"summary": f"{NOISE_SCALE}/summary/summary.json",
+                                                 "checks_new": f"{NOISE_SCALE}/checks-new-merge/checks.npz",
+                                                 "checks_old": f"{NOISE_SCALE}/checks-old-merge/checks.npz"},
+              resources=genx("4G", "00:15:00"), depends_on=("checks-new-merge", "checks-old-merge")),
+    ), description="Study 124: the giants' noise with the error scale s fitted within stars (forms M0-M5 by bin), "
+                   "checks C1-C5 on held-out pairs and injections, the candidate giants-v2 instrument, and C6 "
+                   "(dr4-npe-pilot-v1's stage under it, predictive checks against the old noise)")
 
 
 def latitude_figure(summary_dir, luminosity_dir=None, write: bool = True) -> dict:
@@ -365,7 +495,8 @@ def table_figure(table: dict, name: str, write: bool = True):
 def sky_figure(write: bool = True) -> dict:
     """gwn03: where the noise model is fitted. T1's candidates in its band (thermometer v5) and G range, per HEALPix
     pixel: left, how many stars the table's fit uses (DR4's held-out sky left white: never fitted); right, each pixel's
-    sky sector (``fold_by_sky``, the table refitted with each left out). Returns the counts (numbers ``gws``)."""
+    sky sector (``fold_by_sky``, the table refitted with each left out; the pixel's most common sector, one colour and
+    one colorbar block per sector). Returns the counts (numbers ``gws``)."""
     import matplotlib.pyplot as plt
 
     from gaia_asteroseismology.validation.held_out_sky import fold_by_sky, held_out_by_sky
@@ -380,13 +511,13 @@ def sky_figure(write: bool = True) -> dict:
     level = 5
     n = np.bincount((sid[~held] // ps.GAIA_ID_SHIFT) >> (2 * (12 - level)), minlength=12 * 4**level).astype(float)
     n[n == 0] = np.nan
-    folds_map = ps.pixel_means(sid[~held], fold[~held].astype(float), level)
+    folds_map = ps.pixel_modes(sid[~held], fold[~held], level, FOLDS)
     with ps.style():
         fig = plt.figure(figsize=(ps.WIDTH, 0.42 * ps.WIDTH))
         ps.sky_map(fig, 121, n, "Stars in the noise fit per pixel", log=True,
                    title="The fit's stars (held-out sky white)")
-        ps.sky_map(fig, 122, folds_map, "Sky sector left out in turn", cmap="tab10", vmin=-0.5, vmax=7.5,
-                   title="The cross-validation's sectors", latitude_label=False)
+        ps.sky_map(fig, 122, folds_map, "Sky sector left out in turn", title="The cross-validation's sectors",
+                   latitude_label=False, categories=[str(k + 1) for k in range(FOLDS)])
         ps.save(fig, "gwn03_noise_fit_sky.pdf", write)
     return {"gwsStars": f"{int((~held).sum()):,}".replace(",", r"\,"),
             "gwsHeld": f"{int(held.sum()):,}".replace(",", r"\,"),

@@ -141,8 +141,9 @@ unchanged in kind (one shard's stars at a time); the fit in step 3 reads the sho
 
 Alexandre, 2026-12-06: "plan the fits and the checks for the noise model with the scale s added and fitted". This
 turns steps 3–5 into a plan of what is fitted, on which data, how each check can fail, and what it must show before
-giants-v2 is accepted. Everything runs locally on the fetched `dr4-short-lag-v2` pairs (the held-out sky out), as
-study 124b; the fitted model lives in R3's home (`InstrumentFit`, `InstrumentModel.noise_variance`), not a script.
+giants-v2 is accepted. It runs on the cluster as one campaign (next section, which also records what changed from
+this plan when the injections were run); the fitted v(σ) goes to the instrument as a noise curve
+(`InstrumentFit.with_noise_curves`), not a second noise model.
 
 **The model fitted.** Per epoch, v = s_b(σ) σ² + j_b²(FoV, ψ), b the (G, colour) bin, with the pair likelihood above
 (the star's offset o_i and lag terms S_i(short), S_i(next), the outlier term one-sided by G, decision 5). Four nested
@@ -185,6 +186,108 @@ the curvature and from a bootstrap over stars (stars, not pairs, are the indepen
 **Order.** F1 and C1–C3 first (a day, local); C5 in parallel (local or genx); then F2, F3, C4. Only if all pass:
 giants-v2 written (step 5), C6 on the cluster (one run Alexandre submits), C7. Then the network is retrained on
 giants-v2's noise (PLAN T1.30 (e)); until then every pilot, including em-dr4-v1, runs on giants-v1.
+
+## The campaign: `dr4-noise-scale-v0` (built 2026-12-06)
+
+Alexandre, 2026-12-06: "plan the jobs for the noise fits, all to be done on the cluster in a single campaign". So the
+plan above runs as one study-124 run (`STUDY124_RUN=noise-scale`), not locally. The model and checks are in
+`star_inference/pair_noise.py`, the tasks in `tasks/noise_scale.py` (`noise-scale-fit`, `noise-scale-summary`,
+`noise-scale-verdict`), tests in `tests/test_pair_noise.py`.
+
+| stage | task | what it does | resources |
+|---|---|---|---|
+| fit | noise-scale-fit | per (G, colour) bin (25): M0–M5, C1 (with ecliptic-latitude bands), C3, C2, C4, the FoV check (M5's f); M2, M4 and M5 bootstrapped | 25 genx, 1 core, 8 GB, 3 h |
+| inject | noise-scale-fit `--inject` | C5: the same pairs redrawn under a known truth, 2 per bin | 50 genx, 1 core, 8 GB, 2 h |
+| summary | noise-scale-summary | the table, F2, F3, C1–C5's verdict, `noise_table.npz` | 1 genx, 4 GB, 30 min |
+| instrument | instrument-errors | the candidate giants-v2: bright-v0 with each bin's v(σ) as its noise curve, the sky term kept on it | 1 genx, 15 min |
+| stars, merge | star-stage, star-merge | C6: `dr4-npe-pilot-v1`'s stage again (v0 unguided head, t1-dr4, thermometer v5, the grid pilot's 300 stars), only the instrument new | 20 A100 × 1 h, 1 core; 1 genx |
+| checks-new, checks-old (+ merges) | star-checks | C6: posterior predictive checks under the new and the old noise | 2 × 10 genx, 8 GB, 2 h |
+| verdict | noise-scale-verdict | C6 against the old noise; C1–C6 into `verdict.json` | 1 genx |
+
+11 jobs, 121 tasks; worst case 20 A100-hours and 237 CPU-hours. Reads `dr4-short-lag-v2`'s 32 shards (the held-out sky
+dropped in every fit), thermometer v5, bright-v0, `dr4-npe-pilot-v1/merge1`. The instrument it writes is a
+candidate; `dr4_inputs` gains giants-v2 only if the verdict accepts.
+
+**What changed from the plan above, found by injecting on the real pairs before submitting (2026-12-06).** Injections
+use the real pairs' epochs (σ, t, ψ, transit id), so epochs shared between a short and a next pair are kept, with
+known s(σ), j and outliers and a star signal behind them (granulation at Kallinger et al. 2014's amplitudes, and
+oscillations, ν_max 1–30 µHz).
+
+1. **One j per bin does not fit; one j_i per star, fitted, is biased.** A likelihood fit with one j per bin drove j to
+   zero on the real data (G 11.6–12.5, BP − RP 1.6–2.0). Giving each star its own j_i and b_i as free parameters
+   biased s low: on pure noise (s = 2, c = 0) it returned s 1.56, c 0.13. One variance parameter per star from ~45
+   pairs is the incidental-parameter problem. Within-star moment regressions were unbiased without outliers but
+   fragile with them. **Adopted:** j_i and b_i integrated over log-normal populations (8 × 8 Gauss–Hermite nodes per
+   star), whose means and widths are fitted with s. The bin's j is the population's median, σ_j the stars' spread,
+   and M4's γ the luminosity trend (F2).
+2. **A fitted offset biases v.** With o_i fitted per star, v came out 8 % low even on clean noise. **Adopted:**
+   cross-fitting. Each star's offset comes from the other half of its pairs, weighted by each pair's inlier
+   probability. Its variance, including the covariance of pairs that share an epoch, is added to V. The offsets
+   are then fixed while the globals are fitted.
+3. **s and j trade within a bin.** A bin's σ spans a factor 2–4, so s σ² and a constant j² are partly degenerate:
+   j alone was recovered poorly, but v(σ) was not. **C5 therefore tests ln v at the bin's 10th, 50th and 90th σ
+   percentiles, and c**, the quantities the instrument uses.
+
+Recovery after these changes, on 3 000 real stars a bin: clean noise to 0.5–1.3 %; with outliers or the star signal,
+v(σ) within 3–7 % (slightly low), and c within 0.06.
+
+**Two checks added for the scanning law (Alexandre, 2026-12-06: "are we biasing wrt the scanning law").** The pairs
+cover most epochs (a median 64 % of a star's G epochs are in a pair; 623 pilot stars) and every sky cell (level 5:
+median 571 short pairs a cell, the poorest tenth ~100), but not evenly or neutrally:
+
+- **The sky weighting follows the scanning law.** Short pairs per star: 21 at |β| 0–15°, 46 at 40–50°, 22 at 75–90°
+  (next pairs 11, 28, 4; 714k giants). The pair-weighted fit leans on the 45° band. **C1 gains ecliptic-latitude bands**
+  (|β| 0, 15, 30, 40, 50, 60, 90°; `noise_scale.ECLIPTIC_BANDS`), judged flat like the other cells (`c1_ecliptic`).
+- **Paired and unpaired epochs differ a little in geometry**, not in σ (within-star ratio 0.998) or mission time: scan
+  angle (medians 92° and 77°, mod 180°) and field (unpaired 61 % FoV 1, paired 50 %). The scan angle is M3's and C1's
+  sextants'. The field is not measurable from pairs directly (each has one epoch of each field), so **M5** fits a scale
+  per field, s₁ = s(σ₁) e^{−f/2}, s₂ = s(σ₂) e^{+f/2}, bootstrapped; **the FoV check** passes if |f| ≤ 0.05 or within
+  2 errors (`fov`). M5 is a check, not an instrument form.
+
+First look on three real bins (3 000 stars each, BP − RP 2.0–2.5, 2026-12-06): f = −0.12 ± 0.04 (G 9.5–10.8),
++0.15 ± 0.03 (10.8–11.6), +0.04 ± 0.03 (11.6–12.5); M5's held-out gain over M2 +14.6, −2.8, −1.0. The ecliptic bands
+are flat to 3–6 % except G 10.8–11.6, where |β| 50–60° and 60–90° sit at 0.83 and 0.78 of the bin's var(z). Both checks
+would fail in some bins as built: the campaign will say how many. M5 costs ~8 s a fit and ~5 s a refit beside M2's
+1–3 min, so the fit stage's 3 h stands.
+
+**The sky term stays on the curves (Alexandre, 2026-12-06: "it ought to stay, at least until we rule it out … right now
+it is useful to tell us if physics is leaking out into our instrument").** Since giants-v1 (2026-12-04) a noise curve
+replaced the whole white noise and the quiet stars' sky factor η was dropped (`instrument_for`: `jitter_map=None`).
+Now a star's variance is v(σ) + j_q² − ⟨j_q²⟩: j_q = j₀ e^{η_p} the base instrument's jitter at its place, ⟨j_q²⟩ its
+mean over the curve bin's giants, weighted by their pairs (the curve's own weighting), so each bin's mean stays what
+the pairs measured (`InstrumentFit.curve_sky_j2`, `InstrumentModel.curve_shift`; floored at a tenth of v). Additive,
+not a factor on v: the quiet stars' η scales their excess jitter, not the reported errors, and a factor e^{2η} on v
+would claim the error scale changes over the sky as well. `noise-scale-fit --instrument` measures ⟨j_q²⟩ per bin and
+judges M0–M2 again on the held-out half with each pair's variance shifted by 2 (j_q² − ⟨j_q²⟩); the summary reports
+the gain per bin (`sky_term`), not a pass. A loss where η is large says the giants do not share the quiet stars' sky
+pattern: physics read as instrument, or the quiet stars' fit (the double count with the blend columns, the
+epoch-number effect). Files without `curve_sky_j2` (giants-v1) are unchanged.
+
+First look (three bins, BP − RP 2.0–2.5, 3 000 stars each, ~20 000 held-out pairs, base bright-v0): **the sky term
+loses held-out likelihood in all three**, M2 −56, −65, −88 (G 9.5–10.8, 10.8–11.6, 11.6–12.5; M0 and M1 alike), about
+3 per 1 000 pairs; ⟨j_q²⟩^{1/2} 0.63–0.75 ppt against σ_ref 0.47–0.63 ppt. Its pattern is the scanning law's: with it,
+var(z) rises in |β| 40–50° (1.00–1.08 → 1.05–1.11) and falls on the ecliptic, so the base's η is low where the epochs are
+many. That is the refit's known epoch-number effect (η's rank correlation with the epochs −0.32, mostly the fit's,
+study 114), not crowding and not the giants' physics. Kept as decided; the campaign's 25 bins say whether it is ruled
+out, and a quiet-star fit on a common number of epochs is what would remove the pattern.
+
+The giants' own sky map, measured the same day (714k giants of `dr4-short-lag-v2`, the held-out sky out). A first
+measure (each star's variance about its median pair difference, medians across stars) is biased low by an amount that
+depends on the star's number of pairs, and the pairs per star follow the scanning law; so each star's variance comes
+from differences of consecutive short pairs (no offset to remove) and cells average with pair weights. At fixed G and
+colour, against |b| > 20°: the inner plane (|b| < 10°, |ℓ| < 30°) **+5.0 %, +3.3 % without the flagged stars** (RUWE >
+1.4, multi-peak > 10 %, `non_single_star`, resolved pairs: 41 % of the inner plane's giants, 17 % at high latitude);
+the rest of the plane +1.7 % (0.0 % unflagged), the anticentre −3 %. Level-4 pixels: **~4 % rms beyond noise** (χ² 5.5
+per pixel); rank correlation with pairs per star +0.09, with |β| 0.00, with the giants' mean ℓ 0.04 (removing the
+luminosity trend leaves it unchanged), **with the quiet stars' η 0.00**. Ecliptic-latitude bands at fixed pair count:
+0.983–1.015, a small scan-geometry term. The quiet stars' sky term would put +9.6 % on the inner plane's giants.
+**So the quiet stars' η does not describe the giants' sky** (Alexandre: "if we include again a sky term fitted on quiet
+star we inherit their bias"). Proposed, not built: a sky term fitted on the giants' own pairs (a factor per pixel on
+each bin's curve, shrunk to 1 where pairs are few, checked by the sky sectors), the quiet stars' η kept as a comparison
+map. The code still applies the quiet stars' term on the curves, and the campaign reports its held-out gain. **The
+quiet stars' flags** (`dr4-quiet-flags-check`, then `-v0`, study 124, planned 2026-12-06) let their jitter and η be
+refitted without binaries and blends, as the giants' were. Blend columns on the quiet stars would not do it: study
+109 found they take 5–9 % of the jitter evenly over the sky and leave the dense fields' 15–20 % excess.
 
 ## Open questions
 

@@ -49,6 +49,22 @@ _FROM_MATPLOTLIB = {"viridis": SEQUENTIAL, "cividis": SEQUENTIAL, "magma_r": SEQ
                     "Greys": GREYS, "Blues": BLUES}
 
 
+# Categories on a map (sky sectors, …): tab10 without orange and grey (orange marks held-out things), the colours of
+# dr31's sector legend
+CATEGORY_COLOURS = ("#1f77b4", "#2ca02c", "#d62728", "#9467bd", "#8c564b", "#e377c2", "#bcbd22", "#17becf")
+
+
+def pixel_modes(source_id, values, level: int, n: int) -> np.ndarray:
+    """The most common of the integers ``values`` (0 … n − 1; negative ones ignored) in each HEALPix pixel of
+    ``level`` (nested, ICRS), from the stars' source_id; NaN where a pixel holds none. A category map's pixels: a mean
+    would mix two categories on a border into a third."""
+    pix = (np.asarray(source_id, np.int64) // GAIA_ID_SHIFT) >> (2 * (12 - level))
+    v = np.asarray(values, int)
+    ok = (v >= 0) & (v < n)
+    counts = np.bincount(pix[ok] * n + v[ok], minlength=12 * 4**level * n).reshape(-1, n)
+    return np.where(counts.sum(axis=1) > 0, np.argmax(counts, axis=1), np.nan)
+
+
 def colormap(name: str) -> str:
     """The colorcet counterpart of a matplotlib colormap's name (``_FROM_MATPLOTLIB``), else ``name`` itself; colorcet
     is imported, so its "cet_" names exist."""
@@ -125,11 +141,13 @@ def sky_axes(fig, position=111, latitude_label: bool = True):
 
 
 def sky_map(fig, position, healpix_map, label: str, nest: bool = True, cmap: str = SEQUENTIAL, vmin=None, vmax=None,
-            log: bool = False, centre: float | None = None, title: str | None = None, latitude_label: bool = True):
+            log: bool = False, centre: float | None = None, title: str | None = None, latitude_label: bool = True,
+            categories: list[str] | None = None, colours=None):
     """A HEALPix map (ICRS; ``nest``: nested order) on a Galactic Mollweide axis (``sky_axes``) with a horizontal
     colorbar labelled ``label`` (the quantity and its units). ``log``: a logarithmic colour scale; ``centre``: a
-    diverging scale symmetric about that value (``cmap`` should then be diverging). Empty pixels (NaN) are left white.
-    Returns the axis."""
+    diverging scale symmetric about that value (``cmap`` should then be diverging). ``categories``: the map holds
+    integers 0 … n − 1, one colour each (``colours``, else ``CATEGORY_COLOURS``), the colorbar one block per category
+    with its name centred under it. Empty pixels (NaN) are left white. Returns the axis."""
     import healpy as hp
     import matplotlib.colors as mcolors
     m = np.asarray(healpix_map, float)
@@ -137,7 +155,11 @@ def sky_map(fig, position, healpix_map, label: str, nest: bool = True, cmap: str
     l_edges, b_edges, ra, dec = _galactic_grid()
     img = m[hp.ang2pix(nside, ra, dec, nest=nest, lonlat=True)]
     finite = img[np.isfinite(img)]
-    if log:
+    if categories is not None:
+        n_cat = len(categories)
+        cmap = mcolors.ListedColormap(list(colours if colours is not None else CATEGORY_COLOURS)[:n_cat])
+        norm = mcolors.BoundaryNorm(np.arange(n_cat + 1) - 0.5, n_cat)
+    elif log:
         norm = mcolors.LogNorm(vmin=vmin or np.nanpercentile(finite, 1), vmax=vmax or np.nanpercentile(finite, 99))
     elif centre is not None:
         half = np.nanpercentile(np.abs(finite - centre), 99) if finite.size else 1.0
@@ -149,10 +171,15 @@ def sky_map(fig, position, healpix_map, label: str, nest: bool = True, cmap: str
     ax = sky_axes(fig, position, latitude_label)
     x = -np.radians(l_edges)                                                     # x = −l, l growing leftward
     y = np.radians(b_edges)
-    mesh = ax.pcolormesh(x, y, np.ma.masked_invalid(img), cmap=colormap(cmap), norm=norm, shading="flat",
+    mesh = ax.pcolormesh(x, y, np.ma.masked_invalid(img), cmap=cmap if categories is not None else colormap(cmap),
+                         norm=norm, shading="flat",
                          rasterized=True)
     cb = fig.colorbar(mesh, ax=ax, orientation="horizontal", pad=0.12, fraction=0.06, aspect=35)
     cb.set_label(label)
+    if categories is not None:
+        cb.set_ticks(np.arange(len(categories)), labels=list(categories))
+        cb.ax.xaxis.set_tick_params(which="minor", bottom=False, top=False)
+        cb.ax.xaxis.set_tick_params(which="major", length=0)
     if log:                                         # a few round values, no crowded minor labels
         from matplotlib.ticker import FuncFormatter, LogLocator, NullFormatter
         lo, hi = norm.vmin, norm.vmax

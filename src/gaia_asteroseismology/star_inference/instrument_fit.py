@@ -94,9 +94,11 @@ cross-validation (pull widths 0.68–1.00): the real noise is near proportional 
 steeper in the top tail. So each (G, colour) bin carries a curve, its variance at zero lag measured in cells of reported
 σ and interpolated log-linearly onto a common grid of log σ (``curve_log_sigma``, ``curve_log_var``), the end segments
 extended beyond. A star's curve is its colour bin's, interpolated in G; ``instrument_for`` passes it as
-``InstrumentModel.error_curve``, the whole white noise (no jitter added), and its variance per epoch is v(σ). The sky's
-dependence (η) is not in the curves: they are sky averages, and the cross-validation over the sky sectors measures what
-that costs.
+``InstrumentModel.error_curve``, the whole white noise (no jitter added), and its variance per epoch is v(σ). The curves
+are sky averages. **The sky term stays** (Alexandre, 2026-12-06: until it is ruled out, and as the sign of physics
+leaking into the instrument): where the file holds each curve bin's pair-weighted mean of the quiet stars' j² over
+its giants (``curve_sky_j2``), a star's variance is v(σ) + j_q² − ⟨j_q²⟩, j_q = ``jitter`` (j₀ e^{η_p}) at its place,
+the mean the bin it falls in (``InstrumentModel.curve_shift``). Files without it (giants-v1) keep the sky average alone.
 
 Symbols
 -------
@@ -122,6 +124,7 @@ code                math        meaning
 ``err_scale``       s           the calibrated reported errors' variance scale per (G, colour) bin
 ``err_floor``       j           the calibrated floor per (G, colour) bin [relative flux]
 ``curve_log_var``   log v(σ)    the giants' noise curves at zero lag, per (G, colour) bin, on ``curve_log_sigma``
+``curve_sky_j2``    ⟨j_q²⟩      per curve bin, the quiet stars' j² averaged over its giants' pairs [relative flux²]
 ``common_windows``  —           the common windows' version the quiet stars' clean-up dropped (``observations.common_dimming``)
 ==================  ==========  ===============================================================
 
@@ -398,6 +401,7 @@ class InstrumentFit:
     curve_colour_edges: np.ndarray | None = None  # their colour bins
     curve_log_sigma: np.ndarray | None = None     # (K,): the common grid of log sigma
     curve_log_var: np.ndarray | None = None       # (nG3, nC3, K): log v at zero lag on it; NaN: no curve there
+    curve_sky_j2: np.ndarray | None = None        # (nG3, nC3): ⟨j_q²⟩ over the bin's giants' pairs; None: no sky term
     common_windows: str | None = None             # the windows the fitted epochs' clean-up dropped (R5); None: unrecorded
 
     def windows(self) -> str:
@@ -469,15 +473,32 @@ class InstrumentFit:
         y = np.array([np.interp(G, centres, lv[ok, ci, k]) for k in range(lv.shape[2])])
         return np.asarray(self.curve_log_sigma, float), y
 
-    def with_noise_curves(self, g_edges, colour_edges, log_sigma, log_var) -> InstrumentFit:
-        """This fit with the giants' noise curves (module docstring): ``log_var`` (nG, nC, K) on ``log_sigma``."""
+    def with_noise_curves(self, g_edges, colour_edges, log_sigma, log_var, sky_j2=None) -> InstrumentFit:
+        """This fit with the giants' noise curves (module docstring): ``log_var`` (nG, nC, K) on ``log_sigma``;
+        ``sky_j2`` (nG, nC), each bin's ⟨j_q²⟩ over its giants' pairs, keeps the sky term on the curves."""
         log_var = np.asarray(log_var, float)
         if log_var.shape != (len(g_edges) - 1, len(colour_edges) - 1, len(log_sigma)):
             raise ValueError(f"the curves are {log_var.shape}, the edges and grid give "
                              f"{(len(g_edges) - 1, len(colour_edges) - 1, len(log_sigma))}")
+        if sky_j2 is not None and np.shape(sky_j2) != log_var.shape[:2]:
+            raise ValueError(f"sky_j2 is {np.shape(sky_j2)}, the curves' bins {log_var.shape[:2]}")
         return replace(self, curve_g_edges=np.asarray(g_edges, float),
                        curve_colour_edges=np.asarray(colour_edges, float),
-                       curve_log_sigma=np.asarray(log_sigma, float), curve_log_var=log_var)
+                       curve_log_sigma=np.asarray(log_sigma, float), curve_log_var=log_var,
+                       curve_sky_j2=None if sky_j2 is None else np.asarray(sky_j2, float))
+
+    def curve_shift(self, source_id, G, colour) -> float:
+        """Δ = j_q² − ⟨j_q²⟩ of one star on its noise curve (module docstring): 0 without ``curve_sky_j2`` or where
+        its bin's mean is not finite."""
+        if self.curve_sky_j2 is None:
+            return 0.0
+        ge, ce = np.asarray(self.curve_g_edges, float), np.asarray(self.curve_colour_edges, float)
+        gi = int(np.clip(np.searchsorted(ge, G, side="right") - 1, 0, len(ge) - 2))
+        ci = int(np.clip(np.searchsorted(ce, colour, side="right") - 1, 0, len(ce) - 2))
+        mean = float(np.asarray(self.curve_sky_j2, float)[gi, ci])
+        if not np.isfinite(mean):
+            return 0.0
+        return float(self.jitter(source_id, G, colour)[0]) ** 2 - mean
 
     def with_error_model(self, g_edges, colour_edges, scale, floor) -> InstrumentFit:
         """This fit with the calibrated error model (module docstring): ``scale`` and ``floor`` (nG'', nC'')."""
@@ -539,8 +560,9 @@ class InstrumentFit:
         drift = self.drift_curve()
         drift = base.drift if drift is None else drift
         curve = self.noise_curve(G, colour)
-        if curve is not None:                          # the giants' noise curve: the whole white noise, no jitter added
-            return replace(base, jitter=0.0, jitter_map=None, outlier_rate=eps, error_curve=curve, drift=drift)
+        if curve is not None:          # the giants' noise curve: the whole white noise, the sky term as its shift
+            return replace(base, jitter=0.0, jitter_map=None, outlier_rate=eps, error_curve=curve, drift=drift,
+                           curve_shift=self.curve_shift(source_id, G, colour))
         j = float(self.jitter(source_id, G, colour)[0])
         s_err = float(self.error_model(G, colour)[0][0])
         return replace(base, jitter=j, jitter_map=None, outlier_rate=eps,

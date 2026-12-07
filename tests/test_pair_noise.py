@@ -1,0 +1,198 @@
+"""The giants' noise with the error scale fitted within stars (``star_inference.pair_noise``, ``tasks.noise_scale``;
+design ``giants_noise_v2.md``): the visit split keeps an epoch's pairs together, the cross-fitted offsets carry the
+shared epochs' covariance, the marginal fit recovers a known scale and its slope in σ, the noise curve is the fitted
+v(σ), the C6 comparison reads both check files, and study 124's campaign is wired as planned."""
+import numpy as np
+import pytest
+
+from gaia_asteroseismology.star_inference import pair_noise as pn
+
+SHORT, NEXT = pn.LAGS
+
+
+def synthetic_table(n_stars=300, visits=20, seed=0):
+    """Stars seen in visits weeks apart; each visit FoV 1 at t, FoV 2 at t + 106.5 min, FoV 1 again at t + 6 h: a short
+    pair (FoV 1, FoV 2) and a next pair (the later FoV 1, the same FoV 2), so the FoV 2 epoch is shared."""
+    rng = np.random.default_rng(seed)
+    cols = {k: [] for k in ("star", "lag", "d", "sigma1", "sigma2", "t1", "t2", "psi1", "psi2", "transit1",
+                            "transit2")}
+    transit = 0
+    for i in range(n_stars):
+        base = rng.uniform(4e-4, 6e-4)
+        for v in range(visits):
+            t = 30.0 * v + rng.uniform(0, 5)
+            s = base * np.exp(rng.normal(0, 0.4, 3))
+            psi = rng.uniform(0, 2 * np.pi)
+            e = (transit, transit + 1, transit + 2)
+            transit += 3
+            for lag, (a, b), (ta, tb) in ((0, (0, 1), (t, t + SHORT)), (1, (2, 1), (t + SHORT + NEXT, t + SHORT))):
+                cols["star"].append(i)
+                cols["lag"].append(lag)
+                cols["d"].append(0.0)
+                cols["sigma1"].append(s[a])
+                cols["sigma2"].append(s[b])
+                cols["t1"].append(ta)
+                cols["t2"].append(tb)
+                cols["psi1"].append(psi)
+                cols["psi2"].append(psi)
+                cols["transit1"].append(e[a])
+                cols["transit2"].append(e[b])
+    table = {k: np.asarray(v) for k, v in cols.items()}
+    table["lag"] = table["lag"].astype(np.int8)
+    table["n_stars"] = n_stars
+    table["source_id"] = np.arange(n_stars, dtype=np.int64) + 10**15
+    table["G"], table["bp_rp"] = np.full(n_stars, 11.0), np.full(n_stars, 1.8)
+    table["ell"] = np.zeros(n_stars)
+    return table
+
+
+@pytest.fixture(scope="module")
+def table():
+    t = synthetic_table()
+    t["d"], _ = pn.simulate(t, {"s_ref": 2.0, "c": 0.3, "j": 0.6, "eps": 0.0, "signal": 0.0}, seed=1)
+    return t
+
+
+def test_the_visit_split_keeps_each_visit_s_pairs_in_one_half(table):
+    half = pn.split_by_visit(table, seed=3)
+    visit = np.floor(table["t1"] / 30.0).astype(int)
+    key = table["star"] * 100 + visit
+    for k in np.unique(key)[:200]:
+        assert np.unique(half[key == k]).size == 1
+    assert 0.4 < half.mean() < 0.6
+
+
+def test_the_offsets_variance_counts_the_shared_epoch(table):
+    fit = {"form": "M1", "a": np.log(2.0), "c": 0.0, "mj": np.log(0.6), "mb": -20.0, "le": -20.0,
+           "sigma_ref": float(np.median(np.r_[table["sigma1"], table["sigma2"]]))}
+    o, var_o = pn.offsets(table, fit, np.ones(table["d"].size, bool))
+    sr = fit["sigma_ref"]
+    star = table["star"]
+    V = pn._population_variance(table, fit, np.arange(table["d"].size))
+    naive = 1.0 / np.bincount(star, 1.0 / V)
+    # the shared FoV 2 epoch sits second in both pairs: a positive covariance, so the offset's variance grows
+    assert np.all(var_o > naive)
+    assert np.all(np.isfinite(o)) and np.median(np.abs(o)) < 5 * np.sqrt(np.median(naive)) + 3 * 2.0 * sr / sr
+
+
+def test_the_crossed_fit_recovers_the_scale_and_its_slope(table):
+    half = pn.split_by_visit(table, seed=0)
+    fit = pn.fit_crossed(table, "M2", half == 0, half == 1, max_iter=1500)
+    sig = np.quantile(np.r_[table["sigma1"], table["sigma2"]], [0.1, 0.5, 0.9])
+    sr = float(np.median(np.r_[table["sigma1"], table["sigma2"]]))
+    truth = np.log(2.0 * (sig / sr) ** 0.3 * sig ** 2 + (0.6 * sr) ** 2)
+    assert np.allclose(pn.log_v(fit, sig), truth, atol=0.1)
+    assert abs(float(fit["c"]) - 0.3) < 0.25
+
+
+def test_m5_recovers_a_scale_that_differs_between_the_fields():
+    t = synthetic_table(seed=4)
+    t["d"], _ = pn.simulate(t, {"s_ref": 2.0, "c": 0.0, "j": 0.6, "eps": 0.0, "signal": 0.0, "f": 0.4}, seed=5)
+    half = pn.split_by_visit(t, seed=0)
+    fit = pn.fit_crossed(t, "M5", half == 0, half == 1, max_iter=1500)
+    assert abs(float(fit["f"]) - 0.4) < 0.15
+    # the fields' scales and their mean, the one the noise curve uses
+    s1, s2, mean = (pn.scale_at(fit, fit["sigma_ref"], f) for f in (1, 2, None))
+    assert s2 / s1 == pytest.approx(np.exp(float(fit["f"]))) and mean == pytest.approx(0.5 * (s1 + s2))
+
+
+def test_the_fov_check_fails_only_a_large_and_significant_ratio():
+    from gaia_asteroseismology.tasks.noise_scale import fov_check
+
+    def rec(f, e):
+        return {"fit": {"fov_ln_ratio": f}, "errors": {"fov_ln_ratio": e}}
+    assert fov_check(rec(0.03, 0.001))["ok"]          # small
+    assert fov_check(rec(0.2, 0.15))["ok"]            # large but not significant
+    assert not fov_check(rec(0.2, 0.02))["ok"]        # large and significant
+
+
+def test_ecliptic_bands_follow_the_stars_latitude():
+    import astropy.units as u
+    from astropy.coordinates import SkyCoord
+
+    from gaia_asteroseismology.tasks.noise_scale import ECLIPTIC_BANDS, ecliptic_band
+    from gaia_asteroseismology.validation.held_out_sky import (
+        ecliptic_latitude_of,
+        healpix_nested_radec,
+    )
+    rng = np.random.default_rng(0)
+    pix = rng.integers(0, 12 * 4**12, 2000)
+    sid = pix.astype(np.int64) * 2**35 + 7
+    ra, dec = healpix_nested_radec(pix, 12)
+    beta = SkyCoord(ra=ra * u.deg, dec=dec * u.deg).barycentrictrueecliptic.lat.deg
+    assert np.allclose(ecliptic_latitude_of(sid), beta, atol=0.01)
+    band = ecliptic_band(sid)
+    lo, hi = np.asarray(ECLIPTIC_BANDS)[band], np.asarray(ECLIPTIC_BANDS)[band + 1]
+    assert np.all((np.abs(beta) >= lo - 0.01) & (np.abs(beta) < hi + 0.01))
+
+
+def test_c1_has_a_cell_per_ecliptic_band(table):
+    z = np.random.default_rng(0).standard_normal(table["d"].size)
+    band = np.arange(table["n_stars"]) % 3
+    c1 = pn.cells(table, z, np.ones(z.size, bool), np.zeros(table["n_stars"], int), band)
+    assert len(c1["ecliptic_band"]) == 3 and all(abs(v - 1) < 0.1 for v, _e, _n in c1["ecliptic_band"])
+
+
+def test_the_noise_curve_is_the_fitted_variance(table):
+    fit = {"form": "M2", "a": np.log(1.5), "c": 0.4, "mj": np.log(0.5), "lj": np.log(0.5), "sigma_ref": 5e-4}
+    grid = np.log(np.geomspace(1e-4, 1e-2, 7))
+    assert np.allclose(pn.noise_curve(fit, grid), np.log(pn.epoch_variance(fit, np.exp(grid))))
+    assert pn.scale_at(fit, 5e-4) == pytest.approx(1.5)
+
+
+def test_c6_compares_the_stars_checked_under_both_noises():
+    from gaia_asteroseismology.tasks.noise_scale import compare_checks
+    sid = np.arange(10)
+    old = {"source_id": sid, "ppc_p": np.r_[np.full(5, 0.001), np.full(5, 0.5)], "ppc_chi2": np.full(10, 1.6),
+           "held_out": np.zeros(10, bool)}
+    new = {"source_id": sid[::-1], "ppc_p": np.r_[np.full(8, 0.5), np.full(2, 0.001)], "ppc_chi2": np.full(10, 1.1),
+           "held_out": np.zeros(10, bool)}
+    out = compare_checks(new, old)
+    assert out["stars"] == 10 and out["better"]
+    assert out["old_fail_01"] == pytest.approx(0.5) and out["new_fail_01"] == pytest.approx(0.2)
+
+
+def test_study_124_noise_scale_campaign_is_wired_as_planned(monkeypatch):
+    import importlib.util
+    from pathlib import Path
+    monkeypatch.setenv("STUDY124_RUN", "noise-scale")
+    spec = importlib.util.spec_from_file_location("s124", Path(__file__).parent.parent / "studies" /
+                                                  "124_giants_white_noise.py")
+    s124 = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(s124)
+    run = s124.run()
+    st = {s.name: s for s in run.stages}
+    assert run.name == "dr4-noise-scale-v0"
+    assert st["fit"].count == 25 and st["inject"].count == 50 and st["inject"].config["inject"]
+    assert st["fit"].config["pairs"] == "dr4-short-lag-v2/short-lag" and st["fit"].config["hold_out_sky"] == "test"
+    assert st["fit"].config["instrument"] == st["instrument"].config["instrument"]     # the sky term's η: the base's
+    assert set(st["summary"].depends_on) == {"fit", "inject"}
+    assert st["instrument"].config["errors"] == "dr4-noise-scale-v0/summary/noise_table.npz"
+    assert st["stars"].config["instrument"] == "dr4-noise-scale-v0/instrument/instrument.npz"
+    assert st["stars"].config["head"] == "network-dr4-v0/unguided/model_00.eqx" and st["stars"].count == 20
+    assert st["checks-old"].config["stars"] == "dr4-npe-pilot-v1/merge1/stars.h5"
+    assert set(st["verdict"].depends_on) == {"checks-new-merge", "checks-old-merge"}
+    for s in run.stages:                                  # CPU stages on genx with one core; the GPU stage one core
+        assert s.resources["cpus_per_task"] == 1
+
+
+@pytest.mark.parametrize("which", ["quiet-flags", "quiet-flags-check"])
+def test_study_124_quiet_flags_run_is_wired_as_planned(monkeypatch, which):
+    import importlib.util
+    from pathlib import Path
+    monkeypatch.setenv("STUDY124_RUN", which)
+    spec = importlib.util.spec_from_file_location("s124", Path(__file__).parent.parent / "studies" /
+                                                  "124_giants_white_noise.py")
+    s124 = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(s124)
+    run = s124.run()
+    st = {s.name: s for s in run.stages}
+    check = which.endswith("check")
+    assert run.name == ("dr4-quiet-flags-check" if check else "dr4-quiet-flags-v0")
+    assert st["match"].config["ids"] == "dr4-campaign-v0/quiet/epochs.npz"
+    assert "ipd_frac_multi_peak" in st["match"].config["columns"] and "NssMultiplicity" in st["match"].config["tables"]
+    assert st["match"].count == (1 if check else s124.QUIET_FLAG_TASKS)
+    assert (st["match"].config.get("max_cells") == 2) == check
+    assert st["merge"].depends_on == ("match",) and st["merge"].config["from_count"] == st["match"].count
+    for s in run.stages:
+        assert s.resources["partition"] == "genx" and s.resources["cpus_per_task"] == 1

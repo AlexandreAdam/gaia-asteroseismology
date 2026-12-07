@@ -95,13 +95,23 @@ def healpix_nested_radec(pixel, level: int = HEALPIX_LEVEL) -> tuple[np.ndarray,
     return np.rad2deg(phi) % 360.0, np.rad2deg(np.arcsin(np.clip(z, -1, 1)))
 
 
-def ecliptic_longitude_of(source_id) -> np.ndarray:
-    """Each Gaia source's ecliptic longitude [deg], from its source_id's level-12 pixel (its centre: 0.01°)."""
+def _ecliptic_unit_vector_of(source_id) -> np.ndarray:
     from ..coordinates import radec_to_ecliptic_unit_vector
     from ..star_inference.instrument_fit import pixel_of
     ra, dec = healpix_nested_radec(pixel_of(source_id, HEALPIX_LEVEL))
-    u = np.atleast_2d(radec_to_ecliptic_unit_vector(ra, dec))
+    return np.atleast_2d(radec_to_ecliptic_unit_vector(ra, dec))
+
+
+def ecliptic_longitude_of(source_id) -> np.ndarray:
+    """Each Gaia source's ecliptic longitude [deg], from its source_id's level-12 pixel (its centre: 0.01°)."""
+    u = _ecliptic_unit_vector_of(source_id)
     return np.rad2deg(np.arctan2(u[:, 1], u[:, 0])) % 360.0
+
+
+def ecliptic_latitude_of(source_id) -> np.ndarray:
+    """Each Gaia source's ecliptic latitude β [deg], from its source_id's level-12 pixel (its centre: 0.01°)."""
+    u = _ecliptic_unit_vector_of(source_id)
+    return np.rad2deg(np.arcsin(np.clip(u[:, 2], -1.0, 1.0)))
 
 
 HELD_OUT_WIDTH = 72.0                               # DR4's held-out lune [deg] (Alexandre, 2026-12-02; module docstring)

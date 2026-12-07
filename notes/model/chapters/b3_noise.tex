@@ -86,6 +86,15 @@ v_i=s(G,{\rm colour})\,\sigma_i^2+\big(j(G,{\rm colour})\,e^{\eta_p}\big)^2,
 $s$ and $j$ the line through each bin's variance measured in cells of reported $\sigma$ at zero lag, checked by
 cross-validation over the sky sectors (\code{InstrumentFit.with\_error\_model}; \code{InstrumentModel.error\_scale};
 $s\approx0.5$--0.75 for the blue giants, 2--3 for the red).
+Where the line fails, each bin carries a noise curve $v_b(\sigma)$ instead, its variance at zero lag as a function of
+the reported error, a sky average over the bin's giants (\code{InstrumentFit.with\_noise\_curves}). The quiet stars' sky
+term rides on it as a shift that averages to zero over the bin's pairs,
+\begin{equation}
+v_i=v_b(\sigma_i)+j_q^2-\big\langle j_q^2\big\rangle_b,\qquad j_q=j_0(G,{\rm colour})\,e^{\eta_p},
+\end{equation}
+added rather than multiplied because $\eta$ scales the quiet stars' excess jitter, not the reported errors
+(\code{InstrumentModel.curve\_shift}; floored at $v_b/10$). It stays until the giants' own pairs rule it out, and where
+they disagree with it, it marks physics read as instrument.
 The quiet stars' epochs take the giants' path (Chapter~\ref{ch:b1_data}): fetched into raw batches, cleaned into clean
 files, and their $G$ rows put in relative flux exactly as a giant's are (\code{quiet-epochs}), so the jitter is fitted on
 the errors and rows the giants' likelihood will see.

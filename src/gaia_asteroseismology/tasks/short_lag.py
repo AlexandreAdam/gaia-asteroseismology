@@ -53,7 +53,8 @@ to set beside the jitter the stage applies (``InstrumentFit.jitter``) and Gaia's
   within a bin; a trend is the stars' share. Writes ``short_lag_luminosity.npz`` and ``summary.json`` (per bin the
   trend, d ln j(0)/dℓ, and its error from the quantiles' intervals).
 * ``instrument-errors --instrument I --errors E``: the instrument file I with the noise curves E
-  (``InstrumentFit.with_noise_curves``): every star's per-epoch variance v(σ), its bin's curve at zero lag.
+  (``InstrumentFit.with_noise_curves``): every star's per-epoch variance v(σ), its bin's curve at zero lag, with the
+  sky term on it where E holds ``sky_j2`` (study 124's noise-scale table).
 * ``instrument-giants --instrument I --table S``: the instrument file I with the giants' floor from the summary's
   table S (``InstrumentFit.with_giants``: each bin's j(0), the linear extrapolation): ``instrument.npz``, every star's
   jitter max(j₀ e^η, j_g(G, colour)), and ``summary.json`` (the floor per bin and the share of T1's stars it raises).
@@ -535,7 +536,8 @@ def instrument_errors(ctx, instrument: str = "", errors: str = ""):
     fitted = InstrumentFit.from_npz(_path(ctx, instrument))
     with np.load(_path(ctx, errors), allow_pickle=False) as z:
         t = {k: z[k] for k in z.files}
-    model = fitted.with_noise_curves(t["g_edges"], t["colour_edges"], t["curve_log_sigma"], t["curve_v0"])
+    model = fitted.with_noise_curves(t["g_edges"], t["colour_edges"], t["curve_log_sigma"], t["curve_v0"],
+                                     sky_j2=t.get("sky_j2"))           # the sky term on the curves, where measured
     ctx.output_dir.mkdir(parents=True, exist_ok=True)
     part = ctx.output_dir / "instrument.part.npz"
     model.to_npz(part)

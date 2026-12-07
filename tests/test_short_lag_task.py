@@ -244,6 +244,31 @@ def test_the_instrument_takes_the_noise_curve():
     assert red.error_curve is None and np.isclose(red.jitter, 7e-4)
 
 
+def test_the_noise_curve_keeps_the_sky_term():
+    """With ``sky_j2``, each star's variance is its curve's shifted by j_q² − ⟨j_q²⟩, j_q = j₀ e^{η} at its pixel: up
+    where η is high, down where low, zero shift at the mean; floored at a tenth of the curve; a file without
+    ``sky_j2`` keeps the sky average."""
+    from gaia_asteroseismology.star_inference.instrument_fit import NPIX, InstrumentFit, pixel_of
+    eta = np.zeros(NPIX)
+    sid_hi, sid_lo = np.int64(5) * 2**35 * 4**8, np.int64(900) * 2**35 * 4**8
+    eta[pixel_of(sid_hi)], eta[pixel_of(sid_lo)] = 0.3, -0.3
+    fit = InstrumentFit(g_edges=np.array([8.0, 13.0]), colour_edges=np.array([0.5, 6.0]), j0=np.full((1, 1), 7e-4),
+                        j0_error=np.full((1, 1), 0.1), eps=np.full((1, 1), 0.01), n_bin=np.full((1, 1), 100), eta=eta)
+    grid = np.log(np.geomspace(1e-4, 1e-2, 5))
+    lv = np.full((1, 1, 5), 0.0)
+    lv[0, 0] = 2 * (grid + np.log(2.0))                            # v = (2σ)²
+    mean = (7e-4) ** 2
+    model = fit.with_noise_curves([8.0, 13.0], [0.5, 6.0], grid, lv, sky_j2=np.full((1, 1), mean))
+    sig = np.array([5e-4, 2e-3])
+    v = (2 * sig) ** 2
+    hi, lo, mid = (model.instrument_for(s, 11.0, 1.8) for s in (sid_hi, sid_lo, np.int64(3) * 2**35 * 4**8))
+    assert np.allclose(hi.noise_variance(sig, 0), v + mean * (np.exp(0.6) - 1))
+    assert np.allclose(lo.noise_variance(sig, 0), np.maximum(v + mean * (np.exp(-0.6) - 1), 0.1 * v))
+    assert abs(mid.curve_shift) < 1e-18 and np.allclose(mid.noise_variance(sig, 0), v)
+    plain = fit.with_noise_curves([8.0, 13.0], [0.5, 6.0], grid, lv).instrument_for(sid_hi, 11.0, 1.8)
+    assert plain.curve_shift == 0.0 and np.allclose(plain.noise_variance(sig, 0), v)
+
+
 def _lum_stars(rng, n, j_of_ell, walk=4e-4, sigma=5e-4):
     """Synthetic giants of one G and colour, ℓ uniform over 2–3.4, each with white noise j(ℓ) beyond σ and a signal
     adding with lag."""

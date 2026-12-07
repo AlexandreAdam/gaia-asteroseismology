@@ -127,6 +127,7 @@ from . import (  # noqa: E402,F401  (registers their tasks)
     metallicity,
     misspecification,
     new_sources,
+    noise_scale,
     pipeline,
     posterior_check,
     posterior_training,

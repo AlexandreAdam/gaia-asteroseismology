@@ -17,7 +17,10 @@ once (M5b); in a single star's likelihood they are fixed **inputs**, collected h
   table: ``InstrumentFit.with_error_model``). With a noise curve (``error_curve``: knots of log σ and log v), the
   variance is the curve's instead, v_j = v(σ_j) + j², log-linear between the knots and along the end segments beyond
   (the giants' calibrated noise curve, study 124: the real noise is near proportional to σ, by 1.4–3.7 with colour,
-  steeper in the tail; ``InstrumentFit.with_noise_curves``);
+  steeper in the tail; ``InstrumentFit.with_noise_curves``). The curve is a sky average; the quiet stars' sky term
+  rides on it as a shift of the variance, v_j = max(v(σ_j) + Δ, v(σ_j)/10), Δ = j_q(Ω)² − ⟨j_q²⟩ (``curve_shift``:
+  the quiet stars' jitter at the star's place, less its pair-weighted mean over the curve's bin, so the bin's mean is
+  the curve's; ``InstrumentFit.instrument_for``);
 
 * **outlier process**: a fraction ε of transits are wrong, with a width o_j = max(k σ_j, o_min);
   ε is raised to ε_bad for rows inside **shared bad epochs** [t₀, t₁] (a calibration problem that
@@ -51,6 +54,7 @@ code                       math        meaning
 ``jitter_map``             j(Ω, G)     callable (û, G) → jitter, or None
 ``error_scale``            s           the reported errors' variance scale (the giants' calibration; 1 by default)
 ``error_curve``            v(σ)        the noise curve: (log σ knots, log v knots), or None
+``curve_shift``            Δ           the sky term's shift of the curve's variance [relative flux²]
 ``outlier_rate``           ε           fraction of outlier transits
 ``outlier_scale``          k           outlier width in units of the reported error
 ``outlier_floor``          o_min       smallest outlier width [relative flux]
@@ -82,6 +86,7 @@ class InstrumentModel:
     jitter_map: object = None
     error_scale: float = 1.0
     error_curve: object = None
+    curve_shift: float = 0.0
     outlier_rate: float = 0.0
     outlier_scale: float = 10.0
     outlier_floor: float = 0.0
@@ -129,7 +134,8 @@ class InstrumentModel:
         and RP are fitted)."""
         sigma = np.asarray(sigma, float)
         if self.error_curve is not None:                # the giants' noise curve: the variance as a function of σ
-            return error_curve_variance(self.error_curve, sigma) + self.jitter_at(position, G) ** 2
+            v = error_curve_variance(self.error_curve, sigma)
+            return np.maximum(v + self.curve_shift, 0.1 * v) + self.jitter_at(position, G) ** 2
         return self.error_scale * sigma ** 2 + self.jitter_at(position, G) ** 2
 
     @property
