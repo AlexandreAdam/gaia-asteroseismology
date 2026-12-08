@@ -1863,6 +1863,69 @@ renormalisation corrects it and where it does not (short lags, colour, the quart
 Expected from Section~\ref{sec:drb_lag}: the published errors too narrow everywhere, the renormalised ones right at long
 lags and too wide at short ones, ours near 1 at every lag.
 
+\paragraph{What the prototype found (2026-12-08).} \texttt{dr4-noise-parts-proto-v0} ran the giants' 6 tasks and 4 of
+the 8 quiet bins; the other 4 (\rnpGA{} and 11--12) ran out of their hour, because the fit with two slow terms ran off
+($\kappa\to\infty$, $\ell\to\infty$) and each bootstrap refit of it crawled to the optimiser's limit. They ran again in
+\texttt{dr4-noise-parts-proto-v0-rerun}, with $\ell$ bounded and only the one-term fit bootstrapped. The fit with two slow
+terms is degenerate in every bin (the second term goes to zero, or $\ell$ to a bound): one slow term is all the pairs
+support.
+
+The quiet stars' z follows a Student-t ($\nu=$ \rnpNuLo--\rnpNuHi), so a variance of $z$ clipped at 5 reads below 1 even
+for a calibrated model. Each model is judged instead by $u=\Phi^{-1}(F(z))$, $F$ its own distribution (the Student-t for
+ours, a Gaussian for the two error models): $\mathrm{Var}\,u=1$ when it is calibrated (Figures~\ref{fig:rnp01},
+\ref{fig:rnp02}). On the quiet stars, half of each bin's stars fitted and the other half judged:
+\begin{itemize}
+\item \textbf{Gaia's published errors alone are too small everywhere}: $\mathrm{Var}\,u$ = \rnpReportedShortLo--\rnpReportedShortHi{}
+at 1.8\,h and \rnpReportedLongLo--\rnpReportedLongHi{} at 1--8 years, more at $G\approx11$.
+\item \textbf{The renormalised errors are right only on average.} $\mathrm{Var}\,u$ = \rnpRenormShortLo--\rnpRenormShortHi{} at
+1.8\,h (too wide, except at $G$ 11.25--11.6), \rnpRenormLongLo--\rnpRenormLongHi{} at 1--8 years, and up to
+\rnpRenormDayEleven{} at 0.3--3\,d for $G$ 11--11.6, the day-scale excess of ren08 that a constant $a(G)$ cannot follow.
+\item \textbf{Our three parts are calibrated at every lag} outside $G$ 11--11.6: $\mathrm{Var}\,u$ = \rnpOursOtherLo--\rnpOursOtherHi{}
+from 1.8\,h to 8 years (\rnpOursShortLo--\rnpOursShortHi{} at 1.8\,h, \rnpOursLongLo--\rnpOursLongHi{} at 1--8 years in all
+bins). At $G$ 11--11.6 the day-scale excess remains, up to \rnpOursDayEleven{} at 0.3--3\,d.
+\item \textbf{The slow term is needed}: without it (our white part alone) $\mathrm{Var}\,u$ climbs to
+\rnpWhiteLongLo--\rnpWhiteLongHi{} at 1--8 years.
+\end{itemize}
+The parts: $\kappa$ = \rnpKappaLo--\rnpKappaHi\,ppt with $\ell$ = \rnpEllLo--\rnpEllHi\,d outside $G$ 11--11.6 (there
+$\kappa$ is not determined), $\tau_o$ = \rnpTauOLo--\rnpTauOHi\,ppt, $s$ = \rnpSLo--\rnpSHi{} (\rnpSEleven{} at $G\approx11.4$,
+where the noise grows in proportion to $\sigma$ and leaves no floor $j$).
+
+On the giants, at 1.8\,h (their own signal barely changes), in $G$ \rnpGiantGA{} and \rnpGiantGB{} at $BP-RP$ 1.6--2.0:
+\begin{itemize}
+\item \textbf{MW, the free form in $\sigma$, beats M2} on the held-out stars by \rnpGiantLlGainA{} and \rnpGiantLlGainB{} in
+log-likelihood, with $\mathrm{Var}\,z$ = \rnpGiantMWA{} and \rnpGiantMWB{}, flat across the quartiles of $\sigma$
+(\rnpGiantMWQLoA--\rnpGiantMWQHiA{} and \rnpGiantMWQLoB--\rnpGiantMWQHiB; M2 \rnpGiantMtwoQLoB--\rnpGiantMtwoQHiB{} in the
+second bin).
+\item Gaia's published errors give $\mathrm{Var}\,z$ = \rnpGiantReportedA{} and \rnpGiantReportedB.
+\item \textbf{The renormalised errors look right overall} (\rnpGiantRenormA{} and \rnpGiantRenormB) \textbf{but not along
+$\sigma$}: from \rnpGiantRenormQLoA{} in the lowest quartile of $\sigma$ to \rnpGiantRenormQHiA{} in the highest, and from
+\rnpGiantRenormQLoB{} to \rnpGiantRenormQHiB{} at $G$ \rnpGiantGB. A constant $a(G)$ added to every epoch is too much for
+the epochs Gaia measured well and too little for those it measured badly.
+\item The injections (\rnpInjectN, a known M2 noise): MW recovers $\ln v(\sigma)$ to within \rnpInjectMWMaxDiff\,\% in
+variance, as well as M2 or better; the bootstrap's errors are smaller than the misses (up to \rnpInjectMWMaxPull{} of
+them), so they understate MW's uncertainty.
+\end{itemize}
+\textbf{The number to report}: Gaia's published errors underestimate the variance by a factor of \rnpReportedAllLo--\rnpReportedAllHi{} at every lag; the
+renormalisation fixes the average but is too wide by up to a factor of 2 for epochs hours apart and well measured, and
+too narrow for badly measured ones and at $G\approx11$ over days; our parts are calibrated within about 10\,\% at every
+lag except the day scale at $G$ 11--11.6. That one is not stationary (runs of large-error epochs), and needs a term tied to
+$\sigma$, not another kernel.
+
+\begin{figure}[htbp]
+\centering
+\drbFigure{1}{rnp01_calibration_by_lag}
+\caption{rnp01, the held-out variance of $z$ (each model's own distribution mapped to a Gaussian; 1 when calibrated) of
+the quiet stars' pairs against the time between the two epochs, for Gaia's published errors (red), the renormalised errors
+(orange), our white part alone (grey) and our three parts (blue). Left, $G$ 9.5--10.8; right, 11.25--11.6, the day-scale
+excess.}\label{fig:rnp01}
+\end{figure}
+
+\begin{figure}[htbp]
+\centering
+\drbFigure{1}{rnp02_calibration_by_magnitude}
+\caption{rnp02, the same against $G$, for pairs 1.8 hours apart (left) and 1--8 years apart (right).}\label{fig:rnp02}
+\end{figure}
+
 \paragraph{In the likelihood.} Both added parts are cheap. The field offsets are already nuisance parameters of each star
 (\code{object\_nuisance.fov\_offsets}). The slow part is one more exponential kernel with $\kappa$, $\ell$ fixed per $G$,
 added to the star's quasiseparable Gaussian process: the cost grows linearly with the number of epochs, as now. $W$ is a

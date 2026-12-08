@@ -481,6 +481,142 @@ def noise_parts_rerun():
     ), description="Study 124: the noise-parts prototype's quiet stage again for the four G bins that ran out of time")
 
 
+NP_MODELS = (("reported", "Gaia's errors", 3), ("renormalised", "Renormalised", 2), ("white", "Ours, white only", 6),
+             ("slow1", "Ours", 0))     # (key, label, plot_style colour)
+NP_WORDS = ("A", "B", "C", "D", "E", "F", "G", "H")
+
+
+def noise_parts_bins() -> list[dict]:
+    """The prototype's eight quiet bins (v0's four and the rerun's four), each with its held-out check gaussianised
+    (``noise_parts.gaussianised``): v0's bins ran before that check, so it is rebuilt from their stored fits on the same
+    held-out pairs (``quiet_noise.bin_tables``, deterministic in the seed; checked against a rerun bin: the same pairs,
+    var z within 0.001), cached in ``data/runs/NOISE_PARTS_RERUN/recheck/``."""
+    from gaia_asteroseismology.tasks.quiet_noise import bin_tables, heldout_check
+    runs = support.DATA / "runs"
+    cache = runs / NOISE_PARTS_RERUN / "recheck"
+    out = []
+    for run in (NOISE_PARTS, NOISE_PARTS_RERUN):
+        for f in sorted((runs / run / "quiet").glob("bin_*.json")):
+            r = json.loads(f.read_text())
+            if "gaussianised" not in r["heldout"]["slow1"]:
+                c = cache / f.name
+                if not c.exists():
+                    _, tab = bin_tables(runs / QUIET_IDS, runs / QUIET_FLAGS / "merge",
+                                        runs / QUIET_REFIT / "unflagged" / "instrument.npz", *r["g_range"], r["bin"])
+                    cache.mkdir(parents=True, exist_ok=True)
+                    c.write_text(json.dumps(heldout_check(tab, r["parts"])[0], indent=1))
+                r["heldout"] = json.loads(c.read_text())
+            out.append(r)
+    out.sort(key=lambda r: r["bin"])
+    if [r["bin"] for r in out] != list(range(len(NOISE_PARTS_G.split(",")) - 1)):
+        raise RuntimeError(f"bins {[r['bin'] for r in out]}: fetch both runs' quiet/")
+    return out
+
+
+def noise_parts_figures(write: bool = True) -> dict:
+    """rnp01, rnp02: the noise-parts prototype read (DR4 book, "The calibration run"). The held-out var u (z mapped
+    through each model's own distribution: 1 when calibrated) of the quiet stars' pairs under Gaia's published errors,
+    the renormalised errors, our white part alone and our three parts; rnp01 against lag for a bright bin and the
+    G ≈ 11 bin, rnp02 at 1.8 h and at 1–8 yr against G. With the giants' two bins (MW against M2, the error models by
+    quartile of σ). Numbers ``rnp``."""
+    import matplotlib.pyplot as plt
+    bins = noise_parts_bins()
+    edges = np.asarray(bins[0]["lag_edges"])
+    mid = np.sqrt(edges[:-1] * edges[1:])
+
+    def vu(r, m, k=None):
+        v = np.array([np.nan if x is None else x for x in r["heldout"][m]["gaussianised"]["var_z"]])
+        return v if k is None else v[k]
+
+    gm = [np.mean(r["g_range"]) for r in bins]
+    with ps.style():
+        fig, axes = plt.subplots(1, 2, figsize=(ps.WIDTH, 3.0), sharey=True)
+        for ax, b in zip(axes, (0, 3), strict=True):
+            r = bins[b]
+            for m, label, c in NP_MODELS:
+                v = vu(r, m)
+                ok = np.isfinite(v)
+                ax.plot(mid[ok], v[ok], "o-", color=ps.COLOURS[c], label=label, ms=4)
+            ax.axhline(1, color="k", lw=0.8, ls=":")
+            ax.set_xscale("log")
+            ax.set_yscale("log")
+            ax.set_xlabel("Time between epochs [d]")
+            ax.set_title(f"$G$ {r['g_range'][0]}--{r['g_range'][1]}")
+        axes[0].set_ylabel("Held-out variance of $z$")
+        axes[0].set_yticks([0.5, 1, 2, 4], ["0.5", "1", "2", "4"])
+        axes[0].yaxis.set_minor_formatter(plt.NullFormatter())
+        axes[0].legend(frameon=False, fontsize=9, loc="center right", bbox_to_anchor=(1.0, 0.57))
+        ps.save(fig, "rnp01_calibration_by_lag.pdf", write)
+        fig, axes = plt.subplots(1, 2, figsize=(ps.WIDTH, 3.0), sharey=True)
+        for ax, k, title in zip(axes, (0, len(mid) - 1), ("1.8 hours apart", "1--8 years apart"), strict=True):
+            for m, label, c in NP_MODELS:
+                if m == "white":
+                    continue
+                ax.plot(gm, [vu(r, m, k) for r in bins], "o-", color=ps.COLOURS[c], label=label, ms=4)
+            ax.axhline(1, color="k", lw=0.8, ls=":")
+            ax.set_yscale("log")
+            ax.set_xlabel("$G$ [mag]")
+            ax.set_title(title)
+        axes[0].set_ylabel("Held-out variance of $z$")
+        axes[0].set_yticks([0.5, 1, 2, 4], ["0.5", "1", "2", "4"])
+        axes[0].yaxis.set_minor_formatter(plt.NullFormatter())
+        axes[0].legend(frameon=False, fontsize=9)
+        ps.save(fig, "rnp02_calibration_by_magnitude.pdf", write)
+    nums = {}
+    allv = {m: np.array([vu(r, m) for r in bins]) for m, *_ in NP_MODELS}
+    for m, w in (("reported", "Reported"), ("renormalised", "Renorm"), ("slow1", "Ours"), ("white", "White")):
+        a = allv[m]
+        nums[f"rnp{w}ShortLo"], nums[f"rnp{w}ShortHi"] = (f"{x:.2f}" for x in (np.nanmin(a[:, 0]), np.nanmax(a[:, 0])))
+        nums[f"rnp{w}LongLo"], nums[f"rnp{w}LongHi"] = (f"{x:.2f}" for x in (np.nanmin(a[:, -1]), np.nanmax(a[:, -1])))
+        nums[f"rnp{w}AllLo"], nums[f"rnp{w}AllHi"] = (f"{x:.2f}" for x in (np.nanmin(a), np.nanmax(a)))
+    day = slice(4, 6)                                   # 0.3–3 d
+    eleven = [i for i, r in enumerate(bins) if 11.0 <= r["g_range"][0] < 11.6]
+    nums["rnpOursDayEleven"] = f"{np.nanmax(allv['slow1'][eleven][:, day]):.2f}"
+    nums["rnpRenormDayEleven"] = f"{np.nanmax(allv['renormalised'][eleven][:, day]):.2f}"
+    others = [i for i in range(len(bins)) if i not in eleven]
+    nums["rnpOursOtherLo"] = f"{np.nanmin(allv['slow1'][others]):.2f}"
+    nums["rnpOursOtherHi"] = f"{np.nanmax(allv['slow1'][others]):.2f}"
+    th = [r["parts"]["slow1"] for r in bins]
+    for key, w, sc, fmt in (("kappa", "Kappa", 1e3, ".2f"), ("ell", "Ell", 1, ".0f"), ("tau_o", "TauO", 1e3, ".2f"),
+                            ("s", "S", 1, ".1f"), ("nu", "Nu", 1, ".1f")):
+        v = np.array([t[key] * sc for t in th])
+        keep = v[[i for i in others]] if key in ("kappa", "ell") else v
+        nums[f"rnp{w}Lo"], nums[f"rnp{w}Hi"] = (f"{x:{fmt}}" for x in (keep.min(), keep.max()))
+    nums["rnpSEleven"] = f"{max(th[i]['s'] for i in eleven):.1f}"
+    for i, r in enumerate(bins):
+        nums[f"rnpG{NP_WORDS[i]}"] = f"{r['g_range'][0]}--{r['g_range'][1]}"
+    gi = sorted((support.DATA / "runs" / NOISE_PARTS / "giants").glob("bin_*.json"))
+    for w, f in zip(("A", "B"), gi, strict=True):
+        r = json.loads(f.read_text())
+        fm = r["forms"]
+        nums[f"rnpGiantG{w}"] = f"{r['g_range'][0]}--{r['g_range'][1]}"
+        nums[f"rnpGiantLlGain{w}"] = f"{fm['MW']['heldout_ll'] - fm['M2']['heldout_ll']:.0f}"
+        nums[f"rnpGiantMW{w}"] = f"{fm['MW']['c1']['all'][0]:.2f}"
+        q = [x[0] for x in fm["MW"]["c1"]["sigma_quartile"][0]]
+        nums[f"rnpGiantMWQLo{w}"], nums[f"rnpGiantMWQHi{w}"] = f"{min(q):.2f}", f"{max(q):.2f}"
+        q = [x[0] for x in fm["M2"]["c1"]["sigma_quartile"][0]]
+        nums[f"rnpGiantMtwoQLo{w}"], nums[f"rnpGiantMtwoQHi{w}"] = f"{min(q):.2f}", f"{max(q):.2f}"
+        em = r["error_models"]
+        nums[f"rnpGiantReported{w}"] = f"{em['reported']['var_z']:.2f}"
+        nums[f"rnpGiantRenorm{w}"] = f"{em['renormalised']['var_z']:.2f}"
+        q = [x[0] for x in em["renormalised"]["c1"]["sigma_quartile"][0]]
+        nums[f"rnpGiantRenormQLo{w}"], nums[f"rnpGiantRenormQHi{w}"] = f"{q[0]:.2f}", f"{q[-1]:.2f}"
+    inj = []
+    for f in sorted((support.DATA / "runs" / NOISE_PARTS / "giants-inject").glob("bin_*.json")):
+        r = json.loads(f.read_text())
+        t = np.array(r["truth"]["ln_v"])
+        mw = r["forms"]["MW"]
+        diff = np.abs(np.array(mw["ln_v"]) - t)
+        inj.append((np.max(diff / np.array(mw["ln_v_err"])), np.max(diff)))
+    nums["rnpInjectMWMaxPull"] = f"{max(x[0] for x in inj):.1f}"
+    nums["rnpInjectMWMaxDiff"] = f"{100 * max(x[1] for x in inj):.0f}"          # per cent in variance
+    nums["rnpInjectN"] = str(len(inj))
+    print(json.dumps(nums, indent=1))
+    if write:
+        support.replace_numbers("rnp", nums)
+    return nums
+
+
 def latitude_figure(summary_dir, luminosity_dir=None, write: bool = True) -> dict:
     """gwn06: experiment 1b, the trend d ln j(0)/dℓ against colour, one panel per latitude bin, one line per G bin;
     grey, experiment 1's (the whole sky). Numbers ``gwb``."""
@@ -2551,6 +2687,8 @@ if __name__ == "__main__":
         renormalisation_test_figures()
     elif sys.argv[1:2] == ["renormalisation-bump"]:     # the day-scale excess at G ≈ 11: the stars' or the instrument's
         renormalisation_bump()
+    elif sys.argv[1:2] == ["noise-parts-figures"]:   # rnp01, rnp02: the noise-parts prototype read
+        noise_parts_figures()
     elif sys.argv[1:2] == ["blending-test"]:     # do blends drive the quiet stars' noise (DR4 book table)
         blending_test()
     elif sys.argv[1:2] == ["noise-model-figures"]:

@@ -36,33 +36,24 @@ def _path(ctx, p: str) -> Path:
     return Path(p) if Path(p).is_absolute() else Path(ctx.output_root).parent / p
 
 
-@task("quiet-noise-parts")
-def quiet_noise_parts(ctx, epochs: str = "", flags: str = "", instrument: str = "", g_edges: str = "",
-                      max_colour: float = MAX_COLOUR, hold_out_sky: str = HELD_OUT, max_stars: int = 4000,
-                      per_bin: int = 40, n_boot: int = 8, seed: int = 0, bins: str = ""):
-    """One G bin's parts and their held-out check (module docstring)."""
+def bin_tables(epochs, flags, instrument, lo: float, hi: float, b: int, max_colour: float = MAX_COLOUR,
+               hold_out_sky: str = HELD_OUT, max_stars: int = 4000, per_bin: int = 40, seed: int = 0):
+    """G bin b's pairs (module docstring), the two halves' tables: difference, σ_i² + σ_j², lag, p_×, star, G and
+    colour per pair; deterministic in ``seed`` + b, so a reader rebuilds the held-out half a task judged. Returns the
+    bin's star count and {0: the fitted half, 1: the held-out half}."""
     from ..star_inference import noise_parts as npt
     from ..star_inference.instrument_fit import InstrumentFit
     from ..stars.quality_flags import binary_or_blend
     from ..validation.held_out_sky import leave_out
-    if not (epochs and flags and instrument and g_edges):
-        raise ValueError("quiet-noise-parts needs --epochs, --flags, --instrument and --g-edges")
-    edges = [float(x) for x in g_edges.split(",")]
-    chosen = [int(b) for b in bins.split(",")] if bins else list(range(len(edges) - 1))
-    if ctx.index >= len(chosen) or chosen[ctx.index] >= len(edges) - 1:
-        raise ValueError(f"index {ctx.index}: bins {chosen} of {len(edges) - 1}")
-    b = chosen[ctx.index]
-    lo, hi = edges[b], edges[b + 1]
-    t0 = time.time()
-    with np.load(_path(ctx, epochs), allow_pickle=False) as f:
+    with np.load(epochs, allow_pickle=False) as f:
         sid, G, C = np.asarray(f["source_id"], np.int64), f["G"], f["bp_rp"]
-        fl = binary_or_blend(sid, _path(ctx, flags))
+        fl = binary_or_blend(sid, flags)
         ok = (~leave_out(sid, hold_out_sky) & fl["matched"] & ~fl["flagged"] & (G >= lo) & (G < hi)
               & (C < max_colour))
         rows = np.flatnonzero(ok)
         y, s, m, t = (f[k][rows] for k in ("y", "sigma", "mask", "t"))
     sid, G, C = sid[rows], G[rows], C[rows]
-    drift = InstrumentFit.from_npz(_path(ctx, instrument)).drift_curve()
+    drift = InstrumentFit.from_npz(instrument).drift_curve()
     rng = np.random.default_rng(seed + b)
     halves = {0: [], 1: []}
     for k in range(rows.size):
@@ -83,21 +74,49 @@ def quiet_noise_parts(ctx, epochs: str = "", flags: str = "", instrument: str = 
                                    np.full(d.size, C[k])), strict=True):
                 c.append(v)
         tables[h] = [np.concatenate(c) for c in cols]
-    read_s = time.time() - t0
-    d, v0, lag, p, star = tables[0][:5]
-    thetas = {f"slow{n}": npt.fit_parts(d, v0, lag, p, n_slow=n) for n in (1, 2)}
-    fit_s = time.time() - t0 - read_s
+    return int(rows.size), tables
+
+
+def heldout_check(tables, thetas: dict):
+    """The held-out half's check (``noise_parts.z_by_lag``) under ``thetas`` and the two error models, by lag, and by
+    σ quartile and colour (``COLOUR_EDGES``) at short and long lags; returns it and the σ quartiles' edges."""
+    from ..star_inference import noise_parts as npt
     hd, hv0, hlag, hp, _, hG, hC = tables[1]
     q = np.quantile(hv0, [0.25, 0.5, 0.75])
     groups = {"sigma_quartile": np.searchsorted(q, hv0),
               "colour": np.clip(np.searchsorted(COLOUR_EDGES, hC, side="right") - 1, -1, len(COLOUR_EDGES) - 2)}
-    check = npt.z_by_lag(hd, hv0, hlag, hp, {**thetas, **npt.error_models(hG)}, groups)
+    return npt.z_by_lag(hd, hv0, hlag, hp, {**thetas, **npt.error_models(hG)}, groups), np.sqrt(q / 2).tolist()
+
+
+@task("quiet-noise-parts")
+def quiet_noise_parts(ctx, epochs: str = "", flags: str = "", instrument: str = "", g_edges: str = "",
+                      max_colour: float = MAX_COLOUR, hold_out_sky: str = HELD_OUT, max_stars: int = 4000,
+                      per_bin: int = 40, n_boot: int = 8, seed: int = 0, bins: str = ""):
+    """One G bin's parts and their held-out check (module docstring)."""
+    from ..star_inference import noise_parts as npt
+    if not (epochs and flags and instrument and g_edges):
+        raise ValueError("quiet-noise-parts needs --epochs, --flags, --instrument and --g-edges")
+    edges = [float(x) for x in g_edges.split(",")]
+    chosen = [int(b) for b in bins.split(",")] if bins else list(range(len(edges) - 1))
+    if ctx.index >= len(chosen) or chosen[ctx.index] >= len(edges) - 1:
+        raise ValueError(f"index {ctx.index}: bins {chosen} of {len(edges) - 1}")
+    b = chosen[ctx.index]
+    lo, hi = edges[b], edges[b + 1]
+    t0 = time.time()
+    n_in_bin, tables = bin_tables(_path(ctx, epochs), _path(ctx, flags), _path(ctx, instrument), lo, hi, b,
+                                  max_colour=max_colour, hold_out_sky=hold_out_sky, max_stars=max_stars,
+                                  per_bin=per_bin, seed=seed)
+    read_s = time.time() - t0
+    d, v0, lag, p, star = tables[0][:5]
+    thetas = {f"slow{n}": npt.fit_parts(d, v0, lag, p, n_slow=n) for n in (1, 2)}
+    fit_s = time.time() - t0 - read_s
+    check, q_edges = heldout_check(tables, thetas)
     theta = thetas["slow1"]
-    out = {"bin": b, "g_range": [lo, hi], "max_colour": max_colour, "stars_in_bin": int(rows.size),
+    out = {"bin": b, "g_range": [lo, hi], "max_colour": max_colour, "stars_in_bin": n_in_bin,
            "stars_fitted": int(np.unique(star).size), "pairs_fitted": int(d.size),
            "stars_held_out": int(np.unique(tables[1][4]).size), "pairs_held_out": int(tables[1][0].size),
            "parts": thetas, "errors": {}, "boot_draws": 0, "heldout": check, "lag_edges": list(npt.LAG_EDGES),
-           "colour_edges": list(COLOUR_EDGES), "sigma_quartile_edges": np.sqrt(q / 2).tolist(),
+           "colour_edges": list(COLOUR_EDGES), "sigma_quartile_edges": q_edges,
            "seconds": {"read": round(read_s, 1), "fit": round(fit_s, 1), "total": round(time.time() - t0, 1)}}
     ctx.output_dir.mkdir(parents=True, exist_ok=True)
     path = ctx.output_dir / f"bin_{b:04d}.json"
