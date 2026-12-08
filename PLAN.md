@@ -1518,6 +1518,41 @@ design document. Every remedy counts only if its rows of study 07 return to the 
       stage, EM, the law, the held-out check), the law recovered within its errors.
     - [ ] (h) **The full run**, on the frozen inputs (`dr4_inputs`: thermometer, quality flags v2, giants-v2, the
       network, the prior).
+  - [ ] **T1.31 The noise model's ablation: which effects matter, and at what S/N** (**added 2026-12-07**, your call, to
+    plan after `dr4-noise-parts-proto-v0` is read: "an ablation test where we run an inference on injected spectrum,
+    and on real data, with the various likelihood we have, with certain effects turned on/off, to see which ones are
+    important for this kind of science ... so that we know not only which noise model is calibrated, but also how much
+    precision is in fact needed, at various level of SNR"). T1.30 asks whether a noise model is calibrated (held-out
+    z); this asks whether its calibration changes the science (ν_max, Δν, the amplitude, the detection), and where.
+    **Expectation to test** (yours): at high S/N the calibration matters little; toward low S/N it matters more and more.
+    - [ ] (a) **The likelihoods, a nested ladder**, each a switch in the per-star likelihood:
+      - L0 the reported errors alone, Var = σ²; L0′ the renormalised errors alone, σ² + a(G)²
+        (`observations.gaia_renormalisation`). The two references, with no other term.
+      - L1 the white part (the present s σ² + j², then MW, the free form in σ: DR4 book, "The calibration run");
+        L2 + the field-of-view offsets (`object_nuisance.fov_offsets`); L3 + the slow instrumental kernel (κ, ℓ by G);
+        L4 + the drift; then each of the outlier mixture, the blend columns and the sky term η on and off one at a time
+        on the fullest model, and the noise term the template carries for its own model error (A66).
+    - [ ] (b) **Injections** on real DR4 epoch times and errors (giants' cadences), signals from the simulator (granulation
+      and oscillations, known ν_max, Δν, A) **plus the noise drawn from the fullest model** (and from the quiet stars'
+      own residuals as a model-free check), on a grid of S/N from below the per-star limit (S/N < 1) to the bright end;
+      **nulls** (no oscillation, the same noise) in every S/N cell. Each likelihood of (a) on every star.
+    - [ ] (c) **Real data**: the same likelihoods on the pilots' giants (grid pilot, NPE pilot), against Kepler/TESS where
+      we have them (study 127) and against each other.
+    - [ ] (d) **What we score, by S/N cell**: bias and scatter of ν_max (and Δν, A) against the truth, posterior coverage
+      (SBC ranks), the detection rate on injections and the **false-detection rate on nulls**, and the evidence's
+      calibration. A term "matters" at an S/N where switching it off moves bias or coverage beyond the per-star
+      errors, or raises the false-detection rate; the result is the precision the noise model needs, by S/N, and the
+      simplest likelihood that meets it.
+    - [ ] (e) **Low S/N, with care** (your words: "our template seems really biased and tends to read physics where there
+      is none"): at low S/N the template reads low-frequency power as an oscillation at a low ν_c (lab notebook A66;
+      studies 93, 98), and recovery falls to zero below a threshold we have already found. The ablation reports the
+      nulls first, below and around that threshold, with every likelihood: how much of the false signal each noise term
+      removes or adds, and whether the threshold moves with the noise model. No star below it enters the per-star
+      sample on the strength of a better noise model alone.
+    - [ ] (f) **Cost**: a cluster run (study and `gaia-seismo-jobs plan`, sized by one timed task), the grid or NPE-IS as
+      the inference (the network trained on one noise model cannot judge the others: the grid, or NPE-IS with the
+      likelihood swapped, scores each likelihood on its own terms). Design note to write before building: the S/N
+      grid, the star count per cell for the false-detection rate to be measured, and the go/no-go.
   - [ ] **T1.7g The thermometer's inputs tested** (**added 2026-11-25**, your call, after a collaborator's concern). 2MASS
     observed once (1998–2001) while Gaia's magnitudes are 2014–2020 means: every G − K_s colour mixes a mean with a
     snapshot at an unknown phase, and L comes from K_s; the thermometer carries it as a provisional variance (v_x r)², never

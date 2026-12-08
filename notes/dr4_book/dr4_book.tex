@@ -1869,6 +1869,12 @@ added to the star's quasiseparable Gaussian process: the cost grows linearly wit
 curve in $\sigma$ the instrument already supports (\code{instrument\_model.error\_curve}). The network (NPE) must be
 retrained with the new noise in its simulations.
 
+\paragraph{Next: which terms matter, and at what S/N.} Calibration is not the end: a term that is calibrated may still
+change nothing in $\nu_{\max}$. The ablation planned next (PLAN T1.31) runs the inference with each term on and off,
+from Gaia's published errors alone and the renormalised errors alone up to the full model, on injections over a grid
+of S/N (nulls included, for the false detections the template makes at low S/N) and on the pilots' giants. Expected:
+at high S/N the calibration matters little; at low S/N it matters most.
+
 \section{What DR4 itself says of the stars that are not quiet (study 111)}\label{sec:drb_dr4_flags}
 Study 108 found \drbCatStars{} of the quiet stars not quiet; study 111 looked each of them up in DR4's own tables on the
 mirror: the variability tables (its summary, classifier, eclipsing-binary models and the others), the non-single-star

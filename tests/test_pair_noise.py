@@ -340,3 +340,19 @@ def test_study_124_noise_parts_run_is_wired_as_planned(monkeypatch, local):
     if not local:
         for s in run.stages:
             assert s.resources["partition"] == "genx" and s.resources["cpus_per_task"] == 1
+
+
+def test_study_124_noise_parts_rerun_takes_only_the_timed_out_bins(monkeypatch):
+    import importlib.util
+    from pathlib import Path
+    monkeypatch.setenv("STUDY124_RUN", "noise-parts-rerun")
+    spec = importlib.util.spec_from_file_location("s124", Path(__file__).parent.parent / "studies" /
+                                                  "124_giants_white_noise.py")
+    s124 = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(s124)
+    run = s124.run(False)
+    (st,) = run.stages
+    assert run.name == "dr4-noise-parts-proto-v0-rerun" and st.task == "quiet-noise-parts"
+    assert st.config["bins"] == "0,2,3,4" and st.count == 4 and st.config["g_edges"] == s124.NOISE_PARTS_G
+    assert st.resources["partition"] == "genx" and st.resources["cpus_per_task"] == 1
+    assert st.resources["time"] != "TIME"

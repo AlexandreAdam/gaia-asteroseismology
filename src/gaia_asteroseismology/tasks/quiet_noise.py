@@ -1,13 +1,15 @@
 """The quiet stars' noise in three parts, one G bin per task (study 124's noise-parts run; model in
 ``star_inference.noise_parts``).
 
-* ``quiet-noise-parts --epochs E --flags F --instrument I --g-edges G``: index i takes G bin i of ``g_edges`` (the
+* ``quiet-noise-parts --epochs E --flags F --instrument I --g-edges G [--bins B]``: index i takes G bin i of ``g_edges``
+  (or the i-th of the comma-separated bins B, to rerun some) (the
   stars bluer than ``max_colour``, M dwarfs carrying a slow signal of their own), from the quiet stars' epochs E
   (``quiet-epochs``' file), the held-out sky and the stars ``quality_flags.binary_or_blend`` flags in F (a
   ``mirror-match-merge`` directory) left out, the drift of instrument I removed. The stars are split in two halves by
   a hash of the source_id (its low bits are not random); on half 0 the parts are fitted (``noise_parts.fit_parts``, at most ``max_stars`` stars and
-  ``per_bin`` pairs per lag bin per star), with one slow term and with two (``slow1``, ``slow2``), each bootstrapped
-  over stars (``n_boot``); on half 1 the held-out var z (``z_by_lag``) by lag, and by σ quartile and colour
+  ``per_bin`` pairs per lag bin per star), with one slow term and with two (``slow1``, ``slow2``), the first bootstrapped
+  over stars (the second, degenerate in every bin of v0, at its point only) (``n_boot``; ``bin_<i>.json`` is written once the fits and the check are done and again after each
+  bootstrap draw, so a task that runs out of time keeps them, ``boot_draws`` saying how many); on half 1 the held-out var z (``z_by_lag``) by lag, and by σ quartile and colour
   (``COLOUR_EDGES``) at short and long lags, under both, under the white part alone, and under the two error models
   the calibration is reported against: Gaia's published σ and the renormalised σ² + a(G)² (``error_models``). Writes ``bin_<i>.json``.
 
@@ -37,7 +39,7 @@ def _path(ctx, p: str) -> Path:
 @task("quiet-noise-parts")
 def quiet_noise_parts(ctx, epochs: str = "", flags: str = "", instrument: str = "", g_edges: str = "",
                       max_colour: float = MAX_COLOUR, hold_out_sky: str = HELD_OUT, max_stars: int = 4000,
-                      per_bin: int = 40, n_boot: int = 8, seed: int = 0):
+                      per_bin: int = 40, n_boot: int = 8, seed: int = 0, bins: str = ""):
     """One G bin's parts and their held-out check (module docstring)."""
     from ..star_inference import noise_parts as npt
     from ..star_inference.instrument_fit import InstrumentFit
@@ -46,9 +48,11 @@ def quiet_noise_parts(ctx, epochs: str = "", flags: str = "", instrument: str = 
     if not (epochs and flags and instrument and g_edges):
         raise ValueError("quiet-noise-parts needs --epochs, --flags, --instrument and --g-edges")
     edges = [float(x) for x in g_edges.split(",")]
-    if ctx.index >= len(edges) - 1:
-        raise ValueError(f"index {ctx.index}: {len(edges) - 1} G bins")
-    lo, hi = edges[ctx.index], edges[ctx.index + 1]
+    chosen = [int(b) for b in bins.split(",")] if bins else list(range(len(edges) - 1))
+    if ctx.index >= len(chosen) or chosen[ctx.index] >= len(edges) - 1:
+        raise ValueError(f"index {ctx.index}: bins {chosen} of {len(edges) - 1}")
+    b = chosen[ctx.index]
+    lo, hi = edges[b], edges[b + 1]
     t0 = time.time()
     with np.load(_path(ctx, epochs), allow_pickle=False) as f:
         sid, G, C = np.asarray(f["source_id"], np.int64), f["G"], f["bp_rp"]
@@ -59,7 +63,7 @@ def quiet_noise_parts(ctx, epochs: str = "", flags: str = "", instrument: str = 
         y, s, m, t = (f[k][rows] for k in ("y", "sigma", "mask", "t"))
     sid, G, C = sid[rows], G[rows], C[rows]
     drift = InstrumentFit.from_npz(_path(ctx, instrument)).drift_curve()
-    rng = np.random.default_rng(seed + ctx.index)
+    rng = np.random.default_rng(seed + b)
     halves = {0: [], 1: []}
     for k in range(rows.size):
         h = int((int(sid[k]) * 2654435761 >> 20) & 1)         # Knuth's multiplicative hash
@@ -83,20 +87,27 @@ def quiet_noise_parts(ctx, epochs: str = "", flags: str = "", instrument: str = 
     d, v0, lag, p, star = tables[0][:5]
     thetas = {f"slow{n}": npt.fit_parts(d, v0, lag, p, n_slow=n) for n in (1, 2)}
     fit_s = time.time() - t0 - read_s
-    errors = {k: npt.bootstrap_parts(d, v0, lag, p, star, th, n_boot, seed + 100 + ctx.index) for k, th in thetas.items()} \
-        if n_boot else {}
     hd, hv0, hlag, hp, _, hG, hC = tables[1]
     q = np.quantile(hv0, [0.25, 0.5, 0.75])
     groups = {"sigma_quartile": np.searchsorted(q, hv0),
               "colour": np.clip(np.searchsorted(COLOUR_EDGES, hC, side="right") - 1, -1, len(COLOUR_EDGES) - 2)}
     check = npt.z_by_lag(hd, hv0, hlag, hp, {**thetas, **npt.error_models(hG)}, groups)
     theta = thetas["slow1"]
-    out = {"bin": ctx.index, "g_range": [lo, hi], "max_colour": max_colour, "stars_in_bin": int(rows.size),
+    out = {"bin": b, "g_range": [lo, hi], "max_colour": max_colour, "stars_in_bin": int(rows.size),
            "stars_fitted": int(np.unique(star).size), "pairs_fitted": int(d.size),
            "stars_held_out": int(np.unique(tables[1][4]).size), "pairs_held_out": int(tables[1][0].size),
-           "parts": thetas, "errors": errors, "heldout": check, "lag_edges": list(npt.LAG_EDGES),
+           "parts": thetas, "errors": {}, "boot_draws": 0, "heldout": check, "lag_edges": list(npt.LAG_EDGES),
            "colour_edges": list(COLOUR_EDGES), "sigma_quartile_edges": np.sqrt(q / 2).tolist(),
            "seconds": {"read": round(read_s, 1), "fit": round(fit_s, 1), "total": round(time.time() - t0, 1)}}
     ctx.output_dir.mkdir(parents=True, exist_ok=True)
-    (ctx.output_dir / f"bin_{ctx.index:04d}.json").write_text(json.dumps(out, indent=1))
-    return {"bin": ctx.index, "stars": out["stars_fitted"], "ell": theta["ell"]}
+    path = ctx.output_dir / f"bin_{b:04d}.json"
+    path.write_text(json.dumps(out, indent=1))          # the fit and its check first: a timeout keeps them
+    boot_rng = np.random.default_rng(seed + 100 + b)
+    draws = {"slow1": []}           # the two-term fit is degenerate in every bin (κ₂ → 0 or ℓ at a bound): its point only
+    for _ in range(n_boot):                              # then the bootstrap, the file rewritten after each draw
+        for k in draws:
+            draws[k].append(npt.bootstrap_draw(d, v0, lag, p, star, thetas[k], boot_rng))
+        out.update(errors={k: npt.spread(v) for k, v in draws.items()}, boot_draws=len(draws["slow1"]))
+        out["seconds"]["total"] = round(time.time() - t0, 1)
+        path.write_text(json.dumps(out, indent=1))
+    return {"bin": b, "stars": out["stars_fitted"], "ell": theta["ell"]}

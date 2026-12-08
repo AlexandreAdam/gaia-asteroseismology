@@ -55,3 +55,13 @@ def test_the_parts_are_recovered_and_the_held_out_z_is_calibrated():
     long = [v for v in ho["slow1"]["var_z"][-3:]]
     assert all(abs(v - 1) < 0.08 for v in long)
     assert all(v > 1.3 for v in ho["white"]["var_z"][-3:])
+
+
+def test_gaussianised_z_is_standard_normal_under_its_own_model():
+    rng = np.random.default_rng(3)
+    nu = 4.0
+    z = rng.standard_t(nu, 200_000) * np.sqrt((nu - 2) / nu)        # unit variance, heavy tails
+    u = npt.gaussianised(z, nu)
+    assert abs(np.var(z[np.abs(z) < 5]) - 1) > 0.05                # the clipped variance misleads
+    assert abs(np.var(u) - 1) < 0.02 and abs(np.mean(np.abs(u) > 3) - 0.0027) < 0.001
+    assert npt.gaussianised(z[:5]) is not None and np.allclose(npt.gaussianised(z[:5]), z[:5])

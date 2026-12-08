@@ -135,6 +135,8 @@ def run(local: bool = False):
         return noise_scale_run(local, NOISE_SCALE_V1)
     if os.environ.get("STUDY124_RUN") == "quiet-refit":
         return quiet_refit_run(local)
+    if os.environ.get("STUDY124_RUN") == "noise-parts-rerun":
+        return noise_parts_rerun()
     if os.environ.get("STUDY124_RUN") == "noise-parts":
         return noise_parts_run(local)
     if os.environ.get("STUDY124_RUN") in ("quiet-flags", "quiet-flags-check"):
@@ -454,6 +456,29 @@ def noise_parts_run(local: bool = False):
               count=1 if local else n_g, resources=genx("4G", "01:00:00")),
     ), description="Study 124: the three-part noise model's prototype: the giants' free-form white noise (MW) beside "
                    "M2 in two bins, with injections, and the quiet stars' white, fields' offset and slow parts by G")
+
+
+NOISE_PARTS_RERUN = "dr4-noise-parts-proto-v0-rerun"
+NOISE_PARTS_RERUN_BINS = "0,2,3,4"     # the quiet bins that ran out of their hour (G 9.5–10.8, 11–12)
+NOISE_PARTS_RERUN_TIME = "02:00:00"
+
+
+def noise_parts_rerun():
+    """The quiet stage of ``NOISE_PARTS`` again for the four bins that hit their 1 h limit (2026-12-08; the giants and
+    the other four bins completed): ``quiet-noise-parts`` with ``bins`` = NOISE_PARTS_RERUN_BINS, same options and
+    seeds, so each bin is what v0 would have written. The task now writes its fit and check before the bootstrap and
+    after each draw, so a timeout keeps what was done. Sized on the laptop with the fixes: G 11.25–11.6 at
+    full size (4 000 stars, 1.09 M pairs) fits in 129 s and bootstraps in ~13 s a draw, 155 s with two draws (before,
+    the two-term refits crawled to Nelder–Mead's cap); v0's cluster tasks ran 4–5× slower than the laptop, so ~25 min a
+    bin; 2 h each."""
+    from gaia_asteroseismology.tasks import Run, Stage
+    bins = NOISE_PARTS_RERUN_BINS.split(",")
+    return Run(NOISE_PARTS_RERUN, (
+        Stage("quiet", "quiet-noise-parts", {"epochs": QUIET_IDS, "flags": f"{QUIET_FLAGS}/merge",
+                                             "instrument": f"{QUIET_REFIT}/unflagged/instrument.npz",
+                                             "g_edges": NOISE_PARTS_G, "bins": NOISE_PARTS_RERUN_BINS},
+              count=len(bins), resources={**RES["summary"], "mem": "4G", "time": NOISE_PARTS_RERUN_TIME}),
+    ), description="Study 124: the noise-parts prototype's quiet stage again for the four G bins that ran out of time")
 
 
 def latitude_figure(summary_dir, luminosity_dir=None, write: bool = True) -> dict:
