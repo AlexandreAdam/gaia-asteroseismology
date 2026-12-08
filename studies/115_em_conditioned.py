@@ -216,6 +216,123 @@ def read(name: str, root=support.DATA / "runs"):
     return rows
 
 
+TEXTBOOK = {"a_g": 1.0, "b_nu": -0.5, "a_rho": 0.5, "b_dnu": 0.0}     # exponent_fit's textbook law
+GRID_PILOT_STUDY = Path(__file__).parent / "112_bright_first_look.py"
+
+
+def _stars(path):
+    from gaia_asteroseismology.star_inference import star_stage as ss
+    st = ss.read(path)["stars"]
+    out = {k: np.asarray(st[k], float) for k in ("numax_16", "numax_50", "numax_84", "dnu_16", "dnu_50", "dnu_84",
+                                                  "k_hat", "is_ess", "rung")}
+    out["source_id"] = np.asarray(st["source_id"], np.int64)
+    out["status"] = np.char.decode(np.asarray(st["status"]).astype("S8"))
+    for k in ("pop_m_x", "pop_m_d", "pop_s_x", "pop_s_d"):
+        out[k] = np.asarray(st[k], float)
+    return out
+
+
+def pilot_figures(write: bool = True, name: str = "em-dr4-v1") -> dict:
+    """emp01, the EM pilot read (Alexandre, 2026-12-07: the results "ought to be" in the DR4 book): round 0 (the network
+    unguided, ``--null-population``) and round 1 (conditioned on round 0's fit) star by star, k̂ and effective draws and
+    the share flagged; round 0's ν_max against the grid pilot and against ``dr4-npe-pilot-v1`` (the v0 network
+    unguided, with rung 1); round 0's exponents against the textbook law; round 1's populations against round 0's
+    posteriors (are the centres the network was given consistent with the data?). Numbers ``emp``."""
+    import importlib.util
+
+    import matplotlib.pyplot as plt
+    import plot_style as ps
+
+    from gaia_asteroseismology.conventions import per_day_to_microhertz as uhz
+    runs = support.DATA / "runs"
+    r0, r1 = (_stars(runs / name / f"merge-{k}" / "stars.h5") for k in (0, 1))
+    pv1 = _stars(runs / "dr4-npe-pilot-v1" / "merge1" / "stars.h5")
+    fit = json.loads((runs / name / "fit-0" / "fit.json").read_text())
+    cells = fit["fit_cells"]
+    os.environ["FIRST_LOOK_RUN"] = "dr4-grid-pilot-v0"      # study 112 reads the grid pilot, not the bright grid
+    spec = importlib.util.spec_from_file_location("s112", GRID_PILOT_STUDY)
+    s112 = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(s112)
+    grid = s112.grid_pilot_table()
+
+    def match(a, b):
+        ib = {int(x): i for i, x in enumerate(b["source_id"])}
+        return np.array([ib.get(int(x), -1) for x in a["source_id"]])
+
+    half = lambda t, q: (t[f"{q}_84"] - t[f"{q}_16"]) / 2        # noqa: E731
+    j1 = match(r1, r0)
+    cx = (r0["numax_50"][j1] - r1["pop_m_x"]) / np.hypot(r1["pop_s_x"], half(r0, "numax")[j1])
+    cd = (r0["dnu_50"][j1] - r1["pop_m_d"]) / np.hypot(r1["pop_s_d"], half(r0, "dnu")[j1])
+    jg = match(r0, grid)
+    have = jg >= 0
+    lg = np.full((r0["source_id"].size, 3), np.nan)
+    lg[have] = grid["log_q"][jg[have]]
+    ok0 = (r0["status"] == "ok") & np.all(np.isfinite(lg), 1)
+    d = r0["numax_50"] - lg[:, 1]
+    z = d / np.hypot(half(r0, "numax"), (lg[:, 2] - lg[:, 0]) / 2)
+    jp = match(r0, pv1)
+    both = ok0 & (jp >= 0)
+    dp = r0["numax_50"] - np.where(jp >= 0, pv1["numax_50"][np.maximum(jp, 0)], np.nan)
+    gw = (lg[:, 2] - lg[:, 0]) / 2
+    nums = {"empStars": str(r0["source_id"].size),
+            "empROk": str(int(np.sum(r0["status"] == "ok"))), "empRFlagged": str(int(np.sum(r0["status"] == "flagged"))),
+            "empRKhat": f"{np.nanmedian(r0['k_hat']):.2f}", "empREss": f"{np.nanmedian(r0['is_ess']):.0f}",
+            "empRWidth": f"{np.nanmedian(half(r0, 'numax')):.2f}",
+            "empOneFlagged": str(int(np.sum(r1["status"] == "flagged"))),
+            "empOneOk": str(int(np.sum(r1["status"] == "ok"))),
+            "empOneKhat": f"{np.nanmedian(r1['k_hat']):.2f}", "empOneEss": f"{np.nanmedian(r1['is_ess']):.0f}",
+            "empOneKhatOk": f"{np.nanmedian(r1['k_hat'][r0['status'][j1] == 'ok']):.2f}",
+            "empSx": f"{np.nanmedian(r1['pop_s_x']):.2f}", "empSd": f"{np.nanmedian(r1['pop_s_d']):.2f}",
+            "empDnuWidth": f"{np.nanmedian(half(r0, 'dnu')):.2f}",
+            "empCentreZx": f"{np.nanmedian(np.abs(cx)):.1f}", "empCentreZd": f"{np.nanmedian(np.abs(cd)):.1f}",
+            "empFitStars": str(fit["stars_used"]), "empFitDomain": str(fit["left_out"]["outside_domain"]),
+            "empFitQuality": str(fit["left_out"]["quality"]),
+            "empGridN": str(int(ok0.sum())), "empGridZOne": f"{100 * np.mean(np.abs(z[ok0]) < 1):.0f}",
+            "empGridZTwo": f"{100 * np.mean(np.abs(z[ok0]) < 2):.0f}", "empGridDiff": f"{np.median(d[ok0]):+.2f}",
+            "empGridWidth": f"{np.nanmedian(gw[ok0]):.2f}",
+            "empPvDiff": f"{np.median(dp[both]):+.2f}", "empPvAbs": f"{np.median(np.abs(dp[both])):.2f}",
+            "empPvFlagged": str(int(np.sum(pv1["status"] == "flagged"))),
+            "empPvFirstFlagged": str(int(np.sum(pv1["rung"] > 0))),
+            "empPvKhat": f"{np.nanmedian(pv1['k_hat']):.2f}", "empPvEss": f"{np.nanmedian(pv1['is_ess']):.0f}",
+            "empPvWidth": f"{np.nanmedian(half(pv1, 'numax')):.2f}"}
+    snr = np.full(r0["source_id"].size, np.nan)
+    snr[have] = grid["snr"][jg[have]]
+    for st, tag in (("ok", "Ok"), ("flagged", "Flag")):
+        sel = (r0["status"] == st) & np.isfinite(gw)
+        nums[f"emp{tag}Snr"], nums[f"emp{tag}GridWidth"] = f"{np.nanmedian(snr[sel]):.1f}", f"{np.median(gw[sel]):.2f}"
+    for e, tag in (("a_g", "Ag"), ("b_nu", "Bnu"), ("a_rho", "Arho"), ("b_dnu", "Bdnu")):
+        v, err = cells["theta"][e], cells["error"][e]
+        nums[f"emp{tag}"], nums[f"emp{tag}Err"] = f"{v:+.2f}", f"{err:.2f}"
+        nums[f"emp{tag}Pull"] = f"{(v - TEXTBOOK[e]) / err:+.1f}"
+    for e, tag in (("log_s_nu", "Snu"), ("log_s_dnu", "Sdnu")):
+        nums[f"emp{tag}"] = f"{np.exp(cells['theta'][e]):.3f}"
+    with ps.style():
+        fig, axs = plt.subplots(1, 2, figsize=(ps.WIDTH, 0.45 * ps.WIDTH))
+        bins = np.linspace(0, 3, 31)
+        for t, lab, c in ((pv1, "Earlier network", 0), (r0, "Round 0", 1), (r1, "Round 1", 3)):
+            axs[0].hist(np.clip(t["k_hat"], 0, 2.99), bins, histtype="step", lw=2, color=ps.COLOURS[c], label=lab)
+        axs[0].axvline(0.7, color="k", ls=":", lw=1)
+        axs[0].set(xlabel=r"$\hat k$ (weights reliable below 0.7)", ylabel="Stars")
+        axs[0].legend(frameon=False, fontsize="small")
+        m = np.isfinite(lg[:, 1]) & np.isfinite(r0["numax_50"])
+        for st, c, lab in (("ok", 0, "kept"), ("flagged", 3, "flagged")):
+            sel = m & (r0["status"] == st)
+            axs[1].scatter(uhz(10 ** lg[sel, 1]), uhz(10 ** r0["numax_50"][sel]), s=8, color=ps.COLOURS[c], label=lab)
+        lim = [0.1, 40]
+        axs[1].plot(lim, lim, "k:", lw=1)
+        axs[1].set(xscale="log", yscale="log", xlim=lim, ylim=lim, xlabel=r"Grid $\nu_{\max}$ [$\mu$Hz]",
+                   ylabel=r"Round 0 $\nu_{\max}$ [$\mu$Hz]")
+        axs[1].legend(frameon=False, fontsize="small")
+        fig.tight_layout()
+        ps.save(fig, "emp01_em_pilot.pdf", write)
+    print(json.dumps(nums, indent=1))
+    if write:
+        support.replace_numbers("emp", nums)
+    return nums
+
+
 if __name__ == "__main__":
     if "--read" in sys.argv[1:]:
         read(sys.argv[sys.argv.index("--read") + 1])
+    elif sys.argv[1:2] == ["pilot-figures"]:          # emp01: the EM pilot read, for the DR4 book
+        pilot_figures()

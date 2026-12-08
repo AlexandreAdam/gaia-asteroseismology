@@ -2827,6 +2827,73 @@ by $BP-RP$; dotted, equality. Right: $\log_{10}\nu_{\max}$ less the scaling rela
 (old noise) and the network (floor v1).}
 \end{figure}
 
+\section{The EM pilot: the network and the population fit in a loop (study 115, 2026-12-07)}\label{sec:drb_em_pilot}
+\code{em-dr4-v1} ran the loop of study 115 on the grid pilot's \empStars{} stars. The loop alternates two steps. Round 0:
+each star's posterior from the network with no population (\code{--null-population}), and the population fit on them.
+Round $k$: each star given the population that fit predicts for it (a centre and a width in $\log\nu_{\max}$ and
+$\log\Delta\nu$, \code{population-centres}), the network's draws under it, and the fit again. The network is
+\code{network-dr4-v1}, conditioned on a population and trained with 15\,\% null populations so that one network does both
+rounds; it is the training's latest checkpoint, short of its $10^6$ steps (runbook). Every draw is reweighted to the exact
+likelihood ($w=L\pi/q$), so a poor proposal costs effective draws, not bias, as long as $\hat k$ stays below 0.7. The
+inputs: prior \code{t1-dr4}, the giants' instrument v1 (the old noise model: Section~\ref{sec:drb_noise_detail}),
+thermometer v5, 4\,096 draws per star and no second rung. Code: \code{pilot\_figures} in study 115; Figure~\ref{fig:emp01}.
+
+\paragraph{The run stopped after round 1.} Round 0 and its fit ran; round 1's stars ran and merged; round 1's fit failed
+because no star was left to fit (\empOneFlagged{} of \empStars{} flagged, one failed), and rounds 2 and 3 were cancelled.
+
+\paragraph{Round 0, the network alone.} \empROk{} stars kept and \empRFlagged{} flagged; median $\hat k$ \empRKhat, median
+effective draws \empREss. On the same stars the earlier network (\code{dr4-npe-pilot-v1}, network-dr4-v0 unguided)
+flagged \empPvFirstFlagged{} at the first rung and \empPvFlagged{} after a second rung of 16\,384 draws (median $\hat k$
+\empPvKhat, effective draws \empPvEss). So the new network is not better than the old one on DR4, and without the second
+rung it loses half the stars. Where it keeps a star it agrees with the grid: of \empGridN{} kept stars with a grid
+posterior, \empGridZOne\,\% lie within one combined 68\,\% half-width of the grid's $\nu_{\max}$ and \empGridZTwo\,\% within
+two; the median difference is \empGridDiff{} dex, and \empPvDiff{} dex against the earlier network. But its posteriors
+are wide: a median half-width of \empRWidth{} dex in $\log\nu_{\max}$, against \empPvWidth{} for the earlier network and
+\empGridWidth{} for the grid. The flagged stars are where it fails: many of them sit far from the grid (right panel),
+some by a decade.
+
+\paragraph{Round 0's population fit.} \empFitStars{} stars entered (the flagged left out, \empFitDomain{} outside T1's
+domain, \empFitQuality{} by quality). Against the textbook law:
+\begin{center}
+\begin{tabular}{lrrr}
+exponent & fitted & textbook & pull \\ \hline
+$a_g$ ($\nu_{\max}$ with $g$) & \empAg{} $\pm$ \empAgErr & 1 & \empAgPull \\
+$b_\nu$ ($\nu_{\max}$ with $T_{\rm eff}$, beyond $g$) & \empBnu{} $\pm$ \empBnuErr & $-0.5$ & \empBnuPull \\
+$a_\rho$ ($\Delta\nu$ with $\bar\rho$) & \empArho{} $\pm$ \empArhoErr & 0.5 & \empArhoPull \\
+$b_{\Delta}$ ($\Delta\nu$ with $T_{\rm eff}$) & \empBdnu{} $\pm$ \empBdnuErr & 0 & \empBdnuPull \\
+\end{tabular}
+\end{center}
+with scatters $s_\nu$ = \empSnu{} and $s_\Delta$ = \empSdnu{} dex. These are not a measurement. The pilot is a stratified
+sample (S/N 3--10 and above 10), not T1's population; half its stars were dropped by the flag, and the flag is not random
+(it falls more on the brighter stars: median S/N \empFlagSnr{} for the flagged against \empOkSnr{} for the kept, grid half-widths \empFlagGridWidth{} against \empOkGridWidth{} dex); and the noise model is the old one. They are a
+test of the machinery, and as that they show the fit converges but on a sample it should not trust.
+
+\paragraph{Round 1, the network under a population.} The populations handed to the network are consistent with the
+stars' data: the round-0 median sits a median \empCentreZx{} combined widths from the centre in $\log\nu_{\max}$ and
+\empCentreZd{} in $\log\Delta\nu$, and the widths, \empSx{} dex in $\nu_{\max}$ and \empSd{} in $\Delta\nu$, are inside the range
+the network was trained on. Yet $\hat k$ rose to a median of \empOneKhat{} (\empOneKhatOk{} on the stars kept in round 0),
+effective draws fell to \empOneEss, and all but one star were flagged. The population is narrow beside the data: the
+stars' own $\Delta\nu$ half-width is \empDnuWidth{} dex against a population of \empSd, so the target is mostly the
+population, and the network has to place its draws within a few hundredths of a dex. Under the reweighting a proposal
+that misses at that scale is useless. On the rehearsal's simulated stars the same kind of network was the best arm
+(study 99); on DR4 it fails as soon as it is conditioned.
+
+\paragraph{What it says, and what it does not.} Three things fail at once, and this run cannot separate them: the network
+(trained short of its steps, on simulations whose noise is not DR4's), the noise model (giants-v1, before the three-part
+model), and the conditioned step (narrow populations demanding a precise proposal). The EM loop itself, the fit and the
+centres, did what it should. The loop has never been run to the end on simulated stars with a known law
+(\code{em-rehearsal-v0} has no fit), so we do not know whether it converges even when every piece is right. That is the
+first thing to test, before DR4 again: the loop on a simulated survey with exact per-star posteriors, then with the
+network, then with the noise model's terms switched (PLAN T1.31).
+
+\begin{figure}[htbp]
+\centering
+\drbFigure{1}{emp01_em_pilot}
+\caption{emp01, the EM pilot. Left: each star's $\hat k$ (the importance weights' reliability; below 0.7 they can be
+trusted), for the earlier network (after its second rung), round 0 and round 1. Right: round 0's $\nu_{\max}$ against the
+grid's, stars kept and flagged; dotted, equality.}\label{fig:emp01}
+\end{figure}
+
 \section{Calibration against Kepler and TESS (study 127, 2026-12-05)}\label{sec:drb_kepler_tess}
 Do we get the right $\nu_{\max}$? Two experiments on stars whose $\nu_{\max}$ is known from long, continuous photometry.
 \emph{Kepler}: Yu et al.\ (2018, 2020), 30 stars in each $\nu_{\max}$ bin 0.1--1, 1--3, 3--5, 5--10 and 10--20\,$\mu$Hz.
