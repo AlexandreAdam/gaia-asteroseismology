@@ -46,6 +46,8 @@ Usage:
     gaia-seismo-jobs submit dr4-quiet-refit-v0 --context --resources
     STUDY124_RUN=quiet-refit-v1 gaia-seismo-jobs plan studies/124_giants_white_noise.py --machine rusty  # windows out
     gaia-seismo-jobs submit dr4-quiet-refit-v1 --context --resources
+    STUDY124_RUN=quiet-refit-v2 gaia-seismo-jobs plan studies/124_giants_white_noise.py --machine rusty  # 1-day drift
+    gaia-seismo-jobs submit dr4-quiet-refit-v2 --context --resources
     STUDY124_RUN=noise-refit gaia-seismo-jobs plan studies/124_giants_white_noise.py --machine rusty  # after refit-v1
     gaia-seismo-jobs submit dr4-noise-refit-v1 --context --resources
     python studies/124_giants_white_noise.py noise-scale-figures      # nsc01, nsc02 from dr4-noise-scale-v0
@@ -139,6 +141,8 @@ def run(local: bool = False):
         return noise_scale_run(local, NOISE_SCALE_V1)
     if os.environ.get("STUDY124_RUN") == "quiet-refit-v1":
         return quiet_refit_v1_run(local)
+    if os.environ.get("STUDY124_RUN") == "quiet-refit-v2":
+        return quiet_refit_v1_run(local, QUIET_REFIT_V2, drift_bin=1.0)
     if os.environ.get("STUDY124_RUN") == "quiet-refit":
         return quiet_refit_run(local)
     if os.environ.get("STUDY124_RUN") == "noise-refit":
@@ -346,9 +350,10 @@ def quiet_refit_run(local: bool = False):
 
 
 QUIET_REFIT_V1 = "dr4-quiet-refit-v1"     # the quiet stars' instrument without the common windows, + the floor
+QUIET_REFIT_V2 = "dr4-quiet-refit-v2"     # the same with the drift in 1-day bins (2026-12-08, after v1's read)
 
 
-def quiet_refit_v1_run(local: bool = False):
+def quiet_refit_v1_run(local: bool = False, name: str = QUIET_REFIT_V1, drift_bin: float = 30.0):
     """The instrument every star stage reads, refitted without the common windows (``QUIET_REFIT_V1``;
     ``STUDY124_RUN=quiet-refit-v1``; Alexandre, 2026-12-07: "Yes, plan it", the refit of the instruments fitted with
     the windows in). ``QUIET_IDS`` kept the windows (1.4 % of its epochs), and every instrument fitted on it had them:
@@ -360,20 +365,209 @@ def quiet_refit_v1_run(local: bool = False):
       control (the same stars and settings, the windows in). 1 genx task, 1 CPU, 32 GB, 4 h (v0's took ~1.5–2 h).
     * ``instrument``: the giants' floor (``instrument-giants``) on it, from giants-v1's table (the giants' pairs are
       clean: 0 of 2.6 M epochs in the windows), the candidate successor of giants-v1. 1 genx task, 4 GB, 15 min.
+
+    ``QUIET_REFIT_V2`` (``STUDY124_RUN=quiet-refit-v2``, ``drift_bin`` 1 d; Alexandre, 2026-12-08: "run this drift
+    bin"): v1 read (``quiet_refit_v1_figures``, qrv01) showed the stars' common mode in the mission's first year
+    (2014-07 to 2015-06) moving 0.3–2 ppt from day to day, a 12-day sawtooth after a +2 ppt transient, which 30-day bins
+    average away and leave in every star's residuals at 1–30 d lags (the size of the quiet stars' slow term). In 1-day
+    bins (~11 000 epochs a day, error ~0.01 ppt) the drift follows it. Same stars, settings and resources as v1 (v1's
+    fit: 2.1 h, 18.3 GB peak).
     """
     from gaia_asteroseismology.tasks import Run, Stage
     res = {} if local else {"partition": "genx", "cpus_per_task": 1, "mem": "32G", "time": "04:00:00",
                             "environment": CPU_ENV}
     opts = {"epochs": QUIET_IDS, "star_excess": True, "g_edges": ",".join(str(g) for g in QUIET_G_EDGES),
             "drift_bin": 30.0, "iterations": 4, "no_scale_check": True, "leave_out_flagged": f"{QUIET_FLAGS}/merge"}
-    return Run(QUIET_REFIT_V1, (
+    opts["drift_bin"] = drift_bin
+    return Run(name, (
         Stage("unflagged", "instrument-fit", opts, resources=res),
-        Stage("instrument", "instrument-giants", {"instrument": f"{QUIET_REFIT_V1}/unflagged/instrument.npz",
+        Stage("instrument", "instrument-giants", {"instrument": f"{name}/unflagged/instrument.npz",
                                                   "table": f"{GIANT_INSTRUMENT}/summary/short_lag.npz"},
               resources={} if local else {**res, "mem": "4G", "time": "00:15:00"}, depends_on=("unflagged",)),
     ), description="Study 124: the quiet stars' instrument (jitter, sky factor, outliers, drift) refitted without "
                    "DR4's common dimming windows and without the flagged binaries and blends, then the giants' floor "
                    "on it: the candidate successor of the instrument the star stages read")
+
+
+QRV_PERIODS = ((1660.0, 1730.0), (1730.0, 1990.0), (1990.0, 2800.0), (2800.0, 3700.0))   # TCB d: the first year, split
+
+
+def _daily_medians(refresh: bool = False) -> dict:
+    """The unflagged quiet stars' common mode, day by day, outside the windows: per star y − its median (windows out),
+    then the median over every epoch of each TCB day (days with > 200 epochs). Cached in
+    ``data/runs/QUIET_REFIT_V1/local/daily.npz`` (the 2.8 GB epochs file takes a minute or two to read)."""
+    from gaia_asteroseismology.observations.common_dimming import in_common_windows
+    cache = support.DATA / "runs" / QUIET_REFIT_V1 / "local" / "daily.npz"
+    if cache.exists() and not refresh:
+        with np.load(cache) as z:
+            return {k: z[k] for k in z.files}
+    with np.load(support.DATA / "runs" / QUIET_IDS, allow_pickle=False) as f:
+        keep = ~quiet_flags()["flagged"]
+        t, m, y = f["t"][keep], f["mask"][keep].astype(bool), f["y"][keep]
+    m &= ~in_common_windows(np.where(m, t, 0.0))
+    r = y - np.nanmedian(np.where(m, y, np.nan), axis=1)[:, None]
+    tt, rr = t[m], r[m]
+    day = np.floor(tt).astype(np.int64)
+    d0 = int(day.min())
+    i = day - d0
+    order = np.lexsort((rr, i))
+    i, v = i[order], rr[order]
+    days = np.arange(d0, d0 + int(i.max()) + 1)
+    lo, hi = np.searchsorted(i, days - d0), np.searchsorted(i, days - d0, side="right")
+    n = hi - lo
+    med = np.where(n > 200, v[np.minimum((lo + hi) // 2, v.size - 1)], np.nan)
+    out = {"day": days.astype(float), "median": med, "n": n}
+    cache.parent.mkdir(parents=True, exist_ok=True)
+    np.savez(cache, **out)
+    return out
+
+
+def quiet_refit_v1_figures(write: bool = True) -> dict:
+    """The instrument without the common windows (``QUIET_REFIT_V1``) against the same fit with them in (v0's
+    ``unflagged``: the same 237 347 stars and settings). qrv01: the drift, both, over the mission, with the stars' daily
+    common mode outside the windows (``_daily_medians``) and the windows shaded; below, the first year. qrv02: the sky
+    term η, both, and its change. qrv03: j₀ and ε by G and colour, both. qrv04: the jitter a star is given, the giants'
+    floor j_g (giants-v1's table, unchanged) by G in its five colour bins beside the quiet stars' j₀. Numbers ``qrv``."""
+    import matplotlib.pyplot as plt
+
+    from gaia_asteroseismology.observations.common_dimming import (
+        DR4_COMMON_BRIGHT_WINDOWS,
+        DR4_COMMON_DIMMING_WINDOWS,
+    )
+    from gaia_asteroseismology.star_inference.instrument_fit import InstrumentFit
+    v0 = InstrumentFit.from_npz(support.DATA / "runs" / QUIET_REFIT / "unflagged" / "instrument.npz")
+    v1 = InstrumentFit.from_npz(support.DATA / "runs" / QUIET_REFIT_V1 / "unflagged" / "instrument.npz")
+    fl = InstrumentFit.from_npz(support.DATA / "runs" / QUIET_REFIT_V1 / "instrument" / "instrument.npz")
+    s1 = json.loads((support.DATA / "runs" / QUIET_REFIT_V1 / "unflagged" / "summary.json").read_text())
+    daily = _daily_medians()
+    if not np.array_equal(v0.n_bin, v1.n_bin) or not np.allclose(v0.drift_edges, v1.drift_edges):
+        raise ValueError("v0's unflagged and v1 are not on the same stars and bins")
+    windows = [*DR4_COMMON_DIMMING_WINDOWS, *DR4_COMMON_BRIGHT_WINDOWS]            # BJD − 2 450 000
+    de = ps.bjd(v1.drift_edges)
+    in_win = np.array([any(lo < de[k + 1] and hi > de[k] for lo, hi in windows) for k in range(de.size - 1)])
+    dd = 1e3 * (v1.drift - v0.drift)
+    big = int(np.argmax(np.abs(dd)))
+    ok = v1.n_bin >= 20
+    ratio_j, ratio_e = (v1.j0 / v0.j0)[ok], (v1.eps / v0.eps)[ok]
+    used = (v0.n_pixel > 0) & (v1.n_pixel > 0)
+    day, med = daily["day"], 1e3 * daily["median"]
+    good = np.isfinite(med)
+    rms = [float(np.sqrt(np.mean(med[good & (day >= a) & (day < b)] ** 2))) for a, b in QRV_PERIODS]
+    share = [float(daily["n"][(day >= a) & (day < b)].sum() / daily["n"].sum()) for a, b in QRV_PERIODS]
+    beyond = good & (np.abs(med) > 0.5)
+    after = good & (day >= QRV_PERIODS[2][0])
+    t_peak = int(np.nanargmax(np.where(good & (day < 1730), med, -np.inf)))
+    year = lambda t: 2010.0 + t / 365.25                                       # noqa: E731
+    dg, mg = day[good], med[good]                    # the sawtooth: day-to-day rises > 0.2 ppt, two within 2 d as one
+    rise = np.flatnonzero((np.diff(mg) > 0.2) & (np.diff(dg) <= 2) & (dg[1:] >= QRV_PERIODS[1][0]))
+    rise = rise[np.r_[True, np.diff(dg[rise + 1]) > 2]]
+    jumps, t_jump = np.diff(mg)[rise], dg[rise + 1]
+    thin = lambda x: f"{x:,}".replace(",", r"\,")                              # noqa: E731
+    nums = {"qrvStars": thin(int(v1.n_bin.sum())), "qrvDropped": thin(int(s1["windows_dropped"])),
+            "qrvJRatioLo": f"{100 * (ratio_j.min() - 1):+.1f}", "qrvJRatioHi": f"{100 * (ratio_j.max() - 1):+.1f}",
+            "qrvEpsRatioLo": f"{ratio_e.min():.2f}", "qrvEpsRatioHi": f"{ratio_e.max():.2f}",
+            "qrvEpsRatioMedian": f"{np.median(ratio_e):.2f}",
+            "qrvEtaRmsOld": f"{np.sqrt(np.mean(v0.eta[used] ** 2)):.3f}",
+            "qrvEtaRmsNew": f"{np.sqrt(np.mean(v1.eta[used] ** 2)):.3f}",
+            "qrvEtaCorr": f"{np.corrcoef(v0.eta[used], v1.eta[used])[0, 1]:.3f}",
+            "qrvEtaDiff": f"{np.sqrt(np.mean((v1.eta - v0.eta)[used] ** 2)):.3f}",
+            "qrvEtaError": f"{np.median(v1.eta_error[used]):.3f}",
+            "qrvVariableMax": f"{np.max(np.abs(v1.variable - v0.variable)[ok]):.2f}",
+            "qrvDriftOutside": f"{np.sqrt(np.mean(dd[~in_win] ** 2)):.3f}",
+            "qrvDriftError": f"{1e3 * np.median(v1.drift_error):.4f}",
+            "qrvDriftBinLo": f"{de[big]:.0f}", "qrvDriftBinHi": f"{de[big + 1]:.0f}",
+            "qrvDriftOld": f"{1e3 * v0.drift[big]:+.2f}", "qrvDriftNew": f"{1e3 * v1.drift[big]:+.2f}",
+            "qrvDriftMove": f"{dd[big]:+.2f}",
+            "qrvDriftRmsOld": f"{1e3 * np.std(v0.drift[~in_win]):.3f}",
+            "qrvPeak": f"{med[t_peak]:+.1f}", "qrvPeakDay": f"{ps.bjd(day[t_peak]):.0f}",
+            "qrvDaysBeyond": str(int(beyond.sum())),
+            "qrvLastBeyond": f"{ps.bjd(day[beyond].max()):.0f}", "qrvLastBeyondYear": f"{year(day[beyond].max()):.1f}",
+            "qrvAfterMax": f"{np.abs(med[after]).max():.2f}",
+            "qrvSawCount": str(t_jump.size), "qrvSawPeriod": f"{np.median(np.diff(t_jump)):.0f}",
+            "qrvSawFirst": f"{ps.bjd(t_jump.min()):.0f}", "qrvSawLast": f"{ps.bjd(t_jump.max()):.0f}",
+            "qrvSawLastYear": f"{year(t_jump.max()):.1f}",
+            "qrvSawJumpLo": f"{jumps.min():.1f}", "qrvSawJumpHi": f"{jumps.max():.1f}",
+            **{f"qrvRms{w}": f"{r:.2f}" if r > 0.1 else f"{r:.3f}" for w, r in zip(("A", "B", "C", "D"), rms)},
+            **{f"qrvShare{w}": f"{100 * s:.1f}" for w, s in zip(("A", "B", "C", "D"), share)}}
+    nums = _signed(nums)
+
+    def shade(ax):
+        for lo, hi in windows:
+            ax.axvspan(lo, hi, color="0.85", lw=0, zorder=0)
+
+    def steps(ax, fit, **kw):
+        ax.stairs(1e3 * fit.drift, ps.bjd(fit.drift_edges), baseline=None, **kw)
+
+    with ps.style():
+        fig, axs = plt.subplots(2, 1, figsize=(ps.WIDTH, 0.85 * ps.WIDTH))
+        for ax, (lo, hi) in zip(axs, ((day[good].min() - 20, day[good].max() + 20), (1660.0, 1990.0))):
+            shade(ax)
+            ax.plot(ps.bjd(day[good]), med[good], ".", ms=2.5, color="0.45", label="Daily median, windows out")
+            steps(ax, v0, color=ps.COLOURS[0], lw=1.5, ls="--", label="Drift, windows in (v0)")
+            steps(ax, v1, color=ps.COLOURS[1], lw=1.8, label="Drift, windows out (v1)")
+            ax.set_xlim(*ps.bjd(np.array([lo, hi])))
+            ax.axhline(0, color="k", lw=0.5)
+            ax.set_ylabel("Common mode [ppt]")
+            ps.time_axis(ax, years=ax is axs[0])
+        axs[0].set_ylim(-1.2, 2.3)
+        axs[1].set_ylim(-1.2, 2.3)
+        axs[0].legend(frameon=False, loc="upper right", fontsize="small")
+        axs[1].set_title("The first year, 2014--2015 (grey: the windows)", fontsize="medium")
+        ps.save(fig, "qrv01_drift.pdf", write)
+
+        fig = plt.figure(figsize=(1.5 * ps.WIDTH, 0.42 * ps.WIDTH))
+        e0, e1 = (np.where(f.n_pixel > 0, f.eta, np.nan) for f in (v0, v1))
+        ps.sky_map(fig, 131, e0, r"Sky term $\eta$", cmap="RdBu_r", centre=0.0, vmin=-0.3, vmax=0.3,
+                   title="Windows in (v0)")
+        ps.sky_map(fig, 132, e1, r"Sky term $\eta$", cmap="RdBu_r", centre=0.0, vmin=-0.3, vmax=0.3,
+                   title="Windows out (v1)", latitude_label=False)
+        ps.sky_map(fig, 133, e1 - e0, r"Change in $\eta$", cmap="RdBu_r", centre=0.0, vmin=-0.1, vmax=0.1,
+                   title="v1 $-$ v0", latitude_label=False)
+        ps.save(fig, "qrv02_sky_term.pdf", write)
+
+        ge = v1.g_edges
+        mid = 0.5 * (ge[1:] + ge[:-1])
+        words = ("$BP-RP<0.85$", "0.85--1.3", "$>1.3$")
+        fig, axs = plt.subplots(1, 2, figsize=(1.2 * ps.WIDTH, 0.5 * ps.WIDTH))
+        for k in range(3):
+            m = ok[:, k]
+            for f, style, lab in ((v0, "o--", None), (v1, "o-", words[k])):
+                kw = dict(ms=6, lw=1.5 if f is v1 else 1, color=ps.COLOURS[k], mfc=None if f is v1 else "white")
+                axs[0].plot(mid[m], 1e3 * f.j0[m, k], style, label=lab, **kw)
+                axs[1].plot(mid[m], 100 * f.eps[m, k], style, **kw)
+        axs[0].set_ylabel("Jitter $j_0$ [ppt]")
+        axs[1].set_ylabel(r"Outlier rate $\varepsilon$ [\%]")
+        axs[0].set_ylim(0, None)
+        axs[1].set_ylim(0, None)
+        for ax in axs:
+            ax.set_xlabel("$G$ [mag]")
+        axs[0].set_title("windows in open, out filled", fontsize="medium")
+        axs[0].legend(frameon=False)
+        ps.save(fig, "qrv03_jitter_outliers.pdf", write)
+
+        gge, gce, gj = fl.giant_g_edges, fl.giant_colour_edges, 1e3 * fl.giant_j0
+        gmid = 0.5 * (gge[1:] + gge[:-1])
+        fig, ax = plt.subplots(figsize=(1.1 * ps.WIDTH, 0.6 * ps.WIDTH))
+        cols = plt.get_cmap("plasma")(np.linspace(0.05, 0.85, gj.shape[1]))
+        for c in range(gj.shape[1]):
+            m = np.isfinite(gj[:, c]) & (gj[:, c] > 0)
+            ax.plot(gmid[m], gj[m, c], "s-", color=cols[c], ms=6, lw=1.5,
+                    label=f"giants, {gce[c]:g}--{gce[c + 1]:g}")
+        m = ok[:, 2]
+        ax.plot(mid[m], 1e3 * v1.j0[m, 2], "o:", color="0.3", ms=5, lw=1.2, label=r"quiet stars, $>1.3$ (v1)")
+        ax.set_yscale("log")
+        ax.set_yticks([0.3, 0.5, 1, 2, 3, 5])
+        ax.yaxis.set_major_formatter(lambda v, _: f"{v:g}")
+        ax.yaxis.set_minor_formatter(lambda v, _: "")
+        ax.set_xlabel("$G$ [mag]")
+        ax.set_ylabel("White noise [ppt]")
+        ax.legend(frameon=False, fontsize="small", title="$BP-RP$", title_fontsize="small", loc="center left",
+                  bbox_to_anchor=(1.0, 0.5))
+        ps.save(fig, "qrv04_floor.pdf", write)
+    print(json.dumps(nums, indent=1))
+    if write:
+        support.replace_numbers("qrv", nums)
+    return nums
 
 
 NOISE_BINS = 25                        # short_lag.G_EDGES × COLOUR_EDGES
@@ -541,7 +735,7 @@ def noise_parts_quiet_run():
 
 
 NOISE_REFIT = "dr4-noise-refit-v1"        # the noise model refitted in full: quiet stars and giants (2026-12-08)
-REFIT_INSTRUMENT = f"{QUIET_REFIT_V1}/unflagged/instrument.npz"   # the drift without the windows and the flagged
+REFIT_INSTRUMENT = f"{QUIET_REFIT_V2}/unflagged/instrument.npz"   # the drift without the windows and the flagged
 COLOUR_SPLIT_G = "9.5,11.6,12.5,13.5"      # the colour split's G bins: coarse, the red quiet stars are few
 COLOUR_SPLIT = (("blue", -10.0, 1.0), ("mid", 1.0, 1.3), ("red", 1.3, 1.8))   # BP − RP, as the held-out check's
 REFIT_FIT_TIME = "03:00:00"                # the prototype's giants: M2 and MW in 45–57 min a bin, injections 41–65
@@ -560,7 +754,7 @@ def noise_refit_run(local: bool = False):
     * **the fields' offset, the slow term and the outliers' tail, from the quiet stars**, by G (the 8 bins of
       ``NOISE_PARTS_G``): at days to years a giant's pairs are its own signal, so only constant stars measure the slow
       term. Fitted again on the instrument without the common windows and the flagged stars (``REFIT_INSTRUMENT``,
-      ``dr4-quiet-refit-v1``'s, whose drift is removed first; quiet-v1 used v0's, the windows in).
+      ``dr4-quiet-refit-v2``'s, the drift in 1-day bins, removed first; quiet-v1 used v0's, the windows in).
     * **the colour check**: the same parts in three colour bins (``COLOUR_SPLIT``: BP − RP < 1.0, 1.0–1.3, 1.3–1.8) on
       coarse G bins (``COLOUR_SPLIT_G``; 821 unflagged red stars at G 9.5–11.6 outside the held-out sky, ~2 200 at
       11.6–12.5, ~10 000 at 12.5–13.5). The slow term is carried from the quiet stars to the giants at their G: the
@@ -580,7 +774,7 @@ def noise_refit_run(local: bool = False):
     6 jobs, 92 genx tasks of 1 core: the giants' 75 at 8 GB and 3 h (the prototype's: 41–65 min), the quiet stars' 17 at
     4 GB and 2 h (quiet-v1's: 5–33 min). Worst 259 core-hours, expected ~85; 50 tasks at once (genx's per-user cap),
     ~3 h of wall time. On ceph ~170 small files (~50 MB): each bin's JSON, and the giants' per-star npz.
-    **Submit after dr4-quiet-refit-v1 has finished** (its ``unflagged/instrument.npz``; autoslurm has no dependency on
+    **Submit after dr4-quiet-refit-v2 has finished** (its ``unflagged/instrument.npz``; autoslurm has no dependency on
     another run). Reading (fixed before the data): MW over M2 on held-out log-likelihood in every bin, held-out Var u
     within 1 ± 0.1 at 1.8 h overall and within ± 0.15 in every σ quartile, the injections' ln v within their bootstrap;
     the quiet parts against quiet-v1's (the drift's change); the colour bins' κ, τ_o and ν within two bootstrap errors
@@ -3166,6 +3360,8 @@ def figures(summary_dir, write_numbers: bool = True):
 if __name__ == "__main__":
     if sys.argv[1:2] == ["quiet-refit"]:      # python studies/124_giants_white_noise.py quiet-refit all|unflagged [N]
         quiet_refit(sys.argv[2], stars=int(sys.argv[3]) if len(sys.argv) > 3 else 0)
+    elif sys.argv[1:2] == ["quiet-refit-v1-figures"]:     # qrv01–04: the instrument without the windows, read
+        quiet_refit_v1_figures()
     elif sys.argv[1:2] == ["quiet-refit-figure"]:
         quiet_refit_figure()
     elif sys.argv[1:2] == ["noise-probe"]:     # noise-probe INDEX repro|nooutlier|signal S|profile LNJ...

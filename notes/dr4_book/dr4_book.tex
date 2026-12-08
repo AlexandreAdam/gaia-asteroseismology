@@ -2173,13 +2173,116 @@ at $G\approx11$ (Section~\ref{sec:drb_day_scale}; PLAN T1.30 (i)), which waits o
 write). (3) The quiet stars' instrument refitted with the windows out (\texttt{instrument-fit}, now dropping them), and
 the giants' floor on it. (4) The full noise model wired into the per-star likelihood (MW's curve, the slow kernel with
 $\kappa,\ell$ per $G$; the field offsets are already there), with its tests. (5) The network retrained on simulations with
-the new noise. Step 3 is running (\texttt{dr4-quiet-refit-v1}); 4 and 5 are the bulk of the work. Planned after step 3
+the new noise. Step 3 is done (\texttt{dr4-quiet-refit-v1}, Section~\ref{sec:drb_quiet_refit_v1}) and done again with
+a daily drift (\texttt{dr4-quiet-refit-v2}); 4 and 5 are the bulk of the work. Planned after step 3
 (2026-12-08): \texttt{dr4-noise-refit-v1}, the model refitted in full, each part from the stars that can measure it.
 The white part from the giants' 1.8\,h pairs in all 25 $G\times$colour bins ($G$ 8--13, $BP-RP$ 1--6), where the quiet
 stars do not reach (97\,\% of them bluer than 1.6, none brighter than $G$ 9.4). The fields' offset, the slow term and
 the tail from the quiet stars by $G$, on step 3's drift. And the quiet parts in three colour bins up to $BP-RP$ 1.8, to
 see whether the slow term, carried to the giants at their $G$, depends on colour; past 1.8 and below $G$ 9.5 it stays
 an extrapolation.
+
+\section{The instrument without the common windows (\texttt{dr4-quiet-refit-v1}, 2026-12-08)}\label{sec:drb_quiet_refit_v1}
+\paragraph{Why.} Every instrument fitted so far on the quiet stars (bright-v0, the base of \texttt{giants-v1}, the
+instrument the star stages read; and \texttt{dr4-quiet-refit-v0}) had DR4's common dimming windows in: the quiet
+epochs file was cleaned before the windows were widened, and \texttt{instrument-fit} did not drop them. The question:
+does taking them out change the jitter $j_0$, the outlier rate $\varepsilon$, the sky term $\eta$ or the drift, and so the
+instrument every star's likelihood uses?
+
+\paragraph{What we did.} One fit on the cluster (study 124, \texttt{STUDY124\_RUN=quiet-refit-v1}; 1 genx core,
+2.1\,h, 18\,GB): \texttt{instrument-fit} on the same \qrvStars{} unflagged quiet stars as \texttt{dr4-quiet-refit-v0}'s
+\texttt{unflagged} fit, with the same settings (seven $G$ bins, three colour bins, 3\,072 sky pixels, the drift in
+30-day bins), but with the windows' \qrvDropped{} epochs dropped. Then the giants' floor on it (giants-v1's table,
+unchanged). So v0's \texttt{unflagged} is the control: the only difference is the windows. Read with study 124's
+\texttt{quiet-refit-v1-figures} (qrv01--qrv04, numbers \texttt{qrv}). For the drift we also took the stars' common mode
+day by day: each star's flux minus its median, then the median over all epochs of each day, with the windows out
+(about 11\,000 epochs a day).
+
+\paragraph{What changed: little, except the drift.} $j_0$ moved by \qrvJRatioLo{} to \qrvJRatioHi\,\% in every bin
+(qrv03, left). $\varepsilon$ fell in most bins, by a factor of \qrvEpsRatioMedian{} at the median (\qrvEpsRatioLo--\qrvEpsRatioHi):
+the windows' epochs were outliers, as expected (qrv03, right). The share of stars the fit calls variable moved by at most
+\qrvVariableMax. The sky term kept its pattern: $\eta$'s rms \qrvEtaRmsOld{} before and \qrvEtaRmsNew{} after,
+correlation \qrvEtaCorr, change \qrvEtaDiff{} rms against errors of \qrvEtaError{} (qrv02). The change follows the scanning
+law's great circles: the windows' epochs come from particular scans. The giants' floor (qrv04) is the same table as
+\texttt{giants-v1}'s, so it did not change. A giant's jitter is $\max(j_0e^{\eta},j_g)$. Redder than $BP-RP$ 2.5
+the floor is above the quiet stars' $j_0$ at every $G$. At 1.6--2.5 the two cross. At 1--1.6 the quiet stars' value
+stands everywhere.
+
+The drift moved by \qrvDriftOutside\,ppt rms outside the windows' months (its errors are about \qrvDriftError\,ppt). In
+the bin of BJD \qrvDriftBinLo--\qrvDriftBinHi{} (August--September 2014) it moved by \qrvDriftMove\,ppt, from
+\qrvDriftOld{} to \qrvDriftNew\,ppt (qrv01, below). The bin holds two windows, and the daily common mode shows why it
+moved. After the window ending at BJD 6902, the stars come back \qrvPeak\,ppt bright and relax over about 8 days. With
+the windows in, the dimming had cancelled this in the 30-day mean.
+
+\paragraph{What we found: the first year's common mode moves from day to day.} The daily common mode (grey points in
+qrv01) shows a pattern the 30-day drift cannot follow. From BJD \qrvSawFirst{} to \qrvSawLast{} (late 2014 to
+\qrvSawLastYear) it is a sawtooth: \qrvSawCount{} jumps up of \qrvSawJumpLo--\qrvSawJumpHi\,ppt, every \qrvSawPeriod{}
+days, with a steady decline between them. Before that, around the first windows, it swings by up to 2\,ppt. The rms of
+the daily common mode:
+
+\begin{center}
+\begin{tabular}{lcc}
+\toprule
+TCB days since 2010.0 & rms of the daily common mode [ppt] & share of epochs [\%] \\
+\midrule
+1660--1730 (July--September 2014) & \qrvRmsA & \qrvShareA \\
+1730--1990 (to mid-2015) & \qrvRmsB & \qrvShareB \\
+1990--2800 & \qrvRmsC & \qrvShareC \\
+2800--3700 & \qrvRmsD & \qrvShareD \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+\noindent \qrvDaysBeyond{} days lie beyond $\pm0.5$\,ppt, the last at BJD \qrvLastBeyond{} (\qrvLastBeyondYear). After
+mid-2015 no day goes beyond \qrvAfterMax\,ppt. What causes the sawtooth we do not know. A throughput that fades steadily
+and is recalibrated in steps every 12 days would look like this; the mission's first year had contamination of the
+optics and decontaminations. We record the pattern, not its cause.
+
+\paragraph{Why it matters, and the decision.} Every star sees the same common mode at the same time. Whatever the
+drift does not remove stays in every star's residuals as correlated noise at lags of 1--30 days. In the first year it
+is 0.3--0.8\,ppt rms, the same size as what the quiet stars' slow term measures (amplitude $\kappa$ 0.5--1\,ppt;
+Section~\ref{sec:drb_calibration_run}). So in the slow term, part of what we fitted as the stars' or the instrument's
+noise may be this common mode, left in by a drift too coarse to follow it. Pairs a few hours apart cancel it, so the
+giants' white part (1.8\,h pairs) is not affected. The fix needs no new code: the drift in 1-day bins. Each day has
+about 11\,000 epochs, so a daily bin's error is about 0.01\,ppt, and the drift follows the sawtooth. Planned as
+\texttt{dr4-quiet-refit-v2} (Alexandre, 2026-12-08: "run this drift bin"; the same stars, settings and resources as
+v1). The full noise refit, \texttt{dr4-noise-refit-v1}, now reads v2's instrument and is submitted after it. Whether v2
+becomes the instrument in use is Alexandre's decision.
+
+\begin{figure}[htbp]
+\centering
+\drbFigure{0.85}{qrv01_drift}
+\caption{qrv01, the stars' common mode over the mission (above) and in its first year (below): the drift fitted in
+30-day bins with the windows in (v0, dashed) and out (v1, solid), and the quiet stars' daily common mode with the
+windows out (grey points). The windows are shaded. The drift changes only in the bin that holds the 2014 windows; the
+daily points show the transient after them and the 12-day sawtooth, which the 30-day drift cannot follow. After
+mid-2015 the common mode is flat to about 0.05\,ppt.}\label{fig:qrv01}
+\end{figure}
+
+\begin{figure}[htbp]
+\centering
+\drbFigure{1}{qrv02_sky_term}
+\caption{qrv02, the sky term $\eta$ with the windows in (v0, left) and out (v1, middle), and the change (right, on a
+three times finer scale). The pattern stays. The change, about 0.03 rms, follows the scanning law's great circles,
+because the windows' epochs come from particular scans.}\label{fig:qrv02}
+\end{figure}
+
+\begin{figure}[htbp]
+\centering
+\drbFigure{0.85}{qrv03_jitter_outliers}
+\caption{qrv03, the quiet stars' jitter $j_0$ (left) and outlier rate $\varepsilon$ (right) by $G$ and colour, with the
+windows in (open, dashed) and out (filled). $j_0$ barely moves; $\varepsilon$ falls in most bins: the windows' epochs
+were outliers.}\label{fig:qrv03}
+\end{figure}
+
+\begin{figure}[htbp]
+\centering
+\drbFigure{0.85}{qrv04_floor}
+\caption{qrv04, the giants' floor $j_g$ by $G$ in its five colour bins (squares; giants-v1's table, unchanged by this
+refit), beside the reddest quiet stars' $j_0$ (v1, dots). A star's jitter is the larger of the two. Redder than
+$BP-RP$ 2.5 the floor is above the quiet stars' value at every $G$. At 1.6--2.5 the two cross. At 1--1.6 the floor is
+below, and the quiet stars' value stands.}\label{fig:qrv04}
+\end{figure}
 
 \section{What DR4 itself says of the stars that are not quiet (study 111)}\label{sec:drb_dr4_flags}
 Study 108 found \drbCatStars{} of the quiet stars not quiet; study 111 looked each of them up in DR4's own tables on the
