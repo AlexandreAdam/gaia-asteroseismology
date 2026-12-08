@@ -48,7 +48,7 @@ Usage:
     gaia-seismo-jobs submit dr4-quiet-refit-v1 --context --resources
     STUDY124_RUN=quiet-refit-v2 gaia-seismo-jobs plan studies/124_giants_white_noise.py --machine rusty  # 1-day drift
     gaia-seismo-jobs submit dr4-quiet-refit-v2 --context --resources
-    STUDY124_RUN=noise-refit gaia-seismo-jobs plan studies/124_giants_white_noise.py --machine rusty  # after refit-v1
+    STUDY124_RUN=noise-refit gaia-seismo-jobs plan studies/124_giants_white_noise.py --machine rusty  # after refit-v2
     gaia-seismo-jobs submit dr4-noise-refit-v1 --context --resources
     python studies/124_giants_white_noise.py noise-scale-figures      # nsc01, nsc02 from dr4-noise-scale-v0
     python studies/124_giants_white_noise.py noise-model-figures      # nsc04, nsc05: the forms compared
@@ -567,6 +567,88 @@ def quiet_refit_v1_figures(write: bool = True) -> dict:
     print(json.dumps(nums, indent=1))
     if write:
         support.replace_numbers("qrv", nums)
+    return nums
+
+
+def quiet_refit_v2_figures(write: bool = True) -> dict:
+    """The instrument with a daily drift (``QUIET_REFIT_V2``) against v1's 30-day one (the same stars and settings).
+    qrw01: the first year's daily common mode (``_daily_medians``) with each drift (above) and what each leaves (below).
+    Numbers ``qrw``: the rms left by period (``QRV_PERIODS``) with no drift, v1's and v2's, the days beyond ±0.5 ppt,
+    v2's drift against the daily medians, and j₀, ε, η against v1."""
+    import matplotlib.pyplot as plt
+
+    from gaia_asteroseismology.observations.common_dimming import (
+        DR4_COMMON_BRIGHT_WINDOWS,
+        DR4_COMMON_DIMMING_WINDOWS,
+    )
+    from gaia_asteroseismology.star_inference.instrument_fit import InstrumentFit
+    v1 = InstrumentFit.from_npz(support.DATA / "runs" / QUIET_REFIT_V1 / "unflagged" / "instrument.npz")
+    v2 = InstrumentFit.from_npz(support.DATA / "runs" / QUIET_REFIT_V2 / "unflagged" / "instrument.npz")
+    if not np.array_equal(v1.n_bin, v2.n_bin):
+        raise ValueError("v1 and v2 are not on the same stars")
+    daily = _daily_medians()
+    day, med = daily["day"], daily["median"]
+    good = np.isfinite(med)
+
+    def at(fit, t):
+        i = np.clip(np.searchsorted(fit.drift_edges, t, side="right") - 1, 0, fit.drift.size - 1)
+        return fit.drift[i]
+    left = {}
+    for key, fit in (("none", None), ("v1", v1), ("v2", v2)):
+        r = med - (at(fit, day + 0.5) if fit is not None else 0.0)
+        left[key] = 1e3 * (r - np.nanmedian(r[good]))
+    nums = {}
+    for key, word in (("none", "None"), ("v1", "One"), ("v2", "Two")):
+        for w, (a, b) in zip("ABCD", QRV_PERIODS):
+            sel = good & (day >= a) & (day < b)
+            r = float(np.sqrt(np.mean(left[key][sel] ** 2)))
+            nums[f"qrw{word}{w}"] = f"{r:.2f}" if r > 0.1 else f"{r:.3f}"
+        nums[f"qrw{word}Beyond"] = str(int(np.sum(good & (np.abs(left[key]) > 0.5))))
+    d2 = at(v2, day[good] + 0.5)
+    fin = np.isfinite(v2.drift_error)
+    ok = v1.n_bin >= 20
+    used = (v1.n_pixel > 0) & (v2.n_pixel > 0)
+    rj, re = (v2.j0 / v1.j0)[ok], (v2.eps / v1.eps)[ok & (v1.n_bin >= 100)]
+    nums.update({"qrwBins": str(v2.drift.size), "qrwBinsFilled": str(int(fin.sum())),
+                 "qrwDriftError": f"{1e3 * np.median(v2.drift_error[fin]):.3f}",
+                 "qrwCorr": f"{np.corrcoef(d2, med[good])[0, 1]:.2f}",
+                 "qrwSlope": f"{np.polyfit(med[good], d2, 1)[0]:.2f}",
+                 "qrwJLo": f"{100 * (rj.min() - 1):+.1f}", "qrwJHi": f"{100 * (rj.max() - 1):+.1f}",
+                 "qrwJMedian": f"{100 * (np.median(rj) - 1):+.1f}",
+                 "qrwEpsLo": f"{re.min():.2f}", "qrwEpsHi": f"{re.max():.2f}",
+                 "qrwEtaCorr": f"{np.corrcoef(v1.eta[used], v2.eta[used])[0, 1]:.3f}",
+                 "qrwEtaDiff": f"{np.sqrt(np.mean((v2.eta - v1.eta)[used] ** 2)):.3f}",
+                 "qrwEtaError": f"{np.median(v2.eta_error[used]):.3f}",
+                 "qrwVariableMax": f"{np.max(np.abs(v2.variable - v1.variable)[ok]):.2f}"})
+    nums = _signed(nums)
+    windows = [*DR4_COMMON_DIMMING_WINDOWS, *DR4_COMMON_BRIGHT_WINDOWS]
+    first = good & (day < QRV_PERIODS[1][1])
+    with ps.style():
+        fig, axs = plt.subplots(2, 1, figsize=(ps.WIDTH, 0.8 * ps.WIDTH), sharex=True)
+        for ax in axs:
+            for lo, hi in windows:
+                ax.axvspan(lo, hi, color="0.85", lw=0, zorder=0)
+            ax.axhline(0, color="k", lw=0.5)
+        axs[0].plot(ps.bjd(day[first]), 1e3 * med[first], ".", ms=3, color="0.45", label="Daily median, windows out")
+        axs[0].stairs(1e3 * v1.drift, ps.bjd(v1.drift_edges), baseline=None, color=ps.COLOURS[1], lw=1.8,
+                      label="Drift, 30-day bins (v1)")
+        axs[0].stairs(1e3 * v2.drift, ps.bjd(v2.drift_edges), baseline=None, color=ps.COLOURS[3], lw=1.0,
+                      label="Drift, 1-day bins (v2)")
+        axs[0].set_ylabel("Common mode [ppt]")
+        axs[0].legend(frameon=False, loc="upper right", fontsize="small")
+        axs[1].plot(ps.bjd(day[first]), left["v1"][first], ".", ms=3, color=ps.COLOURS[1], label="Left by v1")
+        axs[1].plot(ps.bjd(day[first]), left["v2"][first], ".", ms=3, color=ps.COLOURS[3], label="Left by v2")
+        axs[1].set_ylabel("Left after the drift [ppt]")
+        axs[1].legend(frameon=False, loc="upper right", fontsize="small")
+        for ax in axs:
+            ax.set_ylim(-1.2, 2.3)
+        axs[1].set_xlim(*ps.bjd(np.array([QRV_PERIODS[0][0], QRV_PERIODS[1][1]])))
+        ps.time_axis(axs[1], years=False)
+        axs[0].set_title("The first year, 2014--2015 (grey: the windows)", fontsize="medium")
+        ps.save(fig, "qrw01_daily_drift.pdf", write)
+    print(json.dumps(nums, indent=1))
+    if write:
+        support.replace_numbers("qrw", nums)
     return nums
 
 
@@ -3360,6 +3442,8 @@ def figures(summary_dir, write_numbers: bool = True):
 if __name__ == "__main__":
     if sys.argv[1:2] == ["quiet-refit"]:      # python studies/124_giants_white_noise.py quiet-refit all|unflagged [N]
         quiet_refit(sys.argv[2], stars=int(sys.argv[3]) if len(sys.argv) > 3 else 0)
+    elif sys.argv[1:2] == ["quiet-refit-v2-figures"]:     # qrw01: the daily drift, read
+        quiet_refit_v2_figures()
     elif sys.argv[1:2] == ["quiet-refit-v1-figures"]:     # qrv01–04: the instrument without the windows, read
         quiet_refit_v1_figures()
     elif sys.argv[1:2] == ["quiet-refit-figure"]:

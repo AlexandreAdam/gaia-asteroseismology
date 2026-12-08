@@ -129,16 +129,17 @@ def name(size: str = SIZE) -> str:
 
 
 def run(local: bool = False, root: str = "", size: str = SIZE, run_name: str = "", stage_options: dict | None = None,
-        fit_resources: dict | None = None):
+        fit_resources: dict | None = None, survey_options: dict | None = None):
     """The chain (module docstring) at ``size``. ``local``: a few stars, tiny budgets, no resources (the tests;
     ``root`` the local project folder so the stages find each other's files). Another study's variant of the chain
     (study 131's method ladder): ``run_name`` in place of ``name(size)``, ``stage_options`` laid over both NPE-IS stages'
-    options (the head, the prior, ``null_population``), ``fit_resources`` in place of the fits' A100."""
+    options (the head, the prior, ``null_population``), ``fit_resources`` in place of the fits' A100, ``survey_options``
+    laid over the survey's (ladder-sim-v1: DR4's amplitude relation and LSP share)."""
     from gaia_asteroseismology.tasks import Run, Stage
     sz = dict(SIZES[size])
     n = run_name or name(size)
     base = f"{root}/{n}" if root else n
-    survey = {**SURVEY, "n_stars": sz["n_stars"], "n_quiet": sz["n_quiet"]}
+    survey = {**SURVEY, "n_stars": sz["n_stars"], "n_quiet": sz["n_quiet"], **(survey_options or {})}
     npe, rung1 = {**NPE, **(stage_options or {})}, {**RUNG1, **(stage_options or {})}
     fit_extra = {"max_draws": sz["max_draws"], "maxiter": 10_000}      # A49: pilot r2 stopped unconverged at 3 000
     res = (lambda r: {}) if local else (lambda r: r)

@@ -39,6 +39,14 @@ our luminous giants (νmax ≈ 0.05–3 µHz) are an extrapolation, where the sc
 themselves are known to drift (Yu et al. 2020). A calibration on OGLE small-amplitude red giants
 is the planned alternative starting point.
 
+**DR4's amplitudes** (``AMPLITUDES["dr4"]``, study 131's calibration, 2026-12-08): DR4's T1-range giants (60 000 of the
+761 376 whose robust excess scale ŝ the pilot selection measured, under the giants' noise floor) are 5–6 times louder at
+fixed νmax than the Kepler relation says: fitted forward (each star's amplitude drawn at its thermometer's νmax with the
+simulation's scatter of true about expected νmax, its LSP and large-amplitude shares, its own noise through the same
+ŝ estimator, and an excess white noise), A₀ = 5.0 ppt at 1 µHz and 5934 K, b = −0.69, σ = 0.09 dex, with an LSP share
+of 0.1 (DR4's spread at fixed νmax leaves little room for more; 0.4 fits worse, A₀ 4.0 ppt). A simulated survey meant
+to look like DR4 (study 131's ladder) takes it; the Kepler relation stays the default.
+
 Each class's own parameters are drawn by :meth:`PopulationModel.signal`, which returns a
 ``simulation.waveforms`` signal; non-solar classes keep νmax and Δν only as physics, their truth
 reports NaN. The one-mode class is drawn from a fixed broad distribution (``ModePopulation``,
@@ -171,6 +179,10 @@ class AmplitudeRelation:
         """log density of log10 A (Gaussian), the term the population likelihood will learn from."""
         r = (np.log10(amplitude) - self.mean_log(numax, teff)) / self.scatter
         return -0.5 * r**2 - np.log(self.scatter * np.sqrt(2 * np.pi))
+
+
+AMPLITUDES = {"kepler": AmplitudeRelation(),                          # Mosser et al. (2012), the module docstring's
+              "dr4": AmplitudeRelation(log_a0=float(np.log10(5.0e-3)), slope=-0.69, scatter=0.09)}   # study 131
 
 
 @dataclass(frozen=True)

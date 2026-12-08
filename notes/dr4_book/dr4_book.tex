@@ -2182,7 +2182,7 @@ the tail from the quiet stars by $G$, on step 3's drift. And the quiet parts in 
 see whether the slow term, carried to the giants at their $G$, depends on colour; past 1.8 and below $G$ 9.5 it stays
 an extrapolation.
 
-\section{The instrument without the common windows (\texttt{dr4-quiet-refit-v1}, 2026-12-08)}\label{sec:drb_quiet_refit_v1}
+\section{The instrument without the common windows (study 124, 2026-12-08)}\label{sec:drb_quiet_refit_v1}
 \paragraph{Why.} Every instrument fitted so far on the quiet stars (bright-v0, the base of \texttt{giants-v1}, the
 instrument the star stages read; and \texttt{dr4-quiet-refit-v0}) had DR4's common dimming windows in: the quiet
 epochs file was cleaned before the windows were widened, and \texttt{instrument-fit} did not drop them. The question:
@@ -2244,10 +2244,40 @@ is 0.3--0.8\,ppt rms, the same size as what the quiet stars' slow term measures 
 Section~\ref{sec:drb_calibration_run}). So in the slow term, part of what we fitted as the stars' or the instrument's
 noise may be this common mode, left in by a drift too coarse to follow it. Pairs a few hours apart cancel it, so the
 giants' white part (1.8\,h pairs) is not affected. The fix needs no new code: the drift in 1-day bins. Each day has
-about 11\,000 epochs, so a daily bin's error is about 0.01\,ppt, and the drift follows the sawtooth. Planned as
+about 11\,000 epochs, so a daily bin's error is about 0.01\,ppt, and the drift follows the sawtooth. Run as
 \texttt{dr4-quiet-refit-v2} (Alexandre, 2026-12-08: "run this drift bin"; the same stars, settings and resources as
-v1). The full noise refit, \texttt{dr4-noise-refit-v1}, now reads v2's instrument and is submitted after it. Whether v2
-becomes the instrument in use is Alexandre's decision.
+v1; read below). The full noise refit, \texttt{dr4-noise-refit-v1}, reads v2's instrument. Whether v2 becomes the
+instrument in use is Alexandre's decision.
+
+\paragraph{The daily drift (\texttt{dr4-quiet-refit-v2}, 2026-12-08).} The same fit with the drift in 1-day bins: \qrwBins{}
+bins, \qrwBinsFilled{} with epochs, each with an error of about \qrwDriftError\,ppt. The drift follows the daily common
+mode (correlation \qrwCorr, slope \qrwSlope; qrw01, above), and what it leaves is much smaller (qrw01, below):
+\begin{center}
+\begin{tabular}{lccc}
+\toprule
+TCB days since 2010.0 & no drift [ppt] & 30-day drift (v1) [ppt] & 1-day drift (v2) [ppt] \\
+\midrule
+1660--1730 & \qrwNoneA & \qrwOneA & \qrwTwoA \\
+1730--1990 & \qrwNoneB & \qrwOneB & \qrwTwoB \\
+1990--2800 & \qrwNoneC & \qrwOneC & \qrwTwoC \\
+2800--3700 & \qrwNoneD & \qrwOneD & \qrwTwoD \\
+days beyond $\pm0.5$\,ppt & \qrwNoneBeyond & \qrwOneBeyond & \qrwTwoBeyond \\
+\bottomrule
+\end{tabular}
+\end{center}
+\noindent What remains in the first year is within a day: the sawtooth's steady slope, which a daily bin cannot follow.
+Everything else barely moved from v1: $j_0$ by \qrwJLo{} to \qrwJHi\,\% (median \qrwJMedian), $\varepsilon$ within
+\qrwEpsLo--\qrwEpsHi{} of v1's (bins of at least 100 stars), $\eta$ correlated with v1's at \qrwEtaCorr{} with a change
+of \qrwEtaDiff{} rms (its errors \qrwEtaError), the variable share within \qrwVariableMax. The giants' floor is the same
+table. v2 is the instrument the noise refit reads.
+
+\begin{figure}[htbp]
+\centering
+\drbFigure{1}{qrw01_daily_drift}
+\caption{qrw01, the first year: above, the quiet stars' daily common mode (grey points) with the drift in 30-day bins
+(v1, green) and in 1-day bins (v2, red); below, what each drift leaves. The windows are shaded (the daily drift is zero
+inside them, where it has no epochs).}\label{fig:qrw01}
+\end{figure}
 
 \begin{figure}[htbp]
 \centering
@@ -3041,6 +3071,105 @@ trusted), for the earlier network (after its second rung), round 0 and round 1; 
 ($\hat k$ of $w=L\pi/q$), solid as it should have ($\hat k$ of $w\,N(y;m,S)$, the target the network was given). Right:
 round 0's $\nu_{\max}$ against the
 grid's, stars kept and flagged; dotted, equality.}\label{fig:emp01}
+\end{figure}
+
+\subsection*{The second run, \texttt{em-dr4-v2}: three rounds with the fixed flag (2026-12-08)}
+\paragraph{What we did.} \code{em-dr4-v2} ran rounds 1--3 again on the same 300 grid-pilot stars, with the stage now
+flagging a conditioned round on $\hat k$ of $w\,N(y;m,S)$. It reused em-dr4-v1's network, round 0's draws and round 0's
+fit. Everything else was unchanged: the prior (t1-dr4), the instrument (giants-v1, the old noise), thermometer v5 and the
+quality flags. Each round: each star's population from the previous round's fit, the conditioned network's draws under
+it (10 A100 tasks), and the population fit on a genx core. Read with study 115's \code{v2-figures} (emv01--emv03,
+numbers \texttt{emv}).
+
+\paragraph{The flag works.} The share flagged fell from \emvFlaggedA\,\% in round 0 to \emvFlaggedB--\emvFlaggedD\,\%,
+and the median effective draws rose from \emvEssA{} to \emvEssD--\emvEssB:
+\begin{center}
+\begin{tabular}{lrrrr}
+\toprule
+ & round 0 & round 1 & round 2 & round 3 \\
+\midrule
+stars kept by the stage & \emvOkA & \emvOkB & \emvOkC & \emvOkD \\
+flagged [\%] & \emvFlaggedA & \emvFlaggedB & \emvFlaggedC & \emvFlaggedD \\
+median effective draws & \emvEssA & \emvEssB & \emvEssC & \emvEssD \\
+median $\hat k$ & \emvKhatA & \emvKhatB & \emvKhatC & \emvKhatD \\
+stars in the fit & \emvFitA & \emvFitB & \emvFitC & \emvFitD \\
+\bottomrule
+\end{tabular}
+\end{center}
+Round 1 on the cluster reproduces the laptop's re-flag and refit above exactly: the same stars, every exponent.
+
+\paragraph{Each star's posterior is the same in every round.} For stars kept in two consecutive rounds, the $\nu_{\max}$
+medians move by \emvMoveBC{} and \emvMoveCD{} of a posterior width (median $|z|$), and the widths are equal. Against round
+0 the medians agree (\emvMoveAD) and the widths are \emvWidthAD{} of round 0's. Both are wider than the grid's: round 0 by
+\emvGridWidthA, round 3 by \emvGridWidthD{} (median ratio of half-widths, the same stars). So conditioning on a population
+does not cut off part of the posterior; it only puts the draws where they are needed. The six stars of emv01 show it: the
+rounds overlap, whatever population the network was given (dotted), including where that population sits off the
+posterior (S/N 11.9). The posteriors are spiky because a few draws carry most of the weight (about 70 effective draws).
+
+\paragraph{Predicted against measured.} With round 3's fitted law, each kept star's predicted $\nu_{\max}$ from its own
+$(\hat\ell,\hat\tau,[\mathrm{Fe/H}])$ matches the measured one with median offset \emvPredLawMedian{} dex and robust
+scatter \emvPredLawRms{} dex (\emvPredN{} stars; emv02, left). The textbook scaling at 1.2\,M$_\odot$ from each star's
+$(L,T_{\mathrm{eff}})$ does about as well: offset \emvPredBookMedian, scatter \emvPredBookRms{} dex (\emvPredBookN{} stars
+in T1's band; right). Both scatters are close to the measurements' own half-width (median \emvPredWidth{} dex): on this
+pilot, the posteriors are too wide to tell the fitted law from the textbook star by star.
+
+\paragraph{The law does not settle.} The exponents round by round (emv03), against the textbook:
+\begin{center}
+\begin{tabular}{lrrrrr}
+\toprule
+ & round 0 & round 1 & round 2 & round 3 & textbook \\
+\midrule
+$a_g$ & \emvAgA{}$\pm$\emvAgErrA & \emvAgB{}$\pm$\emvAgErrB & \emvAgC{}$\pm$\emvAgErrC & \emvAgD{}$\pm$\emvAgErrD & 1 \\
+$b_\nu$ & \emvBnuA{}$\pm$\emvBnuErrA & \emvBnuB{}$\pm$\emvBnuErrB & \emvBnuC{}$\pm$\emvBnuErrC & \emvBnuD{}$\pm$\emvBnuErrD & $-0.5$ \\
+$a_\rho$ & \emvArhoA{}$\pm$\emvArhoErrA & \emvArhoB{}$\pm$\emvArhoErrB & \emvArhoC{}$\pm$\emvArhoErrC & \emvArhoD{}$\pm$\emvArhoErrD & 0.5 \\
+$b_{\Delta}$ & \emvBdnuA{}$\pm$\emvBdnuErrA & \emvBdnuB{}$\pm$\emvBdnuErrB & \emvBdnuC{}$\pm$\emvBdnuErrC & \emvBdnuD{}$\pm$\emvBdnuErrD & 0 \\
+$s_\nu$ [dex] & \emvSnuA & \emvSnuB & \emvSnuC & \emvSnuD & \\
+$s_\Delta$ [dex] & \emvSdnuA & \emvSdnuB & \emvSdnuC & \emvSdnuD & \\
+\bottomrule
+\end{tabular}
+\end{center}
+$a_g$ is steady; $a_\rho$ steady after round 1; $b_\Delta$ swings by two to three errors from round to round; the scatters
+collapse in round 2 and come back. Since the posteriors do not change, two things can move the law. The first is which
+stars the fit uses: about \emvSwapBC{} stars change between kept and flagged each round, because many sit near the
+threshold $\hat k=0.7$. The second is the fit's own Monte Carlo noise. To separate them we refitted rounds 2 and 3's draws
+on round 1's kept stars (open circles in emv03): $a_g$ \emvSameAgCB{} and \emvSameAgDB, $a_\rho$ \emvSameArhoCB{} and
+\emvSameArhoDB, $b_\Delta$ \emvSameBdnuCB{} and \emvSameBdnuDB, against round 1's \emvAgB, \emvArhoB, \emvBdnuB. The
+same stars and the same posteriors give different laws, so the fit's Monte Carlo noise is about as large as its stated
+errors. The fit uses at most 1\,024 draws a star, resampled from 4\,096 in proportion to $w$, and about 70 effective
+draws carry each star's term; where the fitted scatters are far narrower than the posteriors (0.003--0.1 dex against
+about 0.25), only a few draws fall where the population puts its weight, and the integral is noisy.
+
+\paragraph{What it says.} The flag fix worked, and with it the conditioned network is more efficient than round 0. But
+the loop has nothing to converge: each star's posterior is exact whatever population it is given, so a round changes only
+the efficiency and which stars pass the flag. The law's movement from round to round is the population fit's Monte Carlo
+noise on about 160 stars, largest in $b_\Delta$ and the scatters. Every fit is far from the textbook ($a_g$ 0.5--0.8,
+$a_\rho$ 0.3--0.4), but this is a stratified pilot with the old noise model, so it is not a result. The ladder's rung 2
+(\code{ladder-sim-v0}: the law from the true values and from the draws, on about 2\,000 simulated stars with a known law)
+will say how much of this is the draws. No more EM rounds on the pilot. If the draws' fit is noisy there too, the fix is
+in the population fit (more draws a star, or each star's Monte Carlo error carried into the fit), not in the loop.
+
+\begin{figure}[htbp]
+\centering
+\drbFigure{1}{emv01_posteriors}
+\caption{emv01, six stars' $\nu_{\max}$ posteriors (the importance-weighted draws) in round 0, unguided, and in rounds
+1--3, conditioned; grey, the grid's 68\,\% interval and median; dotted, the population round 3 gave the network. Stars
+kept in round 3, from the brightest S/N to the faintest. The rounds agree with each other whatever the population.}\label{fig:emv01}
+\end{figure}
+
+\begin{figure}[htbp]
+\centering
+\drbFigure{1}{emv02_predicted}
+\caption{emv02, each kept star's measured $\nu_{\max}$ (round 3's posterior median and 68\,\% interval) against the
+prediction from its own luminosity, temperature and metallicity: left, round 3's fitted law; right, the textbook scaling
+at 1.2\,M$_\odot$. Dotted, equality.}\label{fig:emv02}
+\end{figure}
+
+\begin{figure}[htbp]
+\centering
+\drbFigure{1}{emv03_law}
+\caption{emv03, the scaling law's four exponents round by round (filled, with their errors) against the textbook
+(dashed). Open circles: rounds 2 and 3's draws refitted on round 1's kept stars, which separates the fit's Monte Carlo noise
+from the change in which stars are kept.}\label{fig:emv03}
 \end{figure}
 
 \section{Calibration against Kepler and TESS (study 127, 2026-12-05)}\label{sec:drb_kepler_tess}

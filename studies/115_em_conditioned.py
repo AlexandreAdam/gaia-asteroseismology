@@ -22,7 +22,7 @@ costs effective draws, not bias. The loop:
    centres-k     population-centres   each star's population under θ̂_{k−1} (1 genx task)
    stars-k       star-stage           the conditioned network on every star (``TASKS`` A100 tasks, 4 096 draws)
    merge-k       star-merge           the shards into ``stars.h5``
-   fit-k         population-fit       θ̂_k on round k's draws (one A100, 64 GB)
+   fit-k         population-fit       θ̂_k on round k's draws (an A100, 64 GB; v2: a genx core)
    ============  ===================  ========================================================================
 
 ``ROUNDS`` rounds. What it shows, each round: θ̂_k and its errors (the exponents a_g, b_ν, a_ρ, b_Δν and the scatters),
@@ -72,7 +72,8 @@ Usage (Alexandre; on the laptop, offline):
     gaia-seismo-jobs submit em-dr4-v2 --context --resources
 
 then fetch each run's ``fit-*/fit.json`` and ``merge-*/stars.h5`` and read with
-``python studies/115_em_conditioned.py --read RUN``.
+``python studies/115_em_conditioned.py --read RUN``. em-dr4-v2's figures for the DR4 book: ``python studies/115_em_conditioned.py v2-figures``
+(emv01–03, numbers ``emv``).
 
 Reference: the lab notebook, A67 ("The gold flows", the conditioned network) and A53 (guided sampling); PLAN T1.15 (c′).
 """
@@ -450,6 +451,219 @@ def pilot_figures(write: bool = True, name: str = "em-dr4-v1") -> dict:
     return nums
 
 
+SAME_SET = ((2, 1), (3, 1), (1, 3))     # (round whose draws, round whose kept stars): the refits that split the swings
+
+
+def with_status(name: str, k: int, from_k: int, root=support.DATA / "runs") -> str:
+    """Round k's merged file with round ``from_k``'s statuses (which stars the fit keeps), by source_id: the same draws
+    on another round's star set. Writes ``merge-{k}-set{from_k}/stars.h5``; returns that stage's name."""
+    import shutil
+
+    import h5py
+    out = root / name / f"merge-{k}-set{from_k}" / "stars.h5"
+    out.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copyfile(root / name / f"merge-{k}" / "stars.h5", out)
+    with h5py.File(root / name / f"merge-{from_k}" / "stars.h5", "r") as f:
+        ref = dict(zip(f["stars/source_id"][:].astype(np.int64), f["stars/status"][:], strict=True))
+    with h5py.File(out, "r+") as f:
+        sid, dtype = f["stars/source_id"][:].astype(np.int64), f["stars/status"].dtype
+        new = np.array([ref.get(int(s), b"failed") for s in sid], dtype=dtype)
+        del f["stars/status"]
+        f["stars"].create_dataset("status", data=new)
+    return out.parent.name
+
+
+def em_v2_figures(write: bool = True, name: str = "em-dr4-v2") -> dict:
+    """em-dr4-v2 read (Alexandre, 2026-12-08: "put all of this in the book, with plots showing some of the posteriors at
+    various rounds, showing the predicted vs expected and also showing the scaling law vs textbook"). emv01: six stars'
+    ν_max posteriors (the weighted draws, w = L π / q) in rounds 0–3, beside the grid's 68 % interval, with the
+    population each conditioned round was given. emv02: each kept star's ν_max (round 3's posterior median) against
+    the fitted law's prediction from its (ℓ̂, τ̂, [Fe/H]^) (round 3's fit, ``predictive.moments``), and against the
+    textbook scaling at 1.2 M☉ from its (L, T_eff) (study 112's ``expected_numax``). emv03: the four exponents round by
+    round against the textbook, with the same draws refitted on another round's stars (``SAME_SET``, ``with_status``,
+    ``refit``). Numbers ``emv``."""
+    import importlib.util
+
+    import matplotlib.pyplot as plt
+    import plot_style as ps
+
+    from gaia_asteroseismology.conventions import per_day_to_microhertz as uhz
+    from gaia_asteroseismology.population_inference import exponent_fit as ef
+    from gaia_asteroseismology.population_inference import predictive as pr
+    from gaia_asteroseismology.star_inference import star_stage as ss
+    from gaia_asteroseismology.tasks.rehearsal import measurements_of
+    runs = support.DATA / "runs"
+    paths = {0: runs / "em-dr4-v1" / "merge-0" / "stars.h5",
+             **{k: runs / name / f"merge-{k}" / "stars.h5" for k in range(1, ROUNDS + 1)}}
+    R = {k: _stars(p) for k, p in paths.items()}
+    fits = {0: json.loads((runs / "em-dr4-v1" / "fit-0" / "fit.json").read_text()),
+            **{k: json.loads((runs / name / f"fit-{k}" / "fit.json").read_text()) for k in range(1, ROUNDS + 1)}}
+    same = {}
+    for k, fk in SAME_SET:
+        stage = f"v2-merge-{k}-set{fk}"
+        out = runs / LOCAL_FIT / stage / "fit.json"
+        same[(k, fk)] = json.loads(out.read_text()) if out.exists() else refit(name, with_status(name, k, fk), stage)
+    os.environ["FIRST_LOOK_RUN"] = "dr4-grid-pilot-v0"
+    spec = importlib.util.spec_from_file_location("s112", GRID_PILOT_STUDY)
+    s112 = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(s112)
+    grid = s112.grid_pilot_table()
+
+    def match(a, b):
+        ib = {int(x): i for i, x in enumerate(b["source_id"])}
+        return np.array([ib.get(int(x), -1) for x in a["source_id"]])
+
+    half = lambda t, q: (t[f"{q}_84"] - t[f"{q}_16"]) / 2        # noqa: E731
+    nums = {}
+    for k, t in R.items():
+        nums[f"emvOk{'ABCD'[k]}"] = str(int(np.sum(t["status"] == "ok")))
+        nums[f"emvFlagged{'ABCD'[k]}"] = f"{100 * np.mean(t['status'] == 'flagged'):.0f}"
+        nums[f"emvEss{'ABCD'[k]}"] = f"{np.nanmedian(t['is_ess']):.0f}"
+        nums[f"emvKhat{'ABCD'[k]}"] = f"{np.nanmedian(t['k_hat']):.2f}"
+        nums[f"emvFit{'ABCD'[k]}"] = str(fits[k]["stars_used"])
+        c = fits[k]["fit_cells"]
+        for e, tag in (("a_g", "Ag"), ("b_nu", "Bnu"), ("a_rho", "Arho"), ("b_dnu", "Bdnu")):
+            nums[f"emv{tag}{'ABCD'[k]}"] = f"{c['theta'][e]:+.2f}"
+            nums[f"emv{tag}Err{'ABCD'[k]}"] = f"{c['error'][e]:.2f}"
+        nums[f"emvSnu{'ABCD'[k]}"] = f"{np.exp(c['theta']['log_s_nu']):.3f}"
+        nums[f"emvSdnu{'ABCD'[k]}"] = f"{np.exp(c['theta']['log_s_dnu']):.3f}"
+    for (k, fk), f in same.items():
+        c = f["fit_cells"]
+        for e, tag in (("a_g", "Ag"), ("a_rho", "Arho"), ("b_dnu", "Bdnu")):
+            nums[f"emvSame{tag}{'ABCD'[k]}{'ABCD'[fk]}"] = f"{c['theta'][e]:+.2f}"
+    z_move, w_ratio = {}, {}
+    for a, b in ((1, 2), (2, 3), (0, 3)):
+        j = match(R[b], R[a])
+        m = (j >= 0) & (R[b]["status"] == "ok") & (R[a]["status"][np.maximum(j, 0)] == "ok")
+        z = (R[b]["numax_50"][m] - R[a]["numax_50"][j[m]]) / np.hypot(half(R[b], "numax")[m], half(R[a], "numax")[j[m]])
+        z_move[(a, b)] = float(np.median(np.abs(z)))
+        w_ratio[(a, b)] = float(np.median(half(R[b], "numax")[m] / half(R[a], "numax")[j[m]]))
+        sa, sb = R[a]["status"][np.maximum(j, 0)], R[b]["status"]
+        nums[f"emvSwap{'ABCD'[a]}{'ABCD'[b]}"] = str(int(np.sum((j >= 0) & (sa != sb) & np.isin(sa, ("ok", "flagged"))
+                                                              & np.isin(sb, ("ok", "flagged")))))
+    nums.update({"emvMoveBC": f"{z_move[(1, 2)]:.2f}", "emvMoveCD": f"{z_move[(2, 3)]:.2f}",
+                 "emvMoveAD": f"{z_move[(0, 3)]:.2f}", "emvWidthAD": f"{w_ratio[(0, 3)]:.2f}"})
+    jg = match(R[0], grid)
+    j3 = match(R[0], R[3])
+    both = (jg >= 0) & (j3 >= 0) & (R[0]["status"] == "ok") & (R[3]["status"][np.maximum(j3, 0)] == "ok")
+    gw = (grid["log_q"][jg[both], 2] - grid["log_q"][jg[both], 0]) / 2
+    fin = np.isfinite(gw)
+    nums["emvGridWidthA"] = f"{np.median(half(R[0], 'numax')[both][fin] / gw[fin]):.2f}"
+    nums["emvGridWidthD"] = f"{np.median(half(R[3], 'numax')[j3[both]][fin] / gw[fin]):.2f}"
+
+    # emv02: round 3's kept stars against the fitted law (round 3's fit) and the textbook at 1.2 M☉
+    t3 = R[3]
+    keep = t3["status"] == "ok"
+    with np.load(runs / "dr4-thermometer-v5" / "thermo-summary" / "thermometer.npz") as f:
+        th = {k: f[k] for k in ("source_id", "ell", "tau", "cov", "feh_measured", "status")}
+    tidx = {int(s): i for i, s in enumerate(th["source_id"])}
+    has = keep & np.array([int(s) in tidx and th["status"][tidx[int(s)]] == 0 for s in t3["source_id"]])
+    meas = measurements_of(t3["source_id"][has], th, None)
+    with np.load(runs / name / f"fit-{ROUNDS}" / "fit.npz") as f:
+        by_name = dict(zip((str(n) for n in f["names"]), np.asarray(f["theta"], float), strict=True))
+    theta = np.array([by_name[n] for n in ef.NAMES], float)
+    placeholder = [ef.components_from_truth(np.zeros(2))] * int(has.sum())
+    data = ef.Survey.build(placeholder, meas["L_obs"], meas["T_obs"], meas["M_obs"], meas["F_obs"], meas["F_err"],
+                           R_obs=meas["R_obs"])
+    mean, sd = pr.moments(theta, data)
+    observed = uhz(10 ** t3["numax_50"][has])
+    lo, hi = uhz(10 ** t3["numax_16"][has]), uhz(10 ** t3["numax_84"][has])
+    law = uhz(10 ** mean[:, 0])
+    jg3 = match(t3, grid)
+    textbook = np.where(jg3 >= 0, grid["expected"][np.maximum(jg3, 0)], np.nan)[has]
+    tb = np.isfinite(textbook)
+    rl, rt = np.log10(observed / law), np.log10(observed[tb] / textbook[tb])
+    nums.update({"emvPredN": str(int(has.sum())), "emvPredLawMedian": f"{np.median(rl):+.2f}",
+                 "emvPredLawRms": f"{1.4826 * np.median(np.abs(rl - np.median(rl))):.2f}",
+                 "emvPredBookN": str(int(tb.sum())), "emvPredBookMedian": f"{np.median(rt):+.2f}",
+                 "emvPredBookRms": f"{1.4826 * np.median(np.abs(rt - np.median(rt))):.2f}",
+                 "emvPredWidth": f"{np.median(half(t3, 'numax')[has]):.2f}"})
+
+    # emv01: six stars spanning the grid's S/N, kept in round 3 and with a grid interval
+    snr = np.where(jg3 >= 0, grid["snr"][np.maximum(jg3, 0)], np.nan)
+    gq = np.where((jg3 >= 0)[:, None], grid["log_q"][np.maximum(jg3, 0)], np.nan)
+    cand = np.flatnonzero(keep & np.isfinite(snr) & np.all(np.isfinite(gq), 1))
+    cand = cand[np.argsort(snr[cand])]
+    pick = cand[np.linspace(0, cand.size - 1, 6).round().astype(int)][::-1]
+    stages = {k: ss.read(p) for k, p in paths.items()}
+    words = {0: "round 0 (unguided)", 1: "round 1", 2: "round 2", 3: "round 3"}
+    with ps.style():
+        fig, axs = plt.subplots(2, 3, figsize=(ps.WIDTH, 0.62 * ps.WIDTH))
+        for ax, i in zip(axs.flat, pick):
+            sid = int(t3["source_id"][i])
+            ax.axvspan(*uhz(10 ** gq[i, [0, 2]]), color="0.85", lw=0, label="grid, 68 \\%")
+            ax.axvline(uhz(10 ** gq[i, 1]), color="0.5", lw=1)
+            edges = np.linspace(gq[i, 1] - 0.9, gq[i, 1] + 0.9, 46)
+            for k in range(ROUNDS + 1):
+                st = stages[k]["stars"]
+                row = int(np.flatnonzero(np.asarray(st["source_id"], np.int64) == sid)[0])
+                d = ss.star_draws(stages[k], row)
+                lw = ss.draw_log_weights(d)
+                ok = np.isfinite(lw)
+                w = np.exp(lw[ok] - lw[ok].max())
+                h, _ = np.histogram(d["z"][ok, 0], edges, weights=w)
+                h = h / (h.sum() * np.diff(edges)[0])
+                ax.stairs(h, uhz(10 ** edges), color=ps.COLOURS[k], lw=1.6, label=words[k])
+                if k == ROUNDS:
+                    m_x, s_x = float(st["pop_m_x"][row]), float(st["pop_s_x"][row])
+                    xx = np.linspace(edges[0], edges[-1], 200)
+                    ax.plot(uhz(10 ** xx), h.max() * np.exp(-0.5 * ((xx - m_x) / s_x) ** 2), ":", color="k", lw=1,
+                            label="population given (round 3)")
+            ax.set_xscale("log")
+            ax.set_xlim(uhz(10 ** edges[[0, -1]]))
+            ax.xaxis.set_minor_formatter(lambda v, _: "")
+            ax.xaxis.set_major_formatter(lambda v, _: f"{v:g}")
+            ax.set_yticks([])
+            ax.set_title(f"S/N {snr[i]:.1f}", fontsize="medium")
+        for ax in axs[1]:
+            ax.set_xlabel(r"$\nu_{\max}$ [$\mu$Hz]")
+        for ax in axs[:, 0]:
+            ax.set_ylabel("Posterior density")
+        h, lab = axs[0, 0].get_legend_handles_labels()
+        fig.legend(h, lab, loc="upper center", ncol=3, frameon=False, fontsize="small", bbox_to_anchor=(0.5, 0.0))
+        ps.save(fig, "emv01_posteriors.pdf", write)
+
+        fig, axs = plt.subplots(1, 2, figsize=(ps.WIDTH, 0.5 * ps.WIDTH), sharey=True)
+        lim = [0.15, 40]
+        for ax, x, sel, title in ((axs[0], law, np.ones(law.size, bool), "Fitted law (round 3)"),
+                                  (axs[1], textbook, tb, r"Textbook scaling, 1.2\,M$_\odot$")):
+            ax.errorbar(x[sel], observed[sel], yerr=[observed[sel] - lo[sel], hi[sel] - observed[sel]], fmt="o", ms=3,
+                        color=ps.COLOURS[0], ecolor="0.75", elinewidth=0.8)
+            ax.plot(lim, lim, "k:", lw=1)
+            ax.set(xscale="log", yscale="log", xlim=lim, ylim=lim, title=title,
+                   xlabel=r"Predicted $\nu_{\max}$ [$\mu$Hz]")
+        axs[0].set_ylabel(r"Measured $\nu_{\max}$ [$\mu$Hz]")
+        fig.tight_layout()
+        ps.save(fig, "emv02_predicted.pdf", write)
+
+        fig, axs = plt.subplots(1, 4, figsize=(ps.WIDTH, 0.42 * ps.WIDTH))
+        labels = {"a_g": r"$a_g$", "b_nu": r"$b_\nu$", "a_rho": r"$a_\rho$", "b_dnu": r"$b_{\Delta\nu}$"}
+        for ax, e in zip(axs, ("a_g", "b_nu", "a_rho", "b_dnu")):
+            v = [fits[k]["fit_cells"]["theta"][e] for k in range(ROUNDS + 1)]
+            s = [fits[k]["fit_cells"]["error"][e] for k in range(ROUNDS + 1)]
+            ax.errorbar(range(ROUNDS + 1), v, yerr=s, fmt="o", ms=6, color=ps.COLOURS[0], capsize=3, label="each round")
+            for (k, fk), f in same.items():
+                if fk == 1:
+                    ax.plot(k + 0.18, f["fit_cells"]["theta"][e], "o", mfc="white", ms=6, color=ps.COLOURS[2],
+                            label="draws of that round, round 1's stars" if (k, fk) == (2, 1) else None)
+            ax.axhline(TEXTBOOK[e], color=ps.COLOURS[3], ls="--", lw=1.5, label="textbook")
+            lo_, hi_ = ax.get_ylim()
+            pad = 0.08 * (max(hi_, TEXTBOOK[e]) - min(lo_, TEXTBOOK[e]))
+            ax.set_ylim(min(lo_, TEXTBOOK[e] - pad), max(hi_, TEXTBOOK[e] + pad))
+            ax.set_title(labels[e])
+            ax.set_xticks(range(ROUNDS + 1))
+            ax.set_xlabel("Round")
+        h, lab = axs[0].get_legend_handles_labels()
+        fig.legend(h, lab, loc="lower center", ncol=3, frameon=False, fontsize="small", bbox_to_anchor=(0.5, -0.08))
+        fig.tight_layout(rect=(0, 0.08, 1, 1))
+        ps.save(fig, "emv03_law.pdf", write)
+    nums = {k: (rf"\ensuremath{{{v[0]}}}{v[1:]}" if v[:1] in "+-" else v) for k, v in nums.items()}   # maths signs
+    print(json.dumps(nums, indent=1))
+    if write:
+        support.replace_numbers("emv", nums)
+    return nums
+
+
 if __name__ == "__main__":
     if "--read" in sys.argv[1:]:
         read(sys.argv[sys.argv.index("--read") + 1])
@@ -459,3 +673,5 @@ if __name__ == "__main__":
         reflag()
     elif sys.argv[1:2] == ["refit"]:                  # round 1's fit on the re-flagged stars, on the laptop
         refit()
+    elif sys.argv[1:2] == ["v2-figures"]:             # emv01–03: em-dr4-v2 read, for the DR4 book
+        em_v2_figures()

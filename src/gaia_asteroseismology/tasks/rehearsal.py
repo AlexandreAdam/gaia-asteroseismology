@@ -25,7 +25,9 @@ lab notebook A49; PLAN T1.14f).
   φ̂) and covariances in the thermometer's format, its stand-in) and ``truth.npz`` with each star's spectrum kind,
   its LSP's origin, its planted jitter and ``held_out``, the stars on the network's test lune (``sky_split_of``):
   exactly ``--held-out-share`` of the stars are drawn there (0.1), the rest on the training sky (the library's mix
-  ``"train:0.9,test:0.1"``; the simulator's default, the training sky alone, would hold none out).
+  ``"train:0.9,test:0.1"``; the simulator's default, the training sky alone, would hold none out). ``--amplitude``
+  names the amplitude relation (``population_model.AMPLITUDES``): ``kepler`` (the default) or ``dr4`` (calibrated on DR4's
+  giants, study 131), recorded in ``survey.json``.
 * ``population-predictive --stars S --fit F``: the held-out predictive check (``population_inference.predictive``) of
   ``population-fit --hold-out``'s fit on the stars it left out; with or without a truth, the calibration on the data
   (each star's measured νmax and Δν against the law's prediction, ``predictive.calibration_pit``).
@@ -86,11 +88,14 @@ from ..validation.held_out_sky import (
 from .registry import task
 
 
-def survey_population(lsp_fraction: float = 0.4, t1: bool = False, large_amplitude_slope: float = -0.71):
-    from ..population_inference.population_model import default_population
+def survey_population(lsp_fraction: float = 0.4, t1: bool = False, large_amplitude_slope: float = -0.71,
+                      amplitude: str = "kepler"):
+    from ..population_inference.population_model import AMPLITUDES, default_population
+    if amplitude not in AMPLITUDES:
+        raise ValueError(f"--amplitude {amplitude!r}: one of {sorted(AMPLITUDES)}")
     return default_population(template=True, log_l_range=(2.5, 3.7), anchor_fraction=0.05, metallicity=True,
                               lsp_fraction=lsp_fraction, t1_list=t1, large_amplitudes=t1,
-                              large_amplitude_slope=large_amplitude_slope)
+                              large_amplitude_slope=large_amplitude_slope, amplitude=AMPLITUDES[amplitude])
 
 
 def t1_cut(lcf, jitter: float, domain) -> dict:
@@ -234,11 +239,13 @@ def rehearsal_survey(ctx, n_stars: int = 400, seed: int = 66, jitter: float = 1e
                      n_positions: int = 2000, t1: bool = False, large_amplitude_slope: float = -0.71,
                      spectra: str = "", lsp_donors: str = "", shares: str = "0.2,0.6,0.2", ogle_share: float = 0.75,
                      dr4_files: bool = False, n_quiet: int = 30_000, per_file: int = 1000,
-                     held_out_share: float = 0.1):
+                     held_out_share: float = 0.1, amplitude: str = "kepler"):
     """The survey of the module docstring."""
     if dr4_files:
         return _dr4_survey(ctx, n_stars, seed, lsp_fraction, n_positions, large_amplitude_slope, spectra, lsp_donors,
-                           shares, ogle_share, n_quiet, per_file, held_out_share)
+                           shares, ogle_share, n_quiet, per_file, held_out_share, amplitude)
+    if amplitude != "kepler":
+        raise ValueError("--amplitude other than kepler is for the DR4-like survey (--dr4-files)")
     from ..observations.hdf5_files import gather_stars, read_lightcurves, write_clean
     from ..population_inference import exponent_fit as ef
     from ..population_inference.scaling_relations import LOG_TEFF_SUN
@@ -304,7 +311,7 @@ def rehearsal_survey(ctx, n_stars: int = 400, seed: int = 66, jitter: float = 1e
 
 
 def _dr4_survey(ctx, n_stars, seed, lsp_fraction, n_positions, large_amplitude_slope, spectra, lsp_donors, shares,
-                ogle_share, n_quiet, per_file, held_out_share) -> dict:
+                ogle_share, n_quiet, per_file, held_out_share, amplitude="kepler") -> dict:
     """``rehearsal-survey --dr4-files`` (module docstring): T1's survey as DR4 will serve it."""
     from ..observations.scan_law import ScanLaw
     from ..population_inference import exponent_fit as ef
@@ -314,7 +321,7 @@ def _dr4_survey(ctx, n_stars, seed, lsp_fraction, n_positions, large_amplitude_s
     from ..simulation.nominal_scanning_law import NominalScanningLaw
     from ..simulation.quiet_stars import PlantedInstrument
     from ..validation.self_challenge import ChallengeConfig, draw_challenge
-    pop = richer(survey_population(lsp_fraction, True, large_amplitude_slope), spectra, lsp_donors, shares,
+    pop = richer(survey_population(lsp_fraction, True, large_amplitude_slope, amplitude), spectra, lsp_donors, shares,
                  ogle_share, ctx)
     library = build_epoch_library(n_positions, np.random.default_rng(seed), split_seed=2026)
     instrument = PlantedInstrument(seed=seed)
@@ -360,7 +367,8 @@ def _dr4_survey(ctx, n_stars, seed, lsp_fraction, n_positions, large_amplitude_s
                    lsp_period=col("lsp_period"), lsp_ogle=np.nan_to_num(col("lsp_ogle", 0.0)).astype(bool),
                    spectrum_kind=np.nan_to_num(kind).astype(int), R_obs=R, G=src["G"][row].astype(float),
                    parallax_snr=col("parallax_snr"), large_amplitude=np.nan_to_num(col("large_amplitude", 0.0))
-                   .astype(bool), jitter=j_true[row], split=split, held_out=split == SPLITS["test"])
+                   .astype(bool), jitter=j_true[row], split=split, held_out=split == SPLITS["test"],
+                   amplitude=col("amplitude"))                      # the signal's total rms (NaN if not recorded)
     np.savez(out / "truth.npz", **columns)
     cov = R.copy()                                 # the thermometer's file as DR4's chain reads it (its stand-in)
     cov[:, 2, 2] = np.where(np.isfinite(columns["F_obs"]), np.where(cov[:, 2, 2] > 0, cov[:, 2, 2],
@@ -370,6 +378,7 @@ def _dr4_survey(ctx, n_stars, seed, lsp_fraction, n_positions, large_amplitude_s
              status=np.zeros(n, np.int64))
     summary = {"truth": ef.truth_theta(pop.hyper, population=pop), "n_stars": n_stars, "seed": seed,
                "lsp_fraction": lsp_fraction, "large_amplitude_slope": large_amplitude_slope, "t1": True,
+               "amplitude": amplitude,
                "dr4_files": True, "spectra": spectra, "lsp_donors": lsp_donors, "shares": shares,
                "ogle_share": ogle_share, "n_quiet": int(q_gaia["source_id"].size),
                "batches": {"list": n_list, "quiet": n_quiet_batches},
