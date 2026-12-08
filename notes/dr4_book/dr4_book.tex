@@ -3172,6 +3172,108 @@ at 1.2\,M$_\odot$. Dotted, equality.}\label{fig:emv02}
 from the change in which stars are kept.}\label{fig:emv03}
 \end{figure}
 
+\section{The method ladder's first run: a survey too quiet to test the stage (study 131, 2026-12-08)}\label{sec:drb_ladder_v0}
+
+\paragraph{Why.} The EM pilot (\S\ref{sec:drb_em_pilot}) ran every piece of the inference at once on real stars: the
+network, the noise model, the population fit and the loop. Its law came out far from the textbook, and nothing in it says
+which piece is to blame. The method ladder tests the pieces one at a time on simulated stars whose truth we know. Rung 1:
+does the per-star stage (the network, reweighted to the exact likelihood) recover each star's true $\nu_{\max}$ and
+$\Delta\nu$? Rung 2: does the population fit recover the law, first from the true values (exact posteriors), then from the
+stage's draws? Rung 3: does the loop stay at the truth?
+
+\paragraph{What we did.} \code{ladder-sim-v0} simulated about 3\,000 giants drawn from T1's population, the textbook law
+and DR4's sampling (study 66's chain: raw DR4 batches, the reader, 30\,000 quiet stars to plant and fit the instrument,
+T1's cut), kept \mlvStars, ran network-dr4-v1's stage on every star and its exact fallback on the flagged ones, and fitted
+the law seven ways.
+
+\paragraph{Rung 1: the stage measured nothing.} The weights look healthy: \mlvFlagged{} stars flagged (\mlvRungOne{}
+through the fallback), $\hat k$ median \mlvKhat, about \mlvEss{} effective draws. But every posterior is as wide as the
+prior: the median half-width in $\log_{10}\nu_{\max}$ is \mlvHalf\,dex, at every $G$ and for every spectrum kind,
+against \mlvHalfDR\,dex for the same stage on DR4's pilot (lad02, left). The medians sit \mlvOffset\,dex from the truth
+(pull \mlvPull) and do not follow it (correlation \mlvCorr; lad02, right). Good weights with prior-wide posteriors mean
+the exact likelihood itself carries no information: the light curves hold no measurable signal.
+
+\paragraph{Rung 2: the fit is right, the draws are not.} From the true values the law comes back (lad03, blue): $a_g$
+\mlvTruthAg\,$\pm$\,\mlvTruthAgErr, $b_\nu$ \mlvTruthBnu\,$\pm$\,\mlvTruthBnuErr, $a_\rho$
+\mlvTruthArho\,$\pm$\,\mlvTruthArhoErr, $b_\Delta$ \mlvTruthBdnu\,$\pm$\,\mlvTruthBdnuErr, pulls \mlvTruthAgPull,
+\mlvTruthBnuPull, \mlvTruthArhoPull, \mlvTruthBdnuPull. So the population fit and its selection term are right. (One
+exception, as the study expected: the mean LSP period pulls \mlvMuLPull, because t1-dr4's prior cannot represent some of
+the survey's LSPs.) From the stage's draws on \mlvUsed{} stars the law is the prior's (red): $a_g$ \mlvStageAg, $a_\rho$
+\mlvStageArho. The stage's own fit has no usable covariance; the error bars are those of the same fit with a contamination
+term.
+
+\paragraph{Why: the simulated giants were 5--6 times too quiet.} Each simulated giant's signal had a total rms set by an
+amplitude law,
+\[
+A = A_0 \left(\frac{\nu_{\max}}{1\,\mu\mathrm{Hz}}\right)^{b} \left(\frac{T_{\mathrm{eff}}}{5934\,\mathrm{K}}\right)^{-0.8}
+10^{\sigma z},\qquad z\sim\mathcal N(0,1),
+\]
+with $A_0=\mlaAzeroOld$\,ppt, $b=-0.71$, $\sigma=0.1$\,dex: the Kepler fit of Mosser et al.\ (2012). That fit is the
+amplitude of the radial modes of giants at $\nu_{\max}$ 3--200\,\textmu Hz. The simulation used it as the whole signal,
+extrapolated to our stars at 0.05--3\,\textmu Hz, and it was never checked against Gaia data. The pilot selection
+measures every star's robust excess scatter beyond its noise, $\hat s=\sqrt{\max(0,(1.4826\,\mathrm{MAD})^2-v)}$, the same
+way for real and simulated stars. DR4's T1-range giants have a median $\hat s$ of \mlaMedianDR\,ppt and S/N $\hat s/\sqrt v$
+of \mlaSnrDR; the simulated ones \mlaMedianSim\,ppt and \mlaSnrSim. At the same expected $\nu_{\max}$, DR4's stars are 3--5
+times above the simulated ones (lad01, triangles). Almost every simulated star had S/N below 1, a regime where any
+posterior is the prior's. Rung 1 tested the stage where the DR4 pilots never ran, so it says nothing about the stage on
+stars like theirs.
+
+\paragraph{The amplitude law calibrated on DR4.} We fitted $A_0$, $b$ and $\sigma$ to DR4's $\hat s$ forward, on
+\mlaStars{} of the \mlaCandidates{} T1-range stars. Each star's noise was re-based on the giants' floor, and its
+$\nu_{\max}$ was expected from the thermometer at 1.2\,M$_\odot$. The model draws each star's amplitude from the law at that
+$\nu_{\max}$, with the simulation's own scatter of true about expected $\nu_{\max}$, its share of stars with an LSP and of
+large-amplitude stars. It adds the star's own noise, passes it through the same estimator, and allows an excess white
+noise (\mlaExcessNoise\,ppt). It then matches DR4's quantiles of $\hat s$ in bins of $\nu_{\max}$. Two checks:
+\begin{itemize}
+\item the method recovers the simulation's own law from its own survey, $A_0$ within 0.03\,dex and $b$ within 0.05;
+\item the old law passed through the same model lands on what \code{ladder-sim-v0} measured (lad01, dashed and triangles).
+\end{itemize}
+\begin{center}
+\begin{tabular}{lcccc}
+\hline
+LSP share & loss & $A_0$ [ppt] & $b$ & $\sigma$ [dex] \\
+\hline
+0 & \mlaLossBest & 5.3 & $-0.69$ & 0.11 \\
+0.1 (chosen) & \mlaLossChosen & \mlaAzero & \mlaSlope & \mlaScatter \\
+0.4 (v0's) & \mlaLossFour & \mlaAzeroFour & $-0.76$ & 0.03 \\
+\hline
+\end{tabular}
+\end{center}
+DR4's giants are 5--6 times louder than the Kepler law at fixed $\nu_{\max}$, with nearly the same slope. Their spread at
+fixed $\nu_{\max}$ looks like a single lognormal: there is no room for v0's 40\,\% of stars with an LSP up to six times the
+oscillation. A share of 0.1 costs little and keeps about 200 LSP stars for the stage to meet. The fit by colour is
+within $\pm0.06$\,dex everywhere except the lowest $\nu_{\max}$ bin (4\,\% of the stars, $+0.15$\,dex).
+
+\paragraph{What next.} \code{ladder-sim-v1} is v0's chain with the DR4 law and an LSP share of 0.1, submitted
+2026-12-08 at 16:33. Its reading now starts with a rung 0, fixed before the data: the simulated stars' $\hat s$ medians
+within $\pm0.1$\,dex of DR4's in every $\nu_{\max}$ bin from 0.3 to 10\,\textmu Hz. Otherwise rungs 1--3 test another
+survey than DR4's and are not read. Not yet matched: the simulation plants no white-noise floor that rises with colour
+(DR4's giants', 1--6\,ppt beyond BP\,$-$\,RP 2.5). An audit of every simulation input against DR4 is under way.
+
+\begin{figure}[htbp]
+\centering
+\drbFigure{1}{lad02_v0_posteriors}
+\caption{lad02, \code{ladder-sim-v0}'s rung 1. Left: the half-width of each star's $\log_{10}\nu_{\max}$ posterior, the
+simulated stars (red) against the same stage on DR4's pilot (grey, em-dr4-v1 round 0). Right: each simulated star's
+posterior median against its true $\nu_{\max}$; dotted, equality. The simulated posteriors are the prior's.}\label{fig:lad02}
+\end{figure}
+
+\begin{figure}[htbp]
+\centering
+\drbFigure{1}{lad03_v0_law}
+\caption{lad03, \code{ladder-sim-v0}'s rung 2: the law's four exponents fitted from the true $\nu_{\max}$ and $\Delta\nu$
+(blue) and from the stage's draws (red), against the truth the survey was drawn with (dashed). The fit is right; the
+draws carry only the prior.}\label{fig:lad03}
+\end{figure}
+
+\begin{figure}[htbp]
+\centering
+\drbFigure{1}{lad01_amplitude_law}
+\caption{lad01, each star's excess scatter beyond its noise against its expected $\nu_{\max}$: DR4's T1-range giants
+(black, median; grey, middle half), the model with the DR4-calibrated law (blue), the model with the old Kepler law
+(dashed red) and what \code{ladder-sim-v0} measured (triangles, medians).}\label{fig:lad01}
+\end{figure}
+
 \section{Calibration against Kepler and TESS (study 127, 2026-12-05)}\label{sec:drb_kepler_tess}
 Do we get the right $\nu_{\max}$? Two experiments on stars whose $\nu_{\max}$ is known from long, continuous photometry.
 \emph{Kepler}: Yu et al.\ (2018, 2020), 30 stars in each $\nu_{\max}$ bin 0.1--1, 1--3, 3--5, 5--10 and 10--20\,$\mu$Hz.

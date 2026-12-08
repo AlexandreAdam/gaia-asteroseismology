@@ -72,6 +72,7 @@ survey, 100 stars and the same 30 000 quiet stars, was 1.2 GB; the stage's draws
 Usage (Alexandre; on the laptop, offline):
 
     python studies/131_method_ladder.py calibrate                                       # the amplitude law, lad01
+    python studies/131_method_ladder.py v0-figures                                      # v0's read, lad02-03
     LADDER_STEP=sim gaia-seismo-jobs plan studies/131_method_ladder.py --machine rusty
     gaia-seismo-jobs submit ladder-sim-v1 --context --resources
     LADDER_STEP=em gaia-seismo-jobs plan studies/131_method_ladder.py --machine rusty     # after sim is read
@@ -339,6 +340,91 @@ def amplitude_calibration(write: bool = True, lsp_shares=(0.0, 0.1, 0.2, 0.4), s
     return out
 
 
+def v0_figures(write: bool = True) -> dict:
+    """ladder-sim-v0's read (module docstring): lad02, each star's ν_max posterior against its truth beside DR4's widths
+    (em-dr4-v1 round 0, the same stage unguided); lad03, the law from the true values and from the stage's draws against
+    the truth; numbers ``mlv``."""
+    import json
+
+    import matplotlib.pyplot as plt
+    import plot_style as ps
+    import study_support as support
+
+    from gaia_asteroseismology.conventions import per_day_to_microhertz as uhz
+    from gaia_asteroseismology.star_inference import star_stage as ss
+    runs = support.DATA / "runs"
+    base = runs / SIM_V0
+    with np.load(base / "survey" / "truth.npz") as f:
+        truth = {k: f[k] for k in f.files}
+    stars = ss.read(base / "merge1" / "stars.h5")["stars"]
+    row = {int(s): i for i, s in enumerate(truth["source_id"])}
+    j = np.array([row[int(s)] for s in stars["source_id"]])
+    status = np.array([x.decode() if isinstance(x, bytes) else str(x) for x in stars["status"]])
+    ok = status == "ok"
+    true = truth["logy"][j, 0]
+    lo, med, hi = stars["numax_16"], stars["numax_50"], stars["numax_84"]
+    half = (hi - lo) / 2
+    pull = (med - true) / half
+    dr4 = ss.read(runs / "em-dr4-v1" / "merge-0" / "stars.h5")["stars"]
+    dr4_half = (dr4["numax_84"] - dr4["numax_16"]) / 2
+    dr4_half = dr4_half[np.isfinite(dr4_half)]
+    with ps.style():
+        fig, (a, b) = plt.subplots(1, 2, figsize=(ps.WIDTH, 3.6))
+        bins = np.linspace(0, 1.6, 33)
+        a.hist(dr4_half, bins, density=True, color="0.6", label="DR4 pilot")
+        a.hist(half[ok], bins, density=True, histtype="step", lw=2.5, color=ps.COLOURS[3], label="simulated")
+        a.set(xlabel=r"posterior half-width [dex]", ylabel="share of stars", yticks=[])
+        a.legend(loc="upper center", frameon=False)
+        x, y = uhz(10 ** true[ok]), uhz(10 ** med[ok])
+        b.scatter(x, y, s=4, color=ps.COLOURS[3], alpha=0.4, lw=0)
+        lim = (0.02, 40)
+        b.plot(lim, lim, "k:", lw=1.5)
+        b.set(xscale="log", yscale="log", xlim=lim, ylim=lim, xlabel=r"true $\nu_{\max}$ [µHz]",
+              ylabel=r"measured $\nu_{\max}$ [µHz]")
+        ps.save(fig, "lad02_v0_posteriors.pdf", write)
+    fits = {}
+    for arm in ("fit", "fit-contam"):
+        js = json.loads((base / arm / "fit.json").read_text())
+        with np.load(base / arm / "fit.npz") as z:
+            names = [str(n) for n in z["names"]]
+            fits[arm] = {"theta": dict(zip(names, z["theta"], strict=True)),
+                         "err": dict(zip(names, np.sqrt(np.clip(np.diag(z["covariance"]), 0, None)), strict=True))}
+            if arm == "fit":
+                fits["truth"] = {"theta": dict(zip(names, z["theta_truth"], strict=True)),
+                                 "err": dict(zip(names, np.sqrt(np.diag(z["covariance_truth"])), strict=True))}
+                textbook, used, pulls = js["truth"], js["stars_used"], js["pulls_truth"]
+    labels = (r"$a_g$", r"$b_\nu$", r"$a_\rho$", r"$b_{\Delta}$")
+    keys = ("a_g", "b_nu", "a_rho", "b_dnu")
+    with ps.style():
+        fig, axes = plt.subplots(1, 4, figsize=(ps.WIDTH, 3.0))
+        for ax, k, lab in zip(axes, keys, labels, strict=True):
+            ax.axhline(textbook[k], color="k", ls="--", lw=1.5)
+            ax.errorbar([0], [fits["truth"]["theta"][k]], [fits["truth"]["err"][k]], fmt="o", ms=8, capsize=3,
+                        color=ps.COLOURS[0])
+            ax.errorbar([1], [fits["fit"]["theta"][k]], [fits["fit-contam"]["err"][k]], fmt="s", ms=8, capsize=3,
+                        color=ps.COLOURS[3])
+            ax.set(xlim=(-0.6, 1.6), xticks=[0, 1], title=lab)
+            ax.set_xticklabels(["truth", "stage"])
+        ps.save(fig, "lad03_v0_law.pdf", write)
+    corr = float(np.corrcoef(med, true)[0, 1])
+    sgn = lambda v, f=".2f": f"\\ensuremath{{{v:+{f}}}}"          # noqa: E731
+    nums = {"mlvStars": f"{len(status):,}".replace(",", "\\,"), "mlvFlagged": str(int((~ok).sum())),
+            "mlvRungOne": str(int(np.sum(stars["rung"] == 1))), "mlvKhat": f"{np.median(stars['k_hat']):.2f}",
+            "mlvEss": f"{np.median(stars['is_ess']):.0f}", "mlvHalf": f"{np.median(half[ok]):.2f}",
+            "mlvHalfDR": f"{np.median(dr4_half):.2f}", "mlvPull": sgn(np.median(pull[ok]), ".1f"),
+            "mlvOffset": sgn(np.median((med - true)[ok]), ".1f"), "mlvCorr": sgn(corr),
+            "mlvUsed": f"{used:,}".replace(",", "\\,"), "mlvMuLPull": sgn(pulls["mu_l"], ".1f")}
+    for k, word in zip(keys, ("Ag", "Bnu", "Arho", "Bdnu"), strict=True):
+        nums[f"mlvTruth{word}"] = sgn(fits["truth"]["theta"][k])
+        nums[f"mlvTruth{word}Err"] = f"{fits['truth']['err'][k]:.2f}"
+        nums[f"mlvTruth{word}Pull"] = sgn(pulls[k], ".1f")
+        nums[f"mlvStage{word}"] = sgn(fits["fit"]["theta"][k])
+        nums[f"mlvStage{word}Err"] = f"{fits['fit-contam']['err'][k]:.2f}"
+    if write:
+        support.replace_numbers("mlv", nums)
+    return nums
+
+
 def survey_check(candidates, thermometer, reference=None) -> dict:
     """Rung 0 (module docstring): a simulated survey's ŝ medians by expected νmax against DR4's (the calibration's
     table), the go on 0.3–10 µHz."""
@@ -360,5 +446,7 @@ def survey_check(candidates, thermometer, reference=None) -> dict:
 if __name__ == "__main__":
     if sys.argv[1:2] == ["calibrate"]:
         print({k: v for k, v in amplitude_calibration()["fits"].items()})
+    elif sys.argv[1:2] == ["v0-figures"]:
+        print(v0_figures())
     else:
         print(run().name)
