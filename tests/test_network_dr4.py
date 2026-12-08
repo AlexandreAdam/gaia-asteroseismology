@@ -245,3 +245,28 @@ def test_study_115_em_dr4_v1_runs_round_0_on_the_same_network_unguided():
         assert cfg["head"] == head and cfg["prior"] == "t1-dr4"
         assert cfg["lightcurves"] == "dr4-grid-pilot-v0/pilot/pilot.h5"
         assert cfg["instrument"] == "dr4-instrument-giants-v1/instrument/instrument.npz"
+
+
+def test_study_115_em_dr4_v2_reruns_rounds_1_to_3_from_v1_s_round_0():
+    """em-dr4-v2: em-dr4-v1's head, round 0's draws and fit reused (no head, stars-0 or fit-0 stage), rounds 1–3 on the
+    same stars and inputs, the fits on a genx core."""
+    import importlib.util
+    from pathlib import Path
+    spec = importlib.util.spec_from_file_location("s115", Path(__file__).parent.parent / "studies" / "115_em_conditioned.py")
+    s115 = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(s115)
+    v1 = {s.name: s for s in s115.run(which="dr4-v1").stages}
+    run = s115.run(which="dr4-v2")
+    st = {s.name: s for s in run.stages}
+    assert run.name == "em-dr4-v2" and list(st)[0] == "centres-1"
+    assert not {"head", "stars-0", "merge-0", "fit-0"} & set(st) and len(st) == 12
+    assert st["centres-1"].config["fit"] == "em-dr4-v1/fit-0/fit.npz" and st["centres-1"].depends_on == ()
+    for k in (1, 2, 3):
+        cfg = st[f"stars-{k}"].config
+        assert cfg["head"] == "em-dr4-v1/head/model.eqx" and cfg["population"] == f"em-dr4-v2/centres-{k}/centres.npz"
+        for key in ("prior", "lightcurves", "instrument", "thermometer", "is_draws"):
+            assert cfg[key] == v1[f"stars-{k}"].config[key]
+        assert st[f"centres-{k}"].config["stars"] == "em-dr4-v1/merge-0/stars.h5"
+        assert st[f"fit-{k}"].config == {**v1[f"fit-{k}"].config, "stars": f"em-dr4-v2/merge-{k}/stars.h5"}
+        assert st[f"fit-{k}"].resources["partition"] == "genx" and st[f"stars-{k}"].resources["time"] == "00:30:00"
+    assert st["centres-2"].config["fit"] == "em-dr4-v2/fit-1/fit.npz"

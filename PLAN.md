@@ -1603,6 +1603,21 @@ design document. Every remedy counts only if its rows of study 07 return to the 
       the inference (the network trained on one noise model cannot judge the others: the grid, or NPE-IS with the
       likelihood swapped, scores each likelihood on its own terms). Design note to write before building: the S/N
       grid, the star count per cell for the false-detection rate to be measured, and the go/no-go.
+  - [ ] **T1.32 The method ladder: the inference tested piece by piece on simulated stars** (**added 2026-12-08**, your
+    words: "I think it's time we go back to testing the method", then "write the testing ladder into a cluster
+    campaign"; study 131). The EM pilot on DR4 ran every piece at once and could not say which was right. Each rung adds
+    one piece to rungs already passed, on stars whose truth is known:
+    - [ ] (1) **the per-star stage** (`ladder-sim-v0`, planned 2026-12-08): study 66 v1's chain at its law size (~2 000
+      simulated DR4-like stars kept) with network-dr4-v1 unguided under t1-dr4, NPE-IS and rung 1; each star's posterior
+      against its truth, by G and spectrum kind; the flagged share.
+    - [ ] (2) **the population fit** (the same run): the law from the true y (exact per-star posteriors: the fit's and
+      the selection term's own bias) and from the stage's draws; the pulls within ±2.
+    - [ ] (3) **the EM loop with the network** (`ladder-em-v0`, built; planned after (1)–(2) are read): rounds 1–3 on
+      rung 1's stars, each round's pulls and drift.
+    - [ ] (4) **the noise model's ablation** (T1.31): not built; the likelihood's switches and the full noise model in
+      the per-star likelihood first.
+    Go/no-go of each rung fixed in study 131's docstring before the data. Then DR4 again (em-dr4-v2 runs meanwhile on
+    the grid pilot's stars with the fixed flag).
   - [ ] **T1.7g The thermometer's inputs tested** (**added 2026-11-25**, your call, after a collaborator's concern). 2MASS
     observed once (1998–2001) while Gaia's magnitudes are 2014–2020 means: every G − K_s colour mixes a mean with a
     snapshot at an unknown phase, and L comes from K_s; the thermometer carries it as a provisional variance (v_x r)², never
@@ -2175,6 +2190,7 @@ The *Forward constraints* section of [design/M1_core_objects.md](design/M1_core_
 | 2026-12-07 | T1.30 (i): **where the pairs' heavy tails come from** (your words: "if we use a student-t likelihood for the pairs, do we actually get to use a Gaussian likelihood for the real data?"): `tail-sources` in study 124 (numbers `rtail`, rtl01, DR4 book § "The noise model in detail"): tails against the core, four steps (pooled, σ deciles, each star's width, outlier epochs dropped) against a Gaussian null; the pooled ν 4–7 is stars differing and 0.15–0.37 % outlier epochs; per epoch ν ≈ 10–25 remains. A Gaussian per star with the Cauchy component kept; T1.31's arm set to ν ≈ 15 | (this commit) |
 | 2026-12-07 | T1.15 (c′): **the EM pilot read** (your words: the results "ought to be" in the DR4 book): study 115 `pilot-figures` (numbers `emp`, emp01), DR4 book § "The EM pilot": round 0 keeps half the stars (k̂ 0.71), agrees with the grid where kept, its law off the textbook on a stratified half-flagged sample; round 1, conditioned, flags 298 of 300 (k̂ 1.49) and `fit-1` fails with no star; the loop never run to the end on simulations | (this commit) |
 | 2026-12-08 | T1.15 (c′): **the conditioned stage's flag fixed** (your words: "fix the flag, correct the book, refit round 1"): a population-conditioned NPE-IS round is flagged on k̂ of w N(y; m, s), the target the head was given, not on k̂ of w = Lπ/q, heavy-tailed by design when the population is narrow (`importance_terms.population_density`, `weight_diagnostics`; w's own k̂ and ESS kept as `k_hat_star`, `is_ess_star`; tests). em-dr4-v1's round 1 re-flagged from its stored draws (study 115 `reflag`): 196 ok, 103 flagged, k̂ median 0.57 (1.49 of w), ESS 81 (8); DR4 book § "The EM pilot" corrected (emp01 shows both). Round 1 refitted on the laptop (study 115 `refit`; round 0's file reproduces fit-0 within 0.003): 159 stars, a_g +0.66 ± 0.09, a_ρ +0.42 ± 0.05, every exponent toward the textbook. `dr4-noise-parts-quiet-v1` read: the common windows out changed nothing that matters (κ ≤ 0.03 ppt, Var u ≤ 0.02, the G 11–11.6 day-scale excess unchanged); rnp01–02 redrawn | (this commit) |
+| 2026-12-08 | T1.15 (c′), T1.32, T1.30 (i): **three plans** (your words: "replan the EM pilot, and also write the testing ladder into a cluster campaign, and plan a full refit of the noise model, which includes giants for what they can constrain"): `em-dr4-v2` (study 115: v1's rounds 1–3 with the fixed flag, v1's head, round 0 and fit-0 reused, fits on genx; 12 jobs, worst 15 A100-h); study 131, the method ladder (`ladder-sim-v0`: study 66 v1's chain at law size with network-dr4-v1 under t1-dr4, rungs 1–2, 19 jobs, worst 82 A100-h; `ladder-em-v0`: rung 3, after; rung 4 refused until T1.31's switches exist; studies 66 and 115 take overrides, their existing runs unchanged); `dr4-noise-refit-v1` (study 124: giants' white part in all 25 bins with injections, quiet parts by G on quiet-refit-v1's drift, a colour split via `quiet-noise-parts --min-colour`; 92 genx tasks, worst 259 CPU-h; after quiet-refit-v1). Runbook §D-plan-1208 | (this commit) |
 
 ## Parking lot
 Ideas not yet scheduled:

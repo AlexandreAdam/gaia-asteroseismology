@@ -46,6 +46,8 @@ Usage:
     gaia-seismo-jobs submit dr4-quiet-refit-v0 --context --resources
     STUDY124_RUN=quiet-refit-v1 gaia-seismo-jobs plan studies/124_giants_white_noise.py --machine rusty  # windows out
     gaia-seismo-jobs submit dr4-quiet-refit-v1 --context --resources
+    STUDY124_RUN=noise-refit gaia-seismo-jobs plan studies/124_giants_white_noise.py --machine rusty  # after refit-v1
+    gaia-seismo-jobs submit dr4-noise-refit-v1 --context --resources
     python studies/124_giants_white_noise.py noise-scale-figures      # nsc01, nsc02 from dr4-noise-scale-v0
     python studies/124_giants_white_noise.py noise-model-figures      # nsc04, nsc05: the forms compared
     python studies/124_giants_white_noise.py six-hour                 # nsc06: each field's scale from the 6 h pairs
@@ -139,6 +141,8 @@ def run(local: bool = False):
         return quiet_refit_v1_run(local)
     if os.environ.get("STUDY124_RUN") == "quiet-refit":
         return quiet_refit_run(local)
+    if os.environ.get("STUDY124_RUN") == "noise-refit":
+        return noise_refit_run(local)
     if os.environ.get("STUDY124_RUN") == "noise-parts-quiet":
         return noise_parts_quiet_run()
     if os.environ.get("STUDY124_RUN") == "noise-parts-rerun":
@@ -534,6 +538,75 @@ def noise_parts_quiet_run():
                                              "g_edges": NOISE_PARTS_G, "windows": "dr4-w1"},
               count=n_g, resources={**RES["summary"], "mem": "4G", "time": NOISE_PARTS_RERUN_TIME}),
     ), description="Study 124: the quiet stars' noise in three parts, eight G bins, the common windows' epochs dropped")
+
+
+NOISE_REFIT = "dr4-noise-refit-v1"        # the noise model refitted in full: quiet stars and giants (2026-12-08)
+REFIT_INSTRUMENT = f"{QUIET_REFIT_V1}/unflagged/instrument.npz"   # the drift without the windows and the flagged
+COLOUR_SPLIT_G = "9.5,11.6,12.5,13.5"      # the colour split's G bins: coarse, the red quiet stars are few
+COLOUR_SPLIT = (("blue", -10.0, 1.0), ("mid", 1.0, 1.3), ("red", 1.3, 1.8))   # BP − RP, as the held-out check's
+REFIT_FIT_TIME = "03:00:00"                # the prototype's giants: M2 and MW in 45–57 min a bin, injections 41–65
+
+
+def noise_refit_run(local: bool = False):
+    """The noise model refitted in full (``NOISE_REFIT``; ``STUDY124_RUN=noise-refit``; Alexandre, 2026-12-08: "plan a
+    full refit of the noise model, which includes giants for what they can constrain, i.e. the redder color and the more
+    luminous G bands"). Each part from the stars that can measure it:
+
+    * **the white part, from the giants**, in all 25 (G, colour) bins of ``short_lag`` (G 8–13, BP − RP 1–6): at 1.8 h
+      a giant's own signal has not moved, so its pairs measure the instrument, at the giants' own colours and
+      brightness, which the quiet stars do not reach (97 % of them bluer than 1.6, none brighter than G 9.4). MW (the
+      free form in σ, the prototype's choice) beside M2, judged on held-out pairs (by σ quartile too), the 6 h pairs'
+      field ratio f, bootstrapped; injections (2 per bin) check that MW recovers a known ln v(σ).
+    * **the fields' offset, the slow term and the outliers' tail, from the quiet stars**, by G (the 8 bins of
+      ``NOISE_PARTS_G``): at days to years a giant's pairs are its own signal, so only constant stars measure the slow
+      term. Fitted again on the instrument without the common windows and the flagged stars (``REFIT_INSTRUMENT``,
+      ``dr4-quiet-refit-v1``'s, whose drift is removed first; quiet-v1 used v0's, the windows in).
+    * **the colour check**: the same parts in three colour bins (``COLOUR_SPLIT``: BP − RP < 1.0, 1.0–1.3, 1.3–1.8) on
+      coarse G bins (``COLOUR_SPLIT_G``; 821 unflagged red stars at G 9.5–11.6 outside the held-out sky, ~2 200 at
+      11.6–12.5, ~10 000 at 12.5–13.5). The slow term is carried from the quiet stars to the giants at their G: the
+      check says whether it depends on colour up to 1.8; past 1.8 (most giants) it stays an extrapolation, as below
+      G 9.5 (from 9.5–10.8).
+
+    ==============  =====================  =================================================================
+    stage           task                   what it does
+    ==============  =====================  =================================================================
+    giants          noise-scale-fit        25 bins, M2 and MW, held-out judgement, 6 h pairs, bootstrapped
+    giants-inject   noise-scale-fit        25 bins × 2 replicas under a known truth: MW's recovery
+    quiet           quiet-noise-parts      8 G bins, every part, windows out, the refitted drift
+    quiet-blue/     quiet-noise-parts      3 coarse G bins each, BP − RP < 1.0, 1.0–1.3, 1.3–1.8
+    -mid/-red
+    ==============  =====================  =================================================================
+
+    6 jobs, 92 genx tasks of 1 core: the giants' 75 at 8 GB and 3 h (the prototype's: 41–65 min), the quiet stars' 17 at
+    4 GB and 2 h (quiet-v1's: 5–33 min). Worst 259 core-hours, expected ~85; 50 tasks at once (genx's per-user cap),
+    ~3 h of wall time. On ceph ~170 small files (~50 MB): each bin's JSON, and the giants' per-star npz.
+    **Submit after dr4-quiet-refit-v1 has finished** (its ``unflagged/instrument.npz``; autoslurm has no dependency on
+    another run). Reading (fixed before the data): MW over M2 on held-out log-likelihood in every bin, held-out Var u
+    within 1 ± 0.1 at 1.8 h overall and within ± 0.15 in every σ quartile, the injections' ln v within their bootstrap;
+    the quiet parts against quiet-v1's (the drift's change); the colour bins' κ, τ_o and ν within two bootstrap errors
+    of one another in each G bin for the slow term to be carried to the giants unchanged (else a colour term)."""
+    from gaia_asteroseismology.tasks import Run, Stage
+    i = dr4_inputs.inputs_of(PAIRS_V1)
+    genx = (lambda mem, time: {}) if local else (lambda mem, time: {**RES["summary"], "mem": mem, "time": time})
+    small = {"max_stars": 300, "n_boot": 1} if local else {}
+    giants = {"pairs": f"{PAIRS_V1}/short-lag", "from_count": 1 if local else TASKS, "thermometer": i["thermometer"],
+              "hold_out_sky": "test", "forms": "M2,MW", "instrument": REFIT_INSTRUMENT, **small}
+    quiet = {"epochs": QUIET_IDS, "flags": f"{QUIET_FLAGS}/merge", "instrument": REFIT_INSTRUMENT, "windows": "dr4-w1",
+             **small}
+    n_bins = 2 if local else NOISE_BINS
+    n_g, n_c = len(NOISE_PARTS_G.split(",")) - 1, len(COLOUR_SPLIT_G.split(",")) - 1
+    return Run(NOISE_REFIT, (
+        Stage("giants", "noise-scale-fit", giants, count=n_bins, resources=genx("8G", REFIT_FIT_TIME)),
+        Stage("giants-inject", "noise-scale-fit", {**giants, "inject": True}, count=n_bins * NOISE_REPLICAS,
+              resources=genx("8G", REFIT_FIT_TIME)),
+        Stage("quiet", "quiet-noise-parts", {**quiet, "g_edges": NOISE_PARTS_G}, count=1 if local else n_g,
+              resources=genx("4G", NOISE_PARTS_RERUN_TIME)),
+        *(Stage(f"quiet-{tag}", "quiet-noise-parts", {**quiet, "g_edges": COLOUR_SPLIT_G, "min_colour": lo,
+                                                      "max_colour": hi},
+                count=1 if local else n_c, resources=genx("4G", NOISE_PARTS_RERUN_TIME))
+          for tag, lo, hi in COLOUR_SPLIT),
+    ), description="Study 124: the noise model refitted in full: the giants' white part (MW) in all 25 G x colour "
+                   "bins with injections, the quiet stars' parts by G on the windows-free drift, and by colour")
 
 
 def noise_parts_rerun():

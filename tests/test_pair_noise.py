@@ -388,3 +388,29 @@ def test_study_124_quiet_refit_v1_drops_the_windows_and_floors(monkeypatch):
     assert floor.config["instrument"] == "dr4-quiet-refit-v1/unflagged/instrument.npz"
     assert floor.depends_on == ("unflagged",)
     assert all(st.resources["partition"] == "genx" and st.resources["cpus_per_task"] == 1 for st in run.stages)
+
+
+def test_study_124_noise_refit_takes_each_part_from_the_stars_that_measure_it(monkeypatch):
+    """dr4-noise-refit-v1: the giants' white part (M2, MW) in all 25 bins with injections, the quiet stars' parts by G
+    and by colour, every fit on the windows-free, unflagged quiet refit's drift."""
+    import importlib.util
+    from pathlib import Path
+    monkeypatch.setenv("STUDY124_RUN", "noise-refit")
+    spec = importlib.util.spec_from_file_location("s124", Path(__file__).parent.parent / "studies" /
+                                                  "124_giants_white_noise.py")
+    s124 = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(s124)
+    run = s124.run(False)
+    st = {s.name: s for s in run.stages}
+    assert run.name == "dr4-noise-refit-v1"
+    assert list(st) == ["giants", "giants-inject", "quiet", "quiet-blue", "quiet-mid", "quiet-red"]
+    g, inj = st["giants"], st["giants-inject"]
+    assert g.task == inj.task == "noise-scale-fit" and g.config["forms"] == "M2,MW" and "bins" not in g.config
+    assert g.count == 25 and inj.count == 50 and inj.config["inject"] and not g.config.get("inject")
+    assert g.config["instrument"] == "dr4-quiet-refit-v1/unflagged/instrument.npz" == st["quiet"].config["instrument"]
+    assert st["quiet"].count == 8 and st["quiet"].config["windows"] == "dr4-w1"
+    edges = [(st[f"quiet-{t}"].config["min_colour"], st[f"quiet-{t}"].config["max_colour"]) for t in ("blue", "mid", "red")]
+    assert edges == [(-10.0, 1.0), (1.0, 1.3), (1.3, 1.8)]
+    assert all(st[f"quiet-{t}"].count == 3 for t in ("blue", "mid", "red"))
+    assert all(s.resources["partition"] == "genx" and s.resources["cpus_per_task"] == 1 for s in run.stages)
+    assert all(s.depends_on == () for s in run.stages)

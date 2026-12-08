@@ -3,7 +3,8 @@
 
 * ``quiet-noise-parts --epochs E --flags F --instrument I --g-edges G [--bins B]``: index i takes G bin i of ``g_edges``
   (or the i-th of the comma-separated bins B, to rerun some) (the
-  stars bluer than ``max_colour``, M dwarfs carrying a slow signal of their own), from the quiet stars' epochs E
+  stars bluer than ``max_colour``, M dwarfs carrying a slow signal of their own, and not bluer than ``min_colour``: a
+  colour bin, to test whether the parts depend on colour, 2026-12-08), from the quiet stars' epochs E
   (``quiet-epochs``' file), the held-out sky and the stars ``quality_flags.binary_or_blend`` flags in F (a
   ``mirror-match-merge`` directory) left out, the epochs in the common windows ``windows`` dropped (the quiet epochs
   file keeps them: 1.4 % of its epochs; v0 of the run did not drop them), the drift of instrument I removed. The stars are split in two halves by
@@ -31,6 +32,7 @@ from ..validation.held_out_sky import HELD_OUT
 from .registry import task
 
 MAX_COLOUR = 1.8         # BP − RP: redder quiet stars (M dwarfs) add a slow signal of their own (2026-12-07)
+MIN_COLOUR = -10.0       # BP − RP: no lower bound unless a colour bin is asked for
 COLOUR_EDGES = (-1.0, 0.85, 1.0, 1.3, 1.8)    # the held-out check's colour bins
 
 
@@ -40,7 +42,7 @@ def _path(ctx, p: str) -> Path:
 
 def bin_tables(epochs, flags, instrument, lo: float, hi: float, b: int, max_colour: float = MAX_COLOUR,
                hold_out_sky: str = HELD_OUT, max_stars: int = 4000, per_bin: int = 40, seed: int = 0,
-               windows: str = CURRENT_WINDOWS):
+               windows: str = CURRENT_WINDOWS, min_colour: float = MIN_COLOUR):
     """G bin b's pairs (module docstring), the two halves' tables: difference, σ_i² + σ_j², lag, p_×, star, G and
     colour per pair; deterministic in ``seed`` + b, so a reader rebuilds the held-out half a task judged. The epochs in
     ``windows``' common windows are dropped (``observations.common_dimming``; the quiet epochs file keeps them; "kept"
@@ -54,7 +56,7 @@ def bin_tables(epochs, flags, instrument, lo: float, hi: float, b: int, max_colo
         sid, G, C = np.asarray(f["source_id"], np.int64), f["G"], f["bp_rp"]
         fl = binary_or_blend(sid, flags)
         ok = (~leave_out(sid, hold_out_sky) & fl["matched"] & ~fl["flagged"] & (G >= lo) & (G < hi)
-              & (C < max_colour))
+              & (C < max_colour) & (C >= min_colour))
         rows = np.flatnonzero(ok)
         y, s, m, t = (f[k][rows] for k in ("y", "sigma", "mask", "t"))
     sid, G, C = sid[rows], G[rows], C[rows]
@@ -97,7 +99,7 @@ def heldout_check(tables, thetas: dict):
 def quiet_noise_parts(ctx, epochs: str = "", flags: str = "", instrument: str = "", g_edges: str = "",
                       max_colour: float = MAX_COLOUR, hold_out_sky: str = HELD_OUT, max_stars: int = 4000,
                       per_bin: int = 40, n_boot: int = 8, seed: int = 0, bins: str = "",
-                      windows: str = CURRENT_WINDOWS):
+                      windows: str = CURRENT_WINDOWS, min_colour: float = MIN_COLOUR):
     """One G bin's parts and their held-out check (module docstring)."""
     from ..star_inference import noise_parts as npt
     if not (epochs and flags and instrument and g_edges):
@@ -111,14 +113,14 @@ def quiet_noise_parts(ctx, epochs: str = "", flags: str = "", instrument: str = 
     t0 = time.time()
     n_in_bin, tables = bin_tables(_path(ctx, epochs), _path(ctx, flags), _path(ctx, instrument), lo, hi, b,
                                   max_colour=max_colour, hold_out_sky=hold_out_sky, max_stars=max_stars,
-                                  per_bin=per_bin, seed=seed, windows=windows)
+                                  per_bin=per_bin, seed=seed, windows=windows, min_colour=min_colour)
     read_s = time.time() - t0
     d, v0, lag, p, star = tables[0][:5]
     thetas = {f"slow{n}": npt.fit_parts(d, v0, lag, p, n_slow=n) for n in (1, 2)}
     fit_s = time.time() - t0 - read_s
     check, q_edges = heldout_check(tables, thetas)
     theta = thetas["slow1"]
-    out = {"bin": b, "g_range": [lo, hi], "max_colour": max_colour, "windows_dropped": windows, "stars_in_bin": n_in_bin,
+    out = {"bin": b, "g_range": [lo, hi], "max_colour": max_colour, "min_colour": min_colour, "windows_dropped": windows, "stars_in_bin": n_in_bin,
            "stars_fitted": int(np.unique(star).size), "pairs_fitted": int(d.size),
            "stars_held_out": int(np.unique(tables[1][4]).size), "pairs_held_out": int(tables[1][0].size),
            "parts": thetas, "errors": {}, "boot_draws": 0, "heldout": check, "lag_edges": list(npt.LAG_EDGES),

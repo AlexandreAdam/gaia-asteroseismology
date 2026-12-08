@@ -51,6 +51,15 @@ unguided fit's. Two runs:
                     having stopped short of its 10⁶ steps; the first submission failed looking for
                     ``one-b/model_00.eqx``, which one-b would have exported in one-a's folder.
 
+  em-dr4-v2         (2026-12-08, Alexandre: "replan the EM pilot") em-dr4-v1's rounds 1–3 again, the stage now flagging
+                    a conditioned round on k̂ of w N(y; m, s) (``star-stage``; em-dr4-v1's round 1 lost every star to
+                    k̂ of w alone: re-flagged from its draws, 196 of 300 kept, and refitted on the laptop, every
+                    exponent toward the textbook; ``reflag``, ``refit``). Reuses em-dr4-v1's head
+                    (``em-dr4-v1/head/model.eqx``), round 0's merged draws and its fit (``em-dr4-v1/fit-0``): round 0
+                    is unconditioned, its flag was right. The same stars, prior, instrument (giants-v1, the old noise),
+                    thermometer and quality; the fits on a genx core (measured: 2.3 GB, under a minute of CPU), the
+                    stages 10 A100 tasks of 30 min (round 1 took ~7–10 min a task of 30 stars).
+
 Usage (Alexandre; on the laptop, offline):
 
     EM_RUN=rehearsal gaia-seismo-jobs plan studies/115_em_conditioned.py --machine rusty
@@ -59,6 +68,8 @@ Usage (Alexandre; on the laptop, offline):
     gaia-seismo-jobs submit em-dr4-v0 --context --resources
     EM_RUN=dr4-v1 gaia-seismo-jobs plan studies/115_em_conditioned.py --machine rusty
     gaia-seismo-jobs submit em-dr4-v1 --context --resources
+    EM_RUN=dr4-v2 gaia-seismo-jobs plan studies/115_em_conditioned.py --machine rusty
+    gaia-seismo-jobs submit em-dr4-v2 --context --resources
 
 then fetch each run's ``fit-*/fit.json`` and ``merge-*/stars.h5`` and read with
 ``python studies/115_em_conditioned.py --read RUN``.
@@ -128,18 +139,37 @@ RUNS = {
                        "quality": _EM_DR4_V1["quality"], "max_draws": 1024, "maxiter": 10000},
                "centres": {"measurements": _EM_DR4_V1["thermometer"]},
                "fit0": "", "tasks": 10, "hours": 1.0, "fit_hours": 4.0, "task_minutes": 50.0},
+    # em-dr4-v1's rounds 1–3 again with the stage's corrected flag (2026-12-08): its head, round 0's draws and fit reused
+    "dr4-v2": {"name": "em-dr4-v2", "prior": _EM_DR4_V1["prior"], "head": "em-dr4-v1/head/model.eqx",
+               "base": "em-dr4-v1/merge-0/stars.h5",
+               "lightcurves": "dr4-grid-pilot-v0/pilot/pilot.h5",
+               "instrument": _EM_DR4_V1["instrument"],
+               "thermometer": _EM_DR4_V1["thermometer"],
+               "fit": {"measurements": _EM_DR4_V1["thermometer"], "domain": "t1", "hold_out_sky": "test",
+                       "quality": _EM_DR4_V1["quality"], "max_draws": 1024, "maxiter": 10000},
+               "centres": {"measurements": _EM_DR4_V1["thermometer"]},
+               "fit0": "em-dr4-v1/fit-0/fit.npz", "tasks": 10, "hours": 0.5, "task_minutes": 25.0,
+               "fit_cpu": True},
 }
 
 
-def run(local: bool = False, which: str | None = None):
-    """The EM run (module docstring) for ``which`` ("rehearsal", "dr4" or "dr4-v1"; ``EM_RUN`` by default)."""
+def run(local: bool = False, which: str | None = None, spec: dict | None = None):
+    """The EM run (module docstring) for ``which`` (a key of ``RUNS``; ``EM_RUN`` by default). A run's fits go to a
+    genx core when ``fit_cpu`` (measured 2026-12-08: em-dr4-v1's fit-0, 300 stars, 136 s on its A100, 38 s and 2.3 GB on
+    the laptop's CPU), else to an A100. ``spec``: a run described as ``RUNS``' entries are, in place of ``which``.
+    ``fit_resources`` in ``spec``: the fits' resources, in place of either."""
     from gaia_asteroseismology.tasks import Run, Stage
-    which = which or os.environ.get("EM_RUN", "rehearsal")
-    if which not in RUNS:
-        raise ValueError(f"EM_RUN={which!r}: one of {sorted(RUNS)}")
-    r = RUNS[which]
+    if spec is not None:                               # another study's run (study 131's method ladder)
+        r, which = spec, spec["name"]
+    else:
+        which = which or os.environ.get("EM_RUN", "rehearsal")
+        if which not in RUNS:
+            raise ValueError(f"EM_RUN={which!r}: one of {sorted(RUNS)}")
+        r = RUNS[which]
     name = r["name"]
     res = (lambda spec: {}) if local else (lambda spec: spec)
+    fit_res = r.get("fit_resources") or (genx("8G", "01:00:00") if r.get("fit_cpu")
+                                         else gpu(r.get("fit_hours", 4.0), "64G"))
     stages = []
     fit_prev = r["fit0"]
     after_fit: tuple = ()
@@ -160,7 +190,7 @@ def run(local: bool = False, which: str | None = None):
         after_fit = ("merge-0",)
     if not fit_prev:                                   # round 0's fit in this run (the base run made none)
         stages.append(Stage("fit-0", "population-fit", {**r["fit"], "stars": r["base"]},
-                            resources=res(gpu(r["fit_hours"], "64G")), depends_on=after_fit))
+                            resources=res(fit_res), depends_on=after_fit))
         fit_prev, after_fit = f"{name}/fit-0/fit.npz", ("fit-0",)
     for k in range(1, ROUNDS + 1):
         stage = {**NPE, "head": head, "prior": r["prior"], "lightcurves": r["lightcurves"], "instrument": r["instrument"],
@@ -174,7 +204,7 @@ def run(local: bool = False, which: str | None = None):
             Stage(f"merge-{k}", "star-merge", {"from_stage": f"stars-{k}", "from_count": r["tasks"]},
                   resources=res(genx("16G", "00:30:00")), depends_on=(f"stars-{k}",)),
             Stage(f"fit-{k}", "population-fit", {**r["fit"], "stars": f"{name}/merge-{k}/stars.h5"},
-                  resources=res(gpu(r["fit_hours"], "64G")), depends_on=(f"merge-{k}",)),
+                  resources=res(fit_res), depends_on=(f"merge-{k}",)),
         ]
         fit_prev, after_fit = f"{name}/fit-{k}/fit.npz", (f"fit-{k}",)
     return Run(name, tuple(stages), description=f"Study 115: the population-conditioned network in an EM loop with "

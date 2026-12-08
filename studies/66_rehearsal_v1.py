@@ -128,17 +128,21 @@ def name(size: str = SIZE) -> str:
     return f"rehearsal-v1-{size}" + (f"-{RERUN}" if RERUN else "")
 
 
-def run(local: bool = False, root: str = "", size: str = SIZE):
+def run(local: bool = False, root: str = "", size: str = SIZE, run_name: str = "", stage_options: dict | None = None,
+        fit_resources: dict | None = None):
     """The chain (module docstring) at ``size``. ``local``: a few stars, tiny budgets, no resources (the tests;
-    ``root`` the local project folder so the stages find each other's files)."""
+    ``root`` the local project folder so the stages find each other's files). Another study's variant of the chain
+    (study 131's method ladder): ``run_name`` in place of ``name(size)``, ``stage_options`` laid over both NPE-IS stages'
+    options (the head, the prior, ``null_population``), ``fit_resources`` in place of the fits' A100."""
     from gaia_asteroseismology.tasks import Run, Stage
     sz = dict(SIZES[size])
-    n = name(size)
+    n = run_name or name(size)
     base = f"{root}/{n}" if root else n
     survey = {**SURVEY, "n_stars": sz["n_stars"], "n_quiet": sz["n_quiet"]}
-    npe, rung1 = dict(NPE), dict(RUNG1)
+    npe, rung1 = {**NPE, **(stage_options or {})}, {**RUNG1, **(stage_options or {})}
     fit_extra = {"max_draws": sz["max_draws"], "maxiter": 10_000}      # A49: pilot r2 stopped unconverged at 3 000
     res = (lambda r: {}) if local else (lambda r: r)
+    fit_res = fit_resources or gpu(sz["fit_hours"], "64G")
     if local:
         import study_support as support
         data = support.DATA
@@ -191,16 +195,16 @@ def run(local: bool = False, root: str = "", size: str = SIZE):
               count=tasks, resources=res(gpu(sz["hours"])), depends_on=("merge",)),
         Stage("merge1", "star-merge", {"from_stage": "rung1", "from_count": tasks, "over_stage": "merge"},
               resources=res(genx("16G", "00:30:00")), depends_on=("rung1",)),
-        Stage("fit", "population-fit", {**fit, "stars": over}, resources=res(gpu(sz["fit_hours"], "64G")),
+        Stage("fit", "population-fit", {**fit, "stars": over}, resources=res(fit_res),
               depends_on=("merge1",)),
         Stage("fit-nosel", "population-fit", {**fit, "stars": over, "domain": "", "no_truth_fit": True},
-              resources=res(gpu(sz["fit_hours"], "64G")), depends_on=("merge1",)),
+              resources=res(fit_res), depends_on=("merge1",)),
         Stage("fit-contam", "population-fit", {**fit, "stars": over, "model": "baseline+contamination",
                                                "no_truth_fit": True},
-              resources=res(gpu(sz["fit_hours"], "64G")), depends_on=("merge1",)),
+              resources=res(fit_res), depends_on=("merge1",)),
         *(Stage(f"fit-g{k}", "population-fit", {**fit, "stars": over, "g_bin": f"{k}/{sz['g_bins']}",
                                                  **({"domain": ""} if local else {})},     # the tests' few stars
-                resources=res(gpu(sz["fit_hours"], "64G")), depends_on=("merge1",))
+                resources=res(fit_res), depends_on=("merge1",))
           for k in range(1, sz["g_bins"] + 1)),
         Stage("predictive", "population-predictive", {**predictive, "fit": f"{base}/fit/fit.npz"},
               resources=res(gpu(1)), depends_on=("fit",)),
