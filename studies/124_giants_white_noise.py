@@ -44,6 +44,8 @@ Usage:
     gaia-seismo-jobs submit dr4-quiet-flags-v0 --context --resources
     STUDY124_RUN=quiet-refit gaia-seismo-jobs plan studies/124_giants_white_noise.py --machine rusty  # the refit
     gaia-seismo-jobs submit dr4-quiet-refit-v0 --context --resources
+    STUDY124_RUN=quiet-refit-v1 gaia-seismo-jobs plan studies/124_giants_white_noise.py --machine rusty  # windows out
+    gaia-seismo-jobs submit dr4-quiet-refit-v1 --context --resources
     python studies/124_giants_white_noise.py noise-scale-figures      # nsc01, nsc02 from dr4-noise-scale-v0
     python studies/124_giants_white_noise.py noise-model-figures      # nsc04, nsc05: the forms compared
     python studies/124_giants_white_noise.py six-hour                 # nsc06: each field's scale from the 6 h pairs
@@ -133,6 +135,8 @@ def run(local: bool = False):
         return noise_scale_run(local)
     if os.environ.get("STUDY124_RUN") == "noise-scale-v1":
         return noise_scale_run(local, NOISE_SCALE_V1)
+    if os.environ.get("STUDY124_RUN") == "quiet-refit-v1":
+        return quiet_refit_v1_run(local)
     if os.environ.get("STUDY124_RUN") == "quiet-refit":
         return quiet_refit_run(local)
     if os.environ.get("STUDY124_RUN") == "noise-parts-quiet":
@@ -335,6 +339,37 @@ def quiet_refit_run(local: bool = False):
     ), description="Study 124: the quiet stars' instrument (jitter, sky factor, outliers, drift) refitted without their "
                    "binaries and blends (RUWE, image multi-peak, non_single_star, resolved pairs), beside the same fit "
                    "on every quiet star")
+
+
+QUIET_REFIT_V1 = "dr4-quiet-refit-v1"     # the quiet stars' instrument without the common windows, + the floor
+
+
+def quiet_refit_v1_run(local: bool = False):
+    """The instrument every star stage reads, refitted without the common windows (``QUIET_REFIT_V1``;
+    ``STUDY124_RUN=quiet-refit-v1``; Alexandre, 2026-12-07: "Yes, plan it", the refit of the instruments fitted with
+    the windows in). ``QUIET_IDS`` kept the windows (1.4 % of its epochs), and every instrument fitted on it had them:
+    bright-v0 (the base of giants-v1, the instrument in use) and ``dr4-quiet-refit-v0``. ``instrument-fit`` now drops
+    them (2026-12-07). Two stages:
+
+    * ``unflagged``: ``instrument-fit`` as ``dr4-quiet-refit-v0``'s ``unflagged`` (bright-v0's settings, the flagged
+      binaries and blends left out, the decision of 2026-12-07), the windows dropped; v0's ``unflagged`` is the
+      control (the same stars and settings, the windows in). 1 genx task, 1 CPU, 32 GB, 4 h (v0's took ~1.5–2 h).
+    * ``instrument``: the giants' floor (``instrument-giants``) on it, from giants-v1's table (the giants' pairs are
+      clean: 0 of 2.6 M epochs in the windows), the candidate successor of giants-v1. 1 genx task, 4 GB, 15 min.
+    """
+    from gaia_asteroseismology.tasks import Run, Stage
+    res = {} if local else {"partition": "genx", "cpus_per_task": 1, "mem": "32G", "time": "04:00:00",
+                            "environment": CPU_ENV}
+    opts = {"epochs": QUIET_IDS, "star_excess": True, "g_edges": ",".join(str(g) for g in QUIET_G_EDGES),
+            "drift_bin": 30.0, "iterations": 4, "no_scale_check": True, "leave_out_flagged": f"{QUIET_FLAGS}/merge"}
+    return Run(QUIET_REFIT_V1, (
+        Stage("unflagged", "instrument-fit", opts, resources=res),
+        Stage("instrument", "instrument-giants", {"instrument": f"{QUIET_REFIT_V1}/unflagged/instrument.npz",
+                                                  "table": f"{GIANT_INSTRUMENT}/summary/short_lag.npz"},
+              resources={} if local else {**res, "mem": "4G", "time": "00:15:00"}, depends_on=("unflagged",)),
+    ), description="Study 124: the quiet stars' instrument (jitter, sky factor, outliers, drift) refitted without "
+                   "DR4's common dimming windows and without the flagged binaries and blends, then the giants' floor "
+                   "on it: the candidate successor of the instrument the star stages read")
 
 
 NOISE_BINS = 25                        # short_lag.G_EDGES × COLOUR_EDGES

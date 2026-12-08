@@ -371,3 +371,20 @@ def test_study_124_quiet_v1_drops_the_common_windows(monkeypatch):
     assert run.name == "dr4-noise-parts-quiet-v1" and st.config["windows"] == "dr4-w1"
     assert st.count == len(s124.NOISE_PARTS_G.split(",")) - 1 and "bins" not in st.config
     assert st.resources["partition"] == "genx" and st.resources["cpus_per_task"] == 1
+
+
+def test_study_124_quiet_refit_v1_drops_the_windows_and_floors(monkeypatch):
+    import importlib.util
+    from pathlib import Path
+    monkeypatch.setenv("STUDY124_RUN", "quiet-refit-v1")
+    spec = importlib.util.spec_from_file_location("s124", Path(__file__).parent.parent / "studies" /
+                                                  "124_giants_white_noise.py")
+    s124 = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(s124)
+    run = s124.run(False)
+    fit, floor = run.stages
+    assert run.name == "dr4-quiet-refit-v1" and fit.task == "instrument-fit" and floor.task == "instrument-giants"
+    assert "keep_common_windows" not in fit.config and fit.config["leave_out_flagged"].endswith("/merge")
+    assert floor.config["instrument"] == "dr4-quiet-refit-v1/unflagged/instrument.npz"
+    assert floor.depends_on == ("unflagged",)
+    assert all(st.resources["partition"] == "genx" and st.resources["cpus_per_task"] == 1 for st in run.stages)
