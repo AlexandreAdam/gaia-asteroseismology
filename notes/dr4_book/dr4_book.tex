@@ -2079,7 +2079,7 @@ $u=\Phi^{-1}\!\big(F_\nu(z)\big)$, $F_\nu$ the unit-variance Student-t (for the 
 $u=z$). Under a calibrated model of either kind $u$ is a standard normal: $\mathrm{Var}\,u=1$, core 1, and 0.27\,\% beyond 3.
 Figures rnp01 and rnp02 show $\mathrm{Var}\,u$.
 \end{enumerate}
-On the giants the same is done at 1.8\,h only (beyond, their oscillations enter $D$), with a Gaussian model and so $u=z$.
+On the giants the same is done at 1.8\,h only (beyond, their oscillations enter $D$). Their model (\code{pair\_noise}) is not a single Gaussian either: each star's own white noise is drawn from a population, so the pairs are a mixture of Gaussians of different widths, plus the likelihood's Cauchy component for outliers; $z$ divides by the mixture's mean variance, and is judged by $\mathrm{Var}\,z$ clipped at 5.
 The extra scatter per epoch of ren08 is a different, model-free number from the same pairs:
 $\sqrt X$ with $X=\frac12\mathrm{Var}\,D-\frac12(\sigma_i^2+\sigma_j^2)$, no model fitted.
 
@@ -2100,12 +2100,69 @@ transit at 58 times the flux the broad Gaussian could not absorb), and it is def
 (\code{instrument\_model}, 2026-12-05), so every per-star likelihood and the instrument fit share it. The pair fits' Student-t
 is a device to fit the variance of $D$ without letting outlier pairs set it. What it found is a fact about the noise:
 $\nu\approx4$--7 means the pairs are heavier-tailed than a Gaussian throughout, not only in a few outliers. \textbf{Whether
-the per-star likelihood should be a Student-t too has not been tested.} We never compared the two in one likelihood
+the per-star likelihood should be a Student-t too has not been tested in a likelihood}; the next paragraph shows the
+pairs' tails are mostly not one star's. We never compared the two in one likelihood
 (decision point DP17, open since 2026-11-11); the held-out $u$ says only that our parts are calibrated \emph{under} a
 Student-t. They are close relatives: a Student-t is a Gaussian whose variance is itself random, and the mixture with a
 Cauchy is a Gaussian that is sometimes replaced by a very wide distribution. The test is the ablation (PLAN T1.31): the
 star's likelihood with the Gaussian $+$ Cauchy mixture against a Student-t of fitted $\nu$, on injections and on the
 pilots' giants, with $\nu$ from the pair fits.
+
+\paragraph{Where the pairs' heavy tails come from (2026-12-07).} Alexandre's question: if the pairs are fitted with a
+Student-t, can a star's likelihood be Gaussian? The difference of two Gaussian epochs is Gaussian, so heavy-tailed pairs
+mean some epochs are not Gaussian \emph{with the variance we give them}. Three causes are possible, and they lead to
+different likelihoods:
+\begin{enumerate}
+\item \textbf{variances the pooled model lacks.} The pair fit gives every star of a bin one variance at a given $\sigma$
+and lag; Gaussians of different widths, mixed, are heavy-tailed even when each one is exact. A star's likelihood carries
+its own variance (its jitter $j_0e^{\eta}$, the floor, its own Gaussian process), so this cause needs nothing more;
+\item \textbf{outlier epochs.} One bad epoch spoils all of its pairs. The likelihood's Cauchy component takes them;
+\item \textbf{noise heavy-tailed epoch by epoch}, which neither takes.
+\end{enumerate}
+We separated them on the held-out half of each quiet bin (\code{tail\_sources} in study 124; \rtailStars{} stars per
+bin, every pair of each, the common windows out; Figure~\ref{fig:rtl01}). The tails are measured against the core: the
+share of pairs beyond 3 core widths ($1.4826\times$ the median $|z|$), over a Gaussian's 0.27\,\%, so a Gaussian of any
+variance reads 1 and only the shape counts. Four steps, each narrowing what the width is measured on:
+\begin{itemize}
+\item \textbf{pooled} (one width per lag group): \rtailPooledShortLo--\rtailPooledShortHi{} times a Gaussian's share for
+pairs under 7 hours apart, \rtailPooledLongLo--\rtailPooledLongHi{} for pairs over a month apart. As a Student-t of pairs
+this is $\nu\approx$ \rtailNuPooledLo--\rtailNuPooledHi, the pair fit's own $\nu$: the measure reads what the fit found;
+\item \textbf{calibrated in $\sigma$} (a width per decile of the predicted variance, what MW would do): little change,
+except at short lags for $G$ 11.25--12, where the noise grows in proportion to $\sigma$;
+\item \textbf{each star's own width}: at long lags the tails fall to \rtailStarLongLo--\rtailStarLongHi{}. Most of the
+long-lag tail is stars differing from one another (cause 1); at short lags they fall less, to
+\rtailStarShortLo--\rtailStarShortHi;
+\item \textbf{outlier epochs dropped} (an epoch with over half of its pairs beyond 3 core widths, about $4\sigma$ off by
+itself; \rtailOutlierLo--\rtailOutlierHi\,\% of the epochs, against \rtailOutlierNull\,\% for Gaussian noise; the instrument's
+$\varepsilon$ is a few per thousand): \rtailCleanShortLo--\rtailCleanShortHi{} at short lags and
+\rtailCleanLongLo--\rtailCleanLongHi{} at long ones.
+\end{itemize}
+Gaussian noise drawn at each star's own times and errors, put through the same steps, reads
+\rtailNullShortLo--\rtailNullShortHi{} at short lags (a width measured from a few dozen pairs is noisy) and
+\rtailNullLongLo--\rtailNullLongHi{} at long ones. What is left over the null is cause 3, a mild tail epoch by epoch: as
+pairs of Student-t epochs, $\nu\approx$ \rtailNuShortLo--\rtailNuShortHi{} at short lags and \rtailNuLongLo--\rtailNuLongHi{}
+at long ones (the high end the faintest bin's), against the pooled pairs' \rtailNuPooledLo--\rtailNuPooledHi.
+
+\textbf{What it means.} The pairs' heavy tails are mostly stars that differ from one another and a few outlier epochs,
+both of which a star's likelihood already models. A Gaussian likelihood per star, with the star's own variance and the
+Cauchy component, is the right structure; the Student-t of the pair fits is not the shape of one star's noise. What
+remains is a moderate tail, $\nu\approx10$--20 per epoch, in every bin and at every lag. It may be noise that changes
+from visit to visit within a star (scan angle, field of view, the configurations of $G\approx11$) rather than noise that
+is heavy-tailed in itself; for the likelihood the two are the same unless modelled. It is what the ablation's outlier
+arm tests (PLAN T1.31): the Gaussian with the Cauchy component against a Student-t of $\nu\approx15$ per epoch, on
+$\nu_{\max}$ and on the false detections at low S/N, where a tail between 2 and 5$\sigma$ matters most. Caveats: the
+prototype's parts were fitted with the windows in (the widths are measured, so this barely matters); the null's
+inflation is corrected by a ratio, so each $\nu$ is good to perhaps a factor of 1.5.
+
+\begin{figure}[htbp]
+\centering
+\drbFigure{1}{rtl01_tail_sources}
+\caption{rtl01, where the quiet stars' heavy-tailed pairs come from: the share of held-out pairs beyond 3 core widths,
+over a Gaussian's, against $G$, for pairs under 7 hours apart (left) and over a month apart (right), after each step:
+one width per lag group (blue), per decile of the predicted variance (green), each star's own width (orange), and the
+outlier epochs' pairs dropped (red). Dashed, Gaussian noise at the stars' own times and errors through all four steps:
+what is left above it is noise heavy-tailed epoch by epoch.}\label{fig:rtl01}
+\end{figure}
 
 \paragraph{What remains before the refit.} (1) The quiet stage again with the windows out,
 \texttt{dr4-noise-parts-quiet-v1}, 8 tasks of up to 2\,h on \texttt{genx}; ready. (2) The choice of the term for the day scale

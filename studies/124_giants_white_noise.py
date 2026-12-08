@@ -712,6 +712,169 @@ def _sig_star(t, y, sg, drift):
     return o, t, y - np.median(y[~big]) if (~big).sum() > 10 else y - np.median(y), big
 
 
+TAIL_LAGS = (("short", 0.0, 0.3), ("mid", 0.3, 30.0), ("long", 30.0, 1e4))   # lag groups [d]
+TAIL_GAUSS = 0.0027                     # P(|z| > 3) for a unit Gaussian
+
+
+def _tail_star(z, zc, a, b, n, groups):
+    """One star's pairs (z over the pooled width of its lag group, and ``zc`` calibrated in σ too; epochs a < b of n):
+    the counts of ``tail_sources`` per lag group (pairs, |z| > 3 pooled, calibrated, calibrated and scaled by the
+    star's own robust width in the group; the pairs
+    left when the outlier epochs' are dropped, and their |z| > 3 at the last step), and the outlier epochs."""
+    zs = np.empty_like(zc)
+    for g in np.unique(groups):
+        sel = groups == g
+        zs[sel] = zc[sel] / max(1.4826 * np.median(np.abs(zc[sel])), 1e-12)
+    hit = np.abs(zs) > 3
+    per = np.bincount(a, minlength=n) + np.bincount(b, minlength=n)
+    bad = np.bincount(a, hit, n) + np.bincount(b, hit, n)
+    out = (per >= 10) & (bad > 0.5 * per)
+    keep = ~(out[a] | out[b])
+    rows = np.zeros((len(TAIL_LAGS), 6))
+    for g in range(len(TAIL_LAGS)):
+        sel = groups == g
+        rows[g] = (sel.sum(), (np.abs(z[sel]) > 3).sum(), (np.abs(zc[sel]) > 3).sum(), hit[sel].sum(),
+                   (sel & keep).sum(), (hit & sel & keep).sum())
+    return rows, int(out.sum())
+
+
+def _calibrate(stars, key, deciles: bool = True):
+    """z divided by its pooled robust width (1.4826 median |z|) in each lag group, and with ``deciles`` in each decile
+    of the predicted variance within it: the pooled model's dependence on σ corrected empirically, as a free curve in
+    σ (MW) would."""
+    z = np.concatenate([st[key] for st in stars])
+    g = np.concatenate([st["grp"] for st in stars])
+    v = np.concatenate([st["V"] for st in stars])
+    width = np.ones(z.size)
+    for k in np.unique(g):
+        sel = np.flatnonzero(g == k)
+        cell = (np.digitize(v[sel], np.quantile(v[sel], np.linspace(0.1, 0.9, 9))) if deciles
+                else np.zeros(sel.size, int))
+        w = np.array([1.4826 * np.median(np.abs(z[sel][cell == c])) for c in range(10)])
+        width[sel] = w[cell]
+    cuts = np.cumsum([0] + [st[key].size for st in stars])
+    return [z[cuts[i]:cuts[i + 1]] / width[cuts[i]:cuts[i + 1]] for i in range(len(stars))]
+
+
+def tail_sources(write: bool = True, max_stars: int = 1500) -> dict:
+    """rtl01: where the quiet stars' heavy-tailed pairs come from (Alexandre, 2026-12-07: "if we use a student-t
+    likelihood for the pairs, do we actually get to use a Gaussian likelihood for the real data?"). The held-out half of
+    each of the eight bins (``quiet_noise.bin_tables``' hash, its unflagged stars, BP − RP < 1.8, the held-out sky out,
+    the common windows dropped), at most ``max_stars`` stars, every pair of each star, z under the bin's fitted parts
+    (the prototype's one-slow-term fit, ``noise_parts_bins``). The tails are measured against the core: P(|z/w| > 3)
+    over a Gaussian's 0.27 %, w a robust width (1.4826 median |z|), so a Gaussian of any variance reads 1 and only the
+    shape counts. By lag group, after four cumulative steps that each narrow the set w is measured on: (1) pooled, w per
+    lag group; (2) calibrated in σ: w per decile of the predicted variance (``_calibrate``; a wrong dependence on σ, which MW would fix); (3) each star's own
+    width in the group (a variance per star the pooled model lacks); (4) the pairs of outlier epochs dropped, an epoch
+    being an outlier when over half of its (≥ 10) pairs have |z| > 3 at step 3, about 4σ off by itself (the likelihood's
+    Cauchy component takes those). What is left is noise heavy-tailed epoch by epoch. The same steps on a Gaussian null:
+    each star's epochs drawn white with variance s σ² + j² (the bin's parts) at its own times and errors, so the steps'
+    own effect (a width measured from a few dozen pairs) is the null's. Numbers ``rtail``."""
+    import matplotlib.pyplot as plt
+
+    from gaia_asteroseismology.star_inference import noise_parts as npt
+    from gaia_asteroseismology.star_inference.instrument_fit import InstrumentFit
+    from gaia_asteroseismology.stars.quality_flags import binary_or_blend
+    from gaia_asteroseismology.tasks.quiet_noise import MAX_COLOUR
+    from gaia_asteroseismology.validation.held_out_sky import leave_out
+    runs = support.DATA / "runs"
+    drift = InstrumentFit.from_npz(runs / QUIET_REFIT / "unflagged" / "instrument.npz").drift_curve()
+    f = QuietEpochs()
+    sid, G, C = np.asarray(f["source_id"], np.int64), f["G"], f["bp_rp"]
+    fl = binary_or_blend(sid, runs / QUIET_FLAGS / "merge")
+    half = (sid.astype(np.uint64) * np.uint64(2654435761) >> np.uint64(20)) & np.uint64(1)
+    ok = ~leave_out(sid, "test") & fl["matched"] & ~fl["flagged"] & (C < MAX_COLOUR) & (half == 1)
+    rng = np.random.default_rng(11)
+    edges = [x[1] for x in TAIL_LAGS[1:]]
+    res = []
+    for r in noise_parts_bins():
+        th = r["parts"]["slow1"]
+        lo, hi = r["g_range"]
+        pool = np.flatnonzero(ok & (G >= lo) & (G < hi))
+        idx = np.sort(rng.choice(pool, min(max_stars, pool.size), replace=False))
+        Y, S, M, T = (f[key][idx] for key in ("y", "sigma", "mask", "t"))
+        stars = []
+        for k in range(idx.size):
+            mk = M[k]
+            if mk.sum() < 30:
+                continue
+            o = np.argsort(T[k][mk])
+            t, sg = T[k][mk][o], S[k][mk][o]
+            y = Y[k][mk][o] - drift(t, np.zeros(t.size, int))
+            fv = npt.fields(t)
+            a, b = np.triu_indices(t.size, 1)
+            lag = t[b] - t[a]
+            known = (fv[a] > 0) & (fv[b] > 0)
+            p = np.where(known, (fv[a] != fv[b]).astype(float), 0.5)
+            V = npt.variance(th, sg[a] ** 2 + sg[b] ** 2, lag, p)
+            w = th["s"] * sg ** 2 + th["j"] ** 2
+            e = rng.normal(0.0, np.sqrt(w))
+            stars.append({"n": t.size, "a": a, "b": b, "grp": np.digitize(lag, edges), "V": V,
+                          "data": (y[b] - y[a]) / np.sqrt(V), "null": (e[b] - e[a]) / np.sqrt(w[a] + w[b])})
+        acc = {"data": np.zeros((len(TAIL_LAGS), 6)), "null": np.zeros((len(TAIL_LAGS), 6))}
+        n_out = {"data": 0, "null": 0}
+        for key in acc:
+            for st, zp, zc in zip(stars, _calibrate(stars, key, False), _calibrate(stars, key), strict=True):
+                rows, no = _tail_star(zp, zc, st["a"], st["b"], st["n"], st["grp"])
+                acc[key] += rows
+                n_out[key] += no
+        n_ep = sum(st["n"] for st in stars)
+        ratio = {key: (v[:, [1, 2, 3, 5]] / v[:, [0, 0, 0, 4]] / TAIL_GAUSS) for key, v in acc.items()}
+        res.append({"g_range": [lo, hi], "stars": len(stars), "epochs": n_ep, "outlier_share": n_out["data"] / n_ep,
+                    "outlier_share_null": n_out["null"] / n_ep, "pairs": acc["data"][:, 0].tolist(),
+                    "data": ratio["data"].tolist(), "null": ratio["null"].tolist()})
+        print(lo, hi, "outlier epochs %.2f %%" % (100 * n_out["data"] / n_ep), {key: np.round(v, 2).tolist()
+                                                                       for key, v in ratio.items()}, flush=True)
+    out_dir = runs / "dr4-renormalisation-test-local"
+    out_dir.mkdir(parents=True, exist_ok=True)
+    (out_dir / "tail_sources.json").write_text(json.dumps(res, indent=1))
+    if not write:
+        return {"bins": res}
+    gm = np.array([np.mean(r["g_range"]) for r in res])
+    D, N = np.array([r["data"] for r in res]), np.array([r["null"] for r in res])   # (bin, lag group, step)
+    labels = ("Pooled", "Calibrated in $\\sigma$", "+ each star's own width", "+ outlier epochs dropped")
+    with ps.style():
+        fig, axes = plt.subplots(1, 2, figsize=(ps.WIDTH, 0.5 * ps.WIDTH), sharey=True)
+        for ax, g, title in zip(axes, (0, 2), ("Pairs under 7 hours apart", "Pairs over a month apart"), strict=True):
+            for step, c in zip(range(4), (0, 1, 2, 3), strict=True):
+                ax.plot(gm, D[:, g, step], "o-", color=ps.COLOURS[c], label=labels[step], ms=4)
+            ax.plot(gm, N[:, g, 3], "k--", lw=1, label="Gaussian noise, every step")
+            ax.axhline(1, color="grey", lw=0.8)
+            ax.set_xlabel(r"$G$ [mag]")
+            ax.set_title(title)
+        axes[0].set_ylabel(r"Pairs beyond $3\sigma$ / Gaussian")
+        axes[0].legend(fontsize="small", loc="upper left")
+        axes[0].set_ylim(0, 14)
+        ps.save(fig, "rtl01_tail_sources.pdf", write)
+    rng_of = lambda a: (f"{np.min(a):.1f}", f"{np.max(a):.1f}")       # noqa: E731
+    nums = {}
+    for g, gname in ((0, "Short"), (2, "Long")):
+        for step, sname in enumerate(("Pooled", "Sigma", "Star", "Clean")):
+            nums[f"rtail{sname}{gname}Lo"], nums[f"rtail{sname}{gname}Hi"] = rng_of(D[:, g, step])
+        nums[f"rtailNull{gname}Lo"], nums[f"rtailNull{gname}Hi"] = rng_of(N[:, g, 3])
+    nus = np.array([4, 5, 6, 8, 10, 12, 15, 20, 25, 30, 40, 60, 100])
+    mc = np.random.default_rng(0)
+    ref = []
+    for nu in nus:          # a pair of Student-t epochs: its tail share beyond 3 core widths, over a Gaussian's
+        d = mc.standard_t(nu, 2_000_000) - mc.standard_t(nu, 2_000_000)
+        ref.append(np.mean(np.abs(d) > 3 * 1.4826 * np.median(np.abs(d))) / TAIL_GAUSS)
+    nu_of = lambda x: np.exp(np.interp(-np.log(x), -np.log(ref), np.log(nus)))      # noqa: E731
+    for g, gname in ((0, "Short"), (2, "Long")):
+        nu_g = nu_of(D[:, g, 3] / N[:, g, 3])          # the data's excess over the null at the last step
+        nums[f"rtailNu{gname}Lo"], nums[f"rtailNu{gname}Hi"] = f"{nu_g.min():.0f}", f"{nu_g.max():.0f}"
+        for r, v in zip(res, nu_g, strict=True):
+            r.setdefault("nu_equivalent", {})[gname.lower()] = float(v)
+    pooled = nu_of(D[:, :, 0].min(axis=1)), nu_of(D[:, :, 0].max(axis=1))
+    nums["rtailNuPooledLo"], nums["rtailNuPooledHi"] = f"{pooled[1].min():.0f}", f"{pooled[0].max():.0f}"
+    (out_dir / "tail_sources.json").write_text(json.dumps(res, indent=1))
+    out = np.array([r["outlier_share"] for r in res]) * 100
+    nums["rtailOutlierLo"], nums["rtailOutlierHi"] = f"{out.min():.2f}", f"{out.max():.2f}"
+    nums["rtailOutlierNull"] = f"{100 * max(r['outlier_share_null'] for r in res):.3f}"
+    nums["rtailStars"] = f"{max_stars:,}".replace(",", "\\,")
+    support.replace_numbers("rtail", nums)
+    return {"bins": res, "numbers": nums}
+
+
 def sigma_term_diagnostics(write: bool = True) -> dict:
     """rsg01: what the day-scale excess at G ≈ 11 is made of (PLAN T1.30 (i.1); DR4 book, "The day scale at G ≈ 11").
     Quiet stars (unflagged, BP − RP < 1.8, held-out sky out, the drift removed); an epoch is large when its σ is over
@@ -2954,6 +3117,8 @@ if __name__ == "__main__":
         renormalisation_test_figures()
     elif sys.argv[1:2] == ["renormalisation-bump"]:     # the day-scale excess at G ≈ 11: the stars' or the instrument's
         renormalisation_bump()
+    elif sys.argv[1:2] == ["tail-sources"]:             # rtl01: where the pairs' heavy tails come from
+        print(json.dumps(tail_sources()["numbers"], indent=1))
     elif sys.argv[1:2] == ["sigma-term-diagnostics"]:   # rsg01: what the G ≈ 11 day-scale excess is made of
         sigma_term_diagnostics()
     elif sys.argv[1:2] == ["noise-parts-figures"]:   # rnp01, rnp02: the noise-parts prototype read
