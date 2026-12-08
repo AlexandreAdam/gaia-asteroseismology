@@ -1572,7 +1572,7 @@ is wrong: each is right at its own lags.
 \begin{figure}[htbp]
 \centering
 \drbFigure{0.75}{ren03_noise_against_lag_sketch}
-\caption{ren03, a sketch of equation~\ref{eq:drb_lag_parts} (not data). It shows the noise beyond the reported error
+\caption{ren03, a sketch of equation~\ref{eq:drb_lag_parts} (not data). It shows the extra variance per epoch beyond the reported error
 against the time between two epochs. Blue, the white part, the same at every lag. Orange, a slow part, which cancels in pairs closer than its
 time scale. Red, the offset between the fields, added only where the two epochs are in different fields (106.5 and
 253.5\,min). Our $j_0^2$ is the floor; Gaia's $a^2$ is about the level at long lags.}
@@ -1619,7 +1619,9 @@ rise over months is a different matter (below).
 \begin{figure}[htbp]
 \centering
 \drbFigure{0.75}{ren08_day_scale_excess}
-\caption{ren08, the quiet stars' noise beyond the reported error against $G$: pairs 0.3--3\,d apart with every epoch (red)
+\caption{ren08, the quiet stars' extra scatter per epoch against $G$: the scatter Gaia's reported errors do not
+account for, $\sqrt{X}$ with $X=\tfrac12\mathrm{Var}(y_j-y_i)-\tfrac12(\sigma_i^2+\sigma_j^2)$ over a star's pairs of
+epochs (the median over stars), pairs 0.3--3\,d apart with every epoch (red)
 and with only the epochs of $\sigma<1$\,ppt (blue), and pairs 1.8\,h apart (grey). The peak at $G\approx11.3$ is carried
 by the large-error epochs.}
 \end{figure}
@@ -1627,7 +1629,7 @@ by the large-error epochs.}
 \begin{figure}[htbp]
 \centering
 \drbFigure{0.75}{ren04_quiet_noise_against_lag}
-\caption{ren04, the quiet stars' noise beyond the reported error, $\sqrt{X(\tau)}$ (equation~\ref{eq:drb_lag_x}), over
+\caption{ren04, the quiet stars' extra scatter per epoch beyond the reported error, $\sqrt{X(\tau)}$ (equation~\ref{eq:drb_lag_x}), over
 Gaia's added error $a/F$, against the time between the two epochs, by $G$. At 1.8\,h each star's offset between the
 fields is removed; at 253.5\,min it is not. The dotted line is Gaia's $a$.}
 \end{figure}
@@ -1701,7 +1703,7 @@ Part of their noise may be their own.
 \begin{figure}[htbp]
 \centering
 \drbFigure{1}{ren06_red_dwarf_pilot}
-\caption{ren06, the white noise beyond the reported error at 1.8\,h against observed colour: quiet stars (no signal;
+\caption{ren06, the extra white scatter per epoch beyond the reported error at 1.8\,h against observed colour: quiet stars (no signal;
 green) beside the giants (red), by $G$. The giants come from \texttt{dr4-short-lag-v2} (8 of its 32 files), the quiet
 stars from \texttt{dr4-campaign-v0/quiet}; the held-out sky is left out of both.}
 \end{figure}
@@ -1733,7 +1735,7 @@ part of it), would remove the degeneracy without choosing between $s$ and $j$.
 \begin{figure}[htbp]
 \centering
 \drbFigure{0.8}{ren07_noise_against_sigma}
-\caption{ren07, the noise beyond the reported error at 1.8\,h against the reported $\sigma$, the pairs split by quartile of
+\caption{ren07, the extra scatter per epoch beyond the reported error at 1.8\,h against the reported $\sigma$, the pairs split by quartile of
 $\sigma_i^2+\sigma_j^2$, for the quiet stars and the giants. The dotted line is proportional to $\sigma$. Left, $G$
 9.5--10.8: a floor, then a rise. Right, $G$ 11--11.6: proportional to $\sigma$ throughout, the giants' $j=0$ in v1.}
 \end{figure}
@@ -1750,6 +1752,66 @@ the quiet stars' $X(\tau)$, at least where it is not theirs.
 \end{enumerate}
 Gaia's $a$ then becomes a check: our three parts at long lags should add up to it. That is a change to the noise model,
 not a recalibration, and it needs a decision before it goes in.
+
+\section{Why the excess peaks at about a day at $G\approx11$ (2026-12-07)}\label{sec:drb_day_scale}
+For quiet stars at $G\approx11$--11.6, epochs one to a few days apart differ by more than Gaia's errors allow, more
+than pairs 1.8 hours apart and more than pairs months apart (ren04, ren08); no other magnitude shows such a peak.
+This section gathers what we know of it, the likely cause, and what is not yet understood. The quiet stars' epochs
+here have the common dimming windows taken out: the quiet epochs file keeps them (1.4\,\% of its epochs), and the
+analyses before 2026-12-07 had them in. Taking them out leaves the peak (ren08) and narrows the excess in $G$
+(below).
+
+\paragraph{What we know.} An epoch is \emph{large} below when its reported $\sigma$ is over twice its star's median
+(code: \code{sigma\_term\_diagnostics} in study 124; Figure~\ref{fig:rsg01}).
+\begin{enumerate}
+\item \textbf{It is the instrument's, not the stars'.} It sits in a narrow range of $G$, is the same for blue and red stars
+(\rbumpPeakBlue{} and \rbumpPeakRed\,ppt at the peak), and is there in stars with no signal of their own.
+\item \textbf{It lives in the epochs Gaia itself measured badly.} Without the epochs of $\sigma>1$\,ppt the peak goes,
+\rbumpSmallLo--\rbumpSmallHi\,ppt at every $G$ (ren08, blue). At $G$ \rbumpPeakG{} \rbumpBigPeak\,\% of epochs have
+$\sigma>1$\,ppt, against \rbumpBigFaint\,\% at the faint end; \rsigPLarge\,\% are large at $G$ 11.1--11.5.
+\item \textbf{The large epochs come in runs.} One large epoch makes another within the next few days
+\rsigCondDay{} times as likely as chance, fading to \rsigCondLong{} beyond a month. They are more
+common in the following field of view than in the preceding one (\rsigFovFol\,\% against \rsigFovPre\,\% at $G$
+11.1--11.5); the ratio is smallest, under 2, at the peak, grows to 3--6 on either side, and falls to 1 by $G=12.5$,
+where few epochs are large in either field: the two fields of view are not affected alike.
+\item \textbf{Within a run they step together.} Two large epochs of a star a few days apart are offset the same way: their
+residuals share \rsigCovLLDay\,ppt$^2$ at 0.3--3\,d (\rsigCovSSDay\,ppt$^2$ for two well-measured epochs), a common step of a few
+ppt, fading over about \rsigEll\,d. Its sign changes from run to run (only \rsigSameSign\,\% of a star's pairs of runs share
+it). Different stars on the same day and in the same field share only a little of it: \rsigCross\,ppt$^2$ against
+\rsigCrossNull{} $\pm$ \rsigCrossNullSd{} with the stars' dates shuffled. The step is mostly each star's own.
+\end{enumerate}
+
+\paragraph{The likely cause.} Between $G\approx11$ and 12 Gaia reads bright stars in different configurations: shorter
+integrations (TDI gates) and different readout windows (the literature review's draft, \texttt{literature\_calibration.tex},
+\S\,``The feature at $G\approx11$--11.5''). The configuration is chosen at each transit from a rough magnitude measured on board by the Sky
+Mapper, which scatters by tenths of a magnitude, so a star near a threshold is read one way on some transits and the
+other way on the rest. Each configuration is calibrated apart (DR4 solves the calibration per day, per field of view,
+CCD row, gate and window), so the star's flux steps by a few ppt when the configuration changes, and those transits
+carry larger reported errors. The runs fit Gaia's scanning: a star is seen several times within a few days with
+nearly the same geometry, so a bias in the on-board magnitude persists through the visit. Each telescope has its own
+Sky Mapper, which fits one field of view being affected more than the other.
+
+\paragraph{Why the peak sits at a day: half understood.} Pairs hours apart are often in the same state, so the step
+cancels in their difference. Pairs a day or more apart catch the star in different states, so the step shows. What is
+not explained yet is why the excess falls back beyond about 10 days: a step that switches on and off at random would
+leave it high at every long lag. Either something re-anchors the level between visits, or the peak comes partly from
+how Gaia's visits sample these runs. A split of the excess by kind of pair (both epochs well measured, one of each,
+both badly; same telescope or not) is dominated by outliers when taken as a mean, and does not settle it.
+
+\paragraph{What it means for the noise model.} The answer chooses the term (PLAN T1.30 (i)): if the step is real, a slow
+noise switched on by $\sigma$, $c_i=g(\sigma_i)\,h(t_i)$ with $h$ correlated over a few days and separate per field of view;
+if the peak is a sampling effect, only the white noise's dependence on $\sigma$ (MW). Whether a flag in DR4's per-CCD
+processing marks the configuration directly is to be checked on the cluster (the raw rows are not on the laptop); our
+own flag bits do not mark the large epochs.
+
+\begin{figure}[htbp]
+\centering
+\drbFigure{1}{rsg01_day_scale_anatomy}
+\caption{rsg01, what the day-scale excess at $G\approx11$ is made of (quiet stars, the common windows taken out). Left,
+$G$ 11.1--11.5: the residuals shared by two epochs of a star against the time between them, for two large-$\sigma$
+epochs (red), one of each (orange) and two well-measured ones (blue); points at 0.05\,ppt$^2$ are zero or below. Right, the share of large-$\sigma$ epochs against
+$G$ in each field of view.}\label{fig:rsg01}
+\end{figure}
 
 \section{Do blends make the noise? (2026-12-07)}\label{sec:drb_blending}
 The giants are bright and rare on the sky; subgiants and dwarfs at the same $G$ are nearer and more often blended with a
@@ -1863,7 +1925,9 @@ renormalisation corrects it and where it does not (short lags, colour, the quart
 Expected from Section~\ref{sec:drb_lag}: the published errors too narrow everywhere, the renormalised ones right at long
 lags and too wide at short ones, ours near 1 at every lag.
 
-\paragraph{What the prototype found (2026-12-08).} \texttt{dr4-noise-parts-proto-v0} ran the giants' 6 tasks and 4 of
+\paragraph{What the prototype found (2026-12-08).} \emph{The quiet stars' numbers below were fitted with the common
+dimming windows in (1.4\,\% of their epochs; Section~\ref{sec:drb_day_scale}); they are to be redone with
+\texttt{dr4-noise-parts-quiet-v1}, which takes them out. The giants' epochs had none.} \texttt{dr4-noise-parts-proto-v0} ran the giants' 6 tasks and 4 of
 the 8 quiet bins; the other 4 (\rnpGA{} and 11--12) ran out of their hour, because the fit with two slow terms ran off
 ($\kappa\to\infty$, $\ell\to\infty$) and each bootstrap refit of it crawled to the optimiser's limit. They ran again in
 \texttt{dr4-noise-parts-proto-v0-rerun}, with $\ell$ bounded and only the one-term fit bootstrapped. The fit with two slow
@@ -1937,6 +2001,119 @@ change nothing in $\nu_{\max}$. The ablation planned next (PLAN T1.31) runs the 
 from Gaia's published errors alone and the renormalised errors alone up to the full model, on injections over a grid
 of S/N (nulls included, for the false detections the template makes at low S/N) and on the pilots' giants. Expected:
 at high S/N the calibration matters little; at low S/N it matters most.
+
+\section{The noise model in detail, and how $z$ is computed (2026-12-07)}\label{sec:drb_noise_detail}
+Section~\ref{sec:drb_calibration_run} gave the model in a line. This section writes it out: what each part is, which
+data fit it, the distribution each fit assumes, how a model is judged on stars it did not see, and what is still
+fitted on epochs the common windows should have removed.
+
+\paragraph{The model of one star's epochs.} Epoch $i$ of a star, in relative flux, is
+\begin{equation}
+y_i=\mu+d(t_i)+o_{F(i)}+c(t_i)+n_i+\text{(the star's own signal)},
+\end{equation}
+\begin{itemize}
+\item $\mu$, the star's mean, a free parameter of each star;
+\item $d(t)$, the drift: one curve in time shared by every star, in 30-day bins, fitted by the instrument fit on the
+quiet stars and subtracted before anything else;
+\item $o_F$, an offset per field of view $F$ (Gaia has two telescopes): $o_1-o_2$ is drawn per star with spread
+$\tau_o$, so two epochs in the same field share it and two epochs in different fields do not;
+\item $c(t)$, the slow noise: a random walk pulled back to zero (an Ornstein--Uhlenbeck process) with amplitude $\kappa$
+and memory $\ell$, covariance $\kappa^2e^{-|t_i-t_j|/\ell}$; per bin of $G$, measured on the quiet stars;
+\item $n_i$, white noise with variance $\sigma_i^2+W(\sigma_i;G,C)$: Gaia's published error and an excess $W$ that is a free
+curve in $\sigma$ (MW: $\ln W$ linear by pieces in $\ln\sigma$, four knots at the 5, 35, 65 and 95\,\% quantiles of $\sigma$),
+per bin of $G$ and colour $C$; measured on the giants' 1.8-hour pairs.
+\end{itemize}
+Then, on top of this Gaussian model, \textbf{rare outliers}: each epoch is, with probability $\varepsilon$, drawn instead from
+a Cauchy centred on the model with width $\max(10\sigma_i,0.1)$ (\code{instrument\_model.likelihood\_instrument}, lab notebook
+A37). The Gaussian part says how wrong a normal epoch is; the Cauchy says that a few epochs are wrong by any amount, and
+costs them only about the logarithm of their size, so one wild epoch cannot pull $\nu_{\max}$.
+
+\paragraph{Before any fit: the common windows.} Five stretches of time in which every star dims together, and the bright
+stars' scatter window, are dropped (\code{observations.common\_dimming.in\_common\_windows}, version \texttt{dr4-w1}). The
+giants' clean files never had them. The quiet stars' epochs file kept them (1.4\,\% of its epochs); every reader of it
+now drops them: the local analyses of study 124, the \code{quiet-noise-parts} task, and, from 2026-12-07,
+\code{instrument-fit} itself (\code{--keep-common-windows} to keep them; the summary counts what was dropped). Fits made
+before then still have them in: the quiet stars' instrument \texttt{bright-v0}, which is the base of the instrument in use
+(\texttt{giants-v1}: the giants' floor on top of it, the floor itself clean), \texttt{dr4-quiet-refit-v0}, and the quiet bins
+of the prototype. All need a refit (below).
+
+\paragraph{How the parts are fitted: pairs of epochs.} Take two epochs $i$, $j$ of one star, the drift removed, and their
+difference $D=y_j-y_i$. The mean $\mu$ cancels, so no star parameter is fitted. For a quiet star (no signal of its own)
+the model above gives
+\begin{equation}
+\mathrm{Var}\,D=\underbrace{\sigma_i^2+\sigma_j^2+W_i+W_j}_{\text{white}}
++\underbrace{2\kappa^2\big(1-e^{-\tau/\ell}\big)}_{\text{slow}}+\underbrace{2\tau_o^2\,p_\times}_{\text{fields}},
+\qquad \tau=|t_j-t_i|,
+\end{equation}
+since the slow part's variance is $2\kappa^2$ minus twice its covariance, and the field offsets differ only when the two
+epochs are in different fields, with probability $p_\times$: 1 or 0 where both fields are known (an epoch with a partner
+106.5 minutes later is in the preceding field, one with a partner 106.5 minutes earlier in the following), $\frac12$
+otherwise. The three parts grow differently with $\tau$: the white part not at all, the slow part from 0 to $2\kappa^2$
+over $\ell$, the fields' part only at 1.8\,h where the two fields alternate. So the profile of $\mathrm{Var}\,D$ against $\tau$
+separates them. In the quiet stage's prototype the white part was the simpler $s(\sigma_i^2+\sigma_j^2)+2j^2$; $W$ comes from
+the giants, whose 1.8-hour pairs barely see their oscillations or the slow part.
+
+The pairs are fitted with a \textbf{Student-t} of $\nu$ degrees of freedom whose variance is $\mathrm{Var}\,D$, $\nu$ fitted
+(\rnpNuLo--\rnpNuHi{} across the quiet bins). This is a composite likelihood: pairs that share an epoch are not
+independent, so the fit's own curvature understates the errors; they come instead from a bootstrap over stars
+(\code{noise\_parts.bootstrap\_parts}).
+
+\paragraph{How $z$ is computed.} A model is judged on the stars it did not fit (half of each bin's stars, by a hash of
+the source\_id; the held-out sky is never used).
+\begin{enumerate}
+\item For every pair of epochs of a held-out star, the drift removed: $D=y_j-y_i$, its lag $\tau$, both $\sigma$, $p_\times$.
+\item The model's predicted variance of $D$, from the equation above with that model's parameters. The two error models
+use it with parts set to zero: Gaia's published errors, $\sigma_i^2+\sigma_j^2$; the renormalised errors,
+$\sigma_i^2+\sigma_j^2+2a(G)^2$ with $a(G)$ Gaia's table (\code{observations.gaia\_renormalisation}). Our white part alone
+sets $\kappa=\tau_o=0$.
+\item $z=D/\sqrt{\mathrm{Var}\,D}$. If the model is right, $z$ has mean 0 and variance 1 whatever the lag, $\sigma$ or colour.
+\item The pairs are grouped by lag (eleven bins from 1.4\,h to 8 years; \code{noise\_parts.LAG\_EDGES}) and, at short
+($<0.3$\,d) and long ($>30$\,d) lags, by quartile of $\sigma$ and by colour. In each group with at least 50 pairs, three
+numbers (\code{z\_by\_lag}): $\mathrm{Var}\,z$ over the pairs with $|z|<5$ (the clip keeps a handful of wild pairs from
+setting it); the core width $(1.4826\,\mathrm{median}|z|)^2$, which is 1 for a unit Gaussian and ignores the tails; and the
+share of $|z|>3$, 0.27\,\% for a Gaussian.
+\item \textbf{The Gaussianised $u$.} Our model says $z$ is a Student-t with $\nu\approx4$--7, not a Gaussian. Such a $z$,
+clipped at 5, has a variance below 1 even when the model is exactly right, so $\mathrm{Var}\,z$ cannot compare our model with
+the Gaussian error models. Each $z$ is therefore passed through its own model's distribution and back through a Gaussian's:
+$u=\Phi^{-1}\!\big(F_\nu(z)\big)$, $F_\nu$ the unit-variance Student-t (for the two error models $F$ is the Gaussian, and
+$u=z$). Under a calibrated model of either kind $u$ is a standard normal: $\mathrm{Var}\,u=1$, core 1, and 0.27\,\% beyond 3.
+Figures rnp01 and rnp02 show $\mathrm{Var}\,u$.
+\end{enumerate}
+On the giants the same is done at 1.8\,h only (beyond, their oscillations enter $D$), with a Gaussian model and so $u=z$.
+The extra scatter per epoch of ren08 is a different, model-free number from the same pairs:
+$\sqrt X$ with $X=\frac12\mathrm{Var}\,D-\frac12(\sigma_i^2+\sigma_j^2)$, no model fitted.
+
+\paragraph{Student-t or Cauchy: two different jobs.} The two distributions are not rivals for the same place:
+\begin{center}
+\begin{tabular}{lll}
+\hline
+fit & distribution & of what \\
+\hline
+the pair fits (\code{noise\_parts}, \code{quiet-noise-parts}) & Student-t, $\nu$ fitted (4--7) & every pair difference $D$ \\
+the instrument fit (\code{instrument-fit}) & Gaussian $+\,\varepsilon$ Cauchy & each epoch: rare outliers \\
+every star's likelihood (grid, network, EM) & Gaussian $+\,\varepsilon$ Cauchy & each epoch: rare outliers \\
+\hline
+\end{tabular}
+\end{center}
+The Cauchy component was chosen over a broad Gaussian (lab notebook A29, A37: it fixed study 35's failing star, whose one foreign
+transit at 58 times the flux the broad Gaussian could not absorb), and it is defined once
+(\code{instrument\_model}, 2026-12-05), so every per-star likelihood and the instrument fit share it. The pair fits' Student-t
+is a device to fit the variance of $D$ without letting outlier pairs set it. What it found is a fact about the noise:
+$\nu\approx4$--7 means the pairs are heavier-tailed than a Gaussian throughout, not only in a few outliers. \textbf{Whether
+the per-star likelihood should be a Student-t too has not been tested.} We never compared the two in one likelihood
+(decision point DP17, open since 2026-11-11); the held-out $u$ says only that our parts are calibrated \emph{under} a
+Student-t. They are close relatives: a Student-t is a Gaussian whose variance is itself random, and the mixture with a
+Cauchy is a Gaussian that is sometimes replaced by a very wide distribution. The test is the ablation (PLAN T1.31): the
+star's likelihood with the Gaussian $+$ Cauchy mixture against a Student-t of fitted $\nu$, on injections and on the
+pilots' giants, with $\nu$ from the pair fits.
+
+\paragraph{What remains before the refit.} (1) The quiet stage again with the windows out,
+\texttt{dr4-noise-parts-quiet-v1}, 8 tasks of up to 2\,h on \texttt{genx}; ready. (2) The choice of the term for the day scale
+at $G\approx11$ (Section~\ref{sec:drb_day_scale}; PLAN T1.30 (i)), which waits on DR4's per-CCD flags (a cluster task to
+write). (3) The quiet stars' instrument refitted with the windows out (\texttt{instrument-fit}, now dropping them), and
+the giants' floor on it. (4) The full noise model wired into the per-star likelihood (MW's curve, the slow kernel with
+$\kappa,\ell$ per $G$; the field offsets are already there), with its tests. (5) The network retrained on simulations with
+the new noise. Steps 1 and 3 can run now; 4 and 5 are the bulk of the work.
 
 \section{What DR4 itself says of the stars that are not quiet (study 111)}\label{sec:drb_dr4_flags}
 Study 108 found \drbCatStars{} of the quiet stars not quiet; study 111 looked each of them up in DR4's own tables on the

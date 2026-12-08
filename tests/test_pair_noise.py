@@ -356,3 +356,18 @@ def test_study_124_noise_parts_rerun_takes_only_the_timed_out_bins(monkeypatch):
     assert st.config["bins"] == "0,2,3,4" and st.count == 4 and st.config["g_edges"] == s124.NOISE_PARTS_G
     assert st.resources["partition"] == "genx" and st.resources["cpus_per_task"] == 1
     assert st.resources["time"] != "TIME"
+
+
+def test_study_124_quiet_v1_drops_the_common_windows(monkeypatch):
+    import importlib.util
+    from pathlib import Path
+    monkeypatch.setenv("STUDY124_RUN", "noise-parts-quiet")
+    spec = importlib.util.spec_from_file_location("s124", Path(__file__).parent.parent / "studies" /
+                                                  "124_giants_white_noise.py")
+    s124 = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(s124)
+    run = s124.run(False)
+    (st,) = run.stages
+    assert run.name == "dr4-noise-parts-quiet-v1" and st.config["windows"] == "dr4-w1"
+    assert st.count == len(s124.NOISE_PARTS_G.split(",")) - 1 and "bins" not in st.config
+    assert st.resources["partition"] == "genx" and st.resources["cpus_per_task"] == 1

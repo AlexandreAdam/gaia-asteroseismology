@@ -1518,6 +1518,52 @@ design document. Every remedy counts only if its rows of study 07 return to the 
       stage, EM, the law, the held-out check), the law recovered within its errors.
     - [ ] (h) **The full run**, on the frozen inputs (`dr4_inputs`: thermometer, quality flags v2, giants-v2, the
       network, the prior).
+    - [ ] (i) **A σ-tied term for the day scale at G ≈ 11** (**added 2026-12-08**, your call: "plan the σ-tied term for
+      the G≈11 day scale"). The prototype (`dr4-noise-parts-proto-v0`, DR4 book "What the prototype found") left one
+      miscalibration: at G 11–11.6, pairs 0.3–3 d apart have held-out Var u up to 1.26 under our three parts (2.48
+      renormalised). What we know: it goes away without the epochs of σ > 1 ppt, which come in runs of days (2.4× chance,
+      ren08); it is the same for blue and red stars; there the noise grows ∝ σ with no floor (s ≈ 4.8). The stationary
+      second kernel failed (degenerate), as it must for a noise that switches on with σ. Likely cause (DR4 book's literature
+      draft, `literature_calibration.tex` § G ≈ 11): gates and window classes switch between G 11 and 12, chosen per
+      transit from the Sky Mapper's on-board magnitude, which scatters by tenths of a magnitude; each configuration is
+      calibrated apart, per day. A star near a threshold is read in one configuration on some transits and another on
+      the rest, its flux stepping between them. Why the steps last days is the open point: a visit's transits share a
+      scan angle (so perhaps a bias in the on-board magnitude), and the calibration units are solved per day.
+      - [ ] (i.1) **Diagnostics first** (**(a)–(d) done 2026-12-07**, `sigma-term-diagnostics`, numbers `rsig`, rsg01, DR4
+        book § "Why the excess peaks at about a day": a shared step within runs of large-σ epochs, ~10 d, mostly per star,
+        sign changing between runs, more in the following field; (e) open, a cluster task) (laptop, minutes; quiet stars at G 10.8–11.8 in 0.1 mag steps, held-out sky out;
+        study 124): (a) **level or scatter**: the residuals' covariance E[r_a r_b] against lag for pairs of large-σ
+        epochs, mixed pairs and small-σ pairs. A positive covariance between large-σ epochs within a run means a step in
+        level shared over the run; none means more scatter only. (b) **Per star or common in time**: do large-σ epochs of
+        different stars fall on the same dates (a calendar-time event, to model as time windows like the common dimming)
+        or independently (a per-star term)? (c) **What sets a run**: run lengths against Gaia's visit structure, the scan
+        angle and the field of view; does the step's sign repeat within a star (one fixed offset per configuration) or
+        change from run to run? (d) **Where**: the excess against G in 0.1 mag steps, to compare with the gate and window
+        thresholds (Gate09/10 at G ≈ 11, WC0A/0B at 11.5). (e) **A configuration flag**: DR4's per-CCD
+        `phot_ccd_proc_flags` (all 12 CCDs, every bit), `g_n_obs` and the saturation bit against σ on the raw rows of
+        the pilots' stars: if a bit marks the configuration, the term uses the flag, not σ.
+      - [ ] (i.2) **The candidate terms**, chosen by (i.1), each a term of the pair variance and of the star's covariance:
+        - T1, **a slow noise switched on by σ**: c_i = g(σ_i) h(t_i), h a unit Ornstein–Uhlenbeck process (ℓ_d ~ days),
+          g(σ) = κ_σ (σ/σ_ref)^γ or κ_σ max(0, σ − σ₀); Cov = D K D with D = diag g(σ), still quasiseparable (cost linear
+          in the epochs), and in pairs Var(d) gains g_i² + g_j² − 2 g_i g_j e^{−τ/ℓ_d}. If (a) finds a level step.
+        - T2, **an offset per configuration**: like the field offsets, a nuisance column per star for the epochs in
+          the other configuration (flag from (e), or σ above a cut by G), prior width τ_c. If (c) finds the sign repeats
+          within a star.
+        - T3, **time windows**: if (b) finds the runs common in calendar time, the dates inflated or masked (as the common
+          dimming), not a per-star term.
+        - T0, **nothing new**: s(σ) already takes the scatter; if (a) finds no shared step, the day-scale bump is a
+          sampling effect of the large-σ runs and MW's σ dependence alone is the fix (check: MW in place of s σ² + j² in
+          the quiet stars' white part).
+        `star_pairs` must return each epoch's σ (today only σ_i² + σ_j²).
+      - [ ] (i.3) **The fit and its checks**: a cluster run (study 124, genx, sized by one timed task), G 10.8–11.8 in fine
+        bins plus one bin each side as controls; on half the stars the parts with and without the new term, on the
+        other half held-out Var u by lag, σ quartile and colour, and held-out log-likelihood; an injection of the term
+        on real times and σ, recovered. **Go**: Var u at 0.3–3 d within 1 ± 0.1 at G 11–11.6 with the term, nothing
+        worse in the control bins, held-out log-likelihood up; else T0 and the excess recorded as a known limit.
+      - [ ] (i.4) **The giants**: the term is the instrument's, so it carries over from the quiet stars, fixed by G (and the
+        flag, if any); check on the giants' pairs at 1.8–6 h by σ (their signal is too slow to matter there) and in the
+        pilot fits' predictive check at G ≈ 11. Then into the likelihood (one more quasiseparable term, or one nuisance
+        column) and the simulator, before the retraining (e).
   - [ ] **T1.31 The noise model's ablation: which effects matter, and at what S/N** (**added 2026-12-07**, your call, to
     plan after `dr4-noise-parts-proto-v0` is read: "an ablation test where we run an inference on injected spectrum,
     and on real data, with the various likelihood we have, with certain effects turned on/off, to see which ones are
@@ -1532,6 +1578,10 @@ design document. Every remedy counts only if its rows of study 07 return to the 
         L2 + the field-of-view offsets (`object_nuisance.fov_offsets`); L3 + the slow instrumental kernel (κ, ℓ by G);
         L4 + the drift; then each of the outlier mixture, the blend columns and the sky term η on and off one at a time
         on the fullest model, and the noise term the template carries for its own model error (A66).
+      - **The outlier distribution** (added 2026-12-07, Alexandre: "do all models use the student-t instead of Cauchy, if
+        we found it was better"): the per-star likelihood's Gaussian + ε Cauchy (A37, the instrument fit's too) against a
+        Student-t throughout with ν from the pair fits (3.8–7.0 by G). The pair fits found the pair differences heavy-tailed
+        throughout, but the two have never been compared in one likelihood (DP17, open).
     - [ ] (b) **Injections** on real DR4 epoch times and errors (giants' cadences), signals from the simulator (granulation
       and oscillations, known ν_max, Δν, A) **plus the noise drawn from the fullest model** (and from the quiet stars'
       own residuals as a model-free check), on a grid of S/N from below the per-star limit (S/N < 1) to the bright end;
@@ -2120,6 +2170,7 @@ The *Forward constraints* section of [design/M1_core_objects.md](design/M1_core_
 | 2026-12-07 | T1.30 (a)–(c): **the 6 h pairs in v1's fit task** (your words: "include it in the campaign"; "let's just call it the 6h pair"): M5 on them per bin and per injection, the FoV check reading them; locally on all 25 bins f −0.24 to +0.30 (errors ~0.02), falling with colour | (this commit) |
 | 2026-12-07 | T1.30 (a)–(c): **the 6 h pairs in the DR4 book** (your words: "write the 6h pairs into the book now"): §"The two fields of view: the 6 h pairs" (Eqs. for the pair and its variance, why not model-free or quadratic, nsc06, numbers `nsh`, f by colour, what it would mean), and v1's fixes; not yet established until v1's injections | (this commit) |
 | 2026-12-07 | T1.30 (a)–(c): **v1 read, the quiet refit read, Gaia's renormalisation, experiment 2 built** (your words: "plot the results from the last round of experiments", "plot all the relevant quantities in the book", "run the extinction split", "that should be running on the cluster"): v1 rejected (2 of 13), held-out var z 1.00–1.03 in every bin, fits unchanged, C3's tails and C5's bias remain; the 6 h pairs' f unbiased on injections, colour-ordered on the data (the telescopes); the quiet stars' j₀ unchanged without binaries and blends. DR4 book: §"The second campaign, v1" (nsv01–nsv04, numbers `nsv`), the quiet refit (gwn08, gwn09, `gwj`, `gwr`), §"Gaia's own error renormalisation" (ren01, ren02, `ren`: DPAC's added error 1.8× our quiet j₀, colour-blind). Experiment 2: `short-lag-luminosity --split a0` (`short_lag.fit_by_extinction`, `extinction_colour_excess`), study 124 `dr4-short-lag-extinction-v0`, figure gwn10 after the fetch; a test. Runbook rows. |
+| 2026-12-07 | T1.30 (i): **the common windows dropped by every quiet-star reader, the day-scale diagnostics, the noise model written out** (your words: "mask and redo", "put this explanation in the dr4 book", "describe again in detail the new model"): the quiet epochs file kept the windows (1.4 %); study 124's readers (`QuietEpochs`), `quiet-noise-parts --windows` and now `instrument-fit` (`--keep-common-windows` to keep; `windows_dropped`) drop them; laptop analyses redone (every number within 4 %); `dr4-noise-parts-quiet-v1` planned; `sigma-term-diagnostics` (numbers `rsig`, rsg01); DR4 book §§ "Why the excess peaks at about a day" and "The noise model in detail, and how z is computed" (Student-t in the pair fits, Gaussian + Cauchy in the likelihood, never compared: T1.31's new outlier arm); ren03–ren08 relabelled "extra scatter per epoch" | (this commit) |
 
 ## Parking lot
 Ideas not yet scheduled:

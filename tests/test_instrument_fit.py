@@ -164,3 +164,29 @@ def test_the_task_writes_the_map_and_the_check(tmp_path, monkeypatch):
                                         hold_out_sky="test")
     s = json.loads((tmp_path / "out" / "fit-held" / "summary.json").read_text())
     assert s["held_out"] == 5 and s["stars"] == stars.source_id.size - 5
+
+
+def test_the_task_drops_the_common_windows_a_file_kept(tmp_path):
+    import json
+
+    from gaia_asteroseismology.observations.common_dimming import (
+        CURRENT_WINDOWS,
+        TIME_TO_BJD,
+        in_common_windows,
+    )
+    from gaia_asteroseismology.tasks import get_task
+    from gaia_asteroseismology.tasks.registry import TaskContext
+    stars, _ = simulate(per_pixel=20, seed=3)
+    t = np.array(stars.t, float)
+    t[:, 0] = 7153.0 - TIME_TO_BJD               # inside dr4-w0's and dr4-w1's May 2015 window: the file "kept" them
+    np.savez(tmp_path / "epochs.npz", source_id=stars.source_id, G=stars.G, bp_rp=stars.colour, y=stars.y,
+             sigma=stars.sigma, mask=stars.mask, t=t)
+    for name, keep in (("drop", False), ("keep", True)):
+        get_task("instrument-fit").function(TaskContext("r", name, 0, 1, tmp_path / "out"), iterations=1,
+                                            epochs=str(tmp_path / "epochs.npz"), no_scale_check=True,
+                                            keep_common_windows=keep)
+    drop, keep = (json.loads((tmp_path / "out" / n / "summary.json").read_text()) for n in ("drop", "keep"))
+    expected = int((np.asarray(stars.mask) & in_common_windows(t)).sum())
+    assert drop["windows_dropped"] == expected >= int(np.asarray(stars.mask)[:, 0].sum()) > 0
+    assert drop["common_windows"] == CURRENT_WINDOWS and keep["common_windows"] == "kept"
+    assert keep["windows_dropped"] == 0

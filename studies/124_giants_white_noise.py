@@ -135,6 +135,8 @@ def run(local: bool = False):
         return noise_scale_run(local, NOISE_SCALE_V1)
     if os.environ.get("STUDY124_RUN") == "quiet-refit":
         return quiet_refit_run(local)
+    if os.environ.get("STUDY124_RUN") == "noise-parts-quiet":
+        return noise_parts_quiet_run()
     if os.environ.get("STUDY124_RUN") == "noise-parts-rerun":
         return noise_parts_rerun()
     if os.environ.get("STUDY124_RUN") == "noise-parts":
@@ -261,6 +263,23 @@ NOISE_SCALE_V1 = "dr4-noise-scale-v1"  # the same with z from E[V] and the likel
 QUIET_FLAGS = "dr4-quiet-flags-v0"     # the quiet stars' binary and blend flags (2026-12-06)
 QUIET_FLAGS_CHECK = "dr4-quiet-flags-check"
 QUIET_IDS = "dr4-campaign-v0/quiet/epochs.npz"          # the 309 638 quiet stars bright-v0's instrument fit read
+
+
+class QuietEpochs:
+    """The quiet epochs file (``QUIET_IDS``) with the epochs in the current common windows taken out of ``mask``: the
+    file keeps them (1.4 % of its epochs, cleaned before the windows were widened; found 2026-12-08), and every quiet-star
+    reading here drops them, as the giants' files do. Other keys read through."""
+
+    def __init__(self, path=None):
+        from gaia_asteroseismology.observations.common_dimming import in_common_windows
+        self._f = np.load(path or support.DATA / "runs" / QUIET_IDS)
+        self._mask = self._f["mask"] & ~in_common_windows(self._f["t"])
+        self.files = self._f.files
+
+    def __getitem__(self, key):
+        return self._mask if key == "mask" else self._f[key]
+
+
 MIRROR = "/mnt/home/gaia/ceph/dr4"
 QUIET_FLAG_TABLES = ("All-source/AllSourceAstrometry", "All-source/AllSourceFlags", "Non-single_stars/NssMultiplicity")
 QUIET_FLAG_COLUMNS = ("ruwe", "astrometric_excess_noise", "ipd_frac_multi_peak", "ipd_frac_odd_win",
@@ -463,6 +482,25 @@ NOISE_PARTS_RERUN_BINS = "0,2,3,4"     # the quiet bins that ran out of their ho
 NOISE_PARTS_RERUN_TIME = "02:00:00"
 
 
+NOISE_PARTS_QUIET = "dr4-noise-parts-quiet-v1"   # the quiet stage again, the common windows' epochs dropped (2026-12-08)
+
+
+def noise_parts_quiet_run():
+    """The prototype's quiet stage again on all eight G bins of NOISE_PARTS_G, the epochs in the common windows dropped
+    (``quiet-noise-parts --windows``, default the current version; v0 and its rerun kept them, 1.4 % of the quiet epochs:
+    the quiet epochs file was cleaned before the windows were widened; found 2026-12-08). Same seeds and options
+    otherwise, with the fixes of the rerun (ℓ bounded, the one-term fit bootstrapped, the file written as it goes).
+    8 genx tasks of 2 h (v0's tasks took 34–51 min with both fits bootstrapped; the rerun's 9–36 min)."""
+    from gaia_asteroseismology.tasks import Run, Stage
+    n_g = len(NOISE_PARTS_G.split(",")) - 1
+    return Run(NOISE_PARTS_QUIET, (
+        Stage("quiet", "quiet-noise-parts", {"epochs": QUIET_IDS, "flags": f"{QUIET_FLAGS}/merge",
+                                             "instrument": f"{QUIET_REFIT}/unflagged/instrument.npz",
+                                             "g_edges": NOISE_PARTS_G, "windows": "dr4-w1"},
+              count=n_g, resources={**RES["summary"], "mem": "4G", "time": NOISE_PARTS_RERUN_TIME}),
+    ), description="Study 124: the quiet stars' noise in three parts, eight G bins, the common windows' epochs dropped")
+
+
 def noise_parts_rerun():
     """The quiet stage of ``NOISE_PARTS`` again for the four bins that hit their 1 h limit (2026-12-08; the giants and
     the other four bins completed): ``quiet-noise-parts`` with ``bins`` = NOISE_PARTS_RERUN_BINS, same options and
@@ -487,13 +525,18 @@ NP_WORDS = ("A", "B", "C", "D", "E", "F", "G", "H")
 
 
 def noise_parts_bins() -> list[dict]:
-    """The prototype's eight quiet bins (v0's four and the rerun's four), each with its held-out check gaussianised
+    """The quiet stars' eight bins: ``NOISE_PARTS_QUIET``'s (the common windows' epochs dropped) once fetched, else the
+    prototype's (v0's four and the rerun's four, the windows' epochs in), each with its held-out check gaussianised
     (``noise_parts.gaussianised``): v0's bins ran before that check, so it is rebuilt from their stored fits on the same
     held-out pairs (``quiet_noise.bin_tables``, deterministic in the seed; checked against a rerun bin: the same pairs,
     var z within 0.001), cached in ``data/runs/NOISE_PARTS_RERUN/recheck/``."""
     from gaia_asteroseismology.tasks.quiet_noise import bin_tables, heldout_check
     runs = support.DATA / "runs"
     cache = runs / NOISE_PARTS_RERUN / "recheck"
+    n_bins = len(NOISE_PARTS_G.split(",")) - 1
+    v1 = sorted((runs / NOISE_PARTS_QUIET / "quiet").glob("bin_*.json"))
+    if len(v1) == n_bins:
+        return sorted((json.loads(f.read_text()) for f in v1), key=lambda r: r["bin"])
     out = []
     for run in (NOISE_PARTS, NOISE_PARTS_RERUN):
         for f in sorted((runs / run / "quiet").glob("bin_*.json")):
@@ -502,7 +545,8 @@ def noise_parts_bins() -> list[dict]:
                 c = cache / f.name
                 if not c.exists():
                     _, tab = bin_tables(runs / QUIET_IDS, runs / QUIET_FLAGS / "merge",
-                                        runs / QUIET_REFIT / "unflagged" / "instrument.npz", *r["g_range"], r["bin"])
+                                        runs / QUIET_REFIT / "unflagged" / "instrument.npz", *r["g_range"], r["bin"],
+                                        windows="kept")      # as v0 ran: the common windows' epochs in
                     cache.mkdir(parents=True, exist_ok=True)
                     c.write_text(json.dumps(heldout_check(tab, r["parts"])[0], indent=1))
                 r["heldout"] = json.loads(c.read_text())
@@ -614,6 +658,194 @@ def noise_parts_figures(write: bool = True) -> dict:
     print(json.dumps(nums, indent=1))
     if write:
         support.replace_numbers("rnp", nums)
+    return nums
+
+
+SIG_CLEAN = "dr4-campaign-v0/clean-quiet"          # the quiet stars' clean files (field of view, scan angle per epoch)
+SIG_G = (11.1, 11.5)                               # the day-scale excess's core
+SIG_CONTROLS = {"bright": (10.6, 10.9), "faint": (11.8, 12.2)}
+SIG_LAGS = ((0.05, 0.1), (0.1, 0.3), (0.3, 1.0), (1.0, 3.0), (3.0, 10.0), (10.0, 30.0), (30.0, 3000.0))
+SIG_FOV_G = tuple(np.round(np.arange(10.5, 12.55, 0.1), 2))
+
+
+def _sig_star(t, y, sg, drift):
+    """One star's epochs, time-sorted: residuals about the small-σ epochs' median (drift removed), and which epochs are
+    large (σ over twice the star's median σ)."""
+    o = np.argsort(t)
+    t, y, sg = t[o], y[o] - drift(t[o], np.zeros(t.size, int)), sg[o]
+    big = sg > 2 * np.median(sg)
+    return o, t, y - np.median(y[~big]) if (~big).sum() > 10 else y - np.median(y), big
+
+
+def sigma_term_diagnostics(write: bool = True) -> dict:
+    """rsg01: what the day-scale excess at G ≈ 11 is made of (PLAN T1.30 (i.1); DR4 book, "The day scale at G ≈ 11").
+    Quiet stars (unflagged, BP − RP < 1.8, held-out sky out, the drift removed); an epoch is large when its σ is over
+    twice its star's median. (a) Level or scatter: the residuals' covariance E[r_a r_b] by lag for two large epochs,
+    one of each, and two small, in SIG_G and the controls. (b) Runs: P(large | the other epoch large)/P(large) by lag,
+    the share of a star's runs of large epochs with the same sign, and the large epochs' mean shift. (c) From the clean
+    files (true field of view per epoch): P(large) by field of view against G; the large epochs per day across stars (one
+    per star and day) over the binomial spread; and whether different stars' large epochs step together on the same day
+    and field of view (cross-star covariance against each star moved by its own random number of days, 30 draws).
+    Numbers ``rsig``."""
+    import h5py
+    import matplotlib.pyplot as plt
+
+    from gaia_asteroseismology.observations.common_dimming import in_common_windows
+    from gaia_asteroseismology.star_inference.instrument_fit import InstrumentFit
+    from gaia_asteroseismology.stars.quality_flags import binary_or_blend
+    from gaia_asteroseismology.validation.held_out_sky import leave_out
+    runs = support.DATA / "runs"
+    drift = InstrumentFit.from_npz(runs / QUIET_REFIT / "unflagged" / "instrument.npz").drift_curve()
+    f = QuietEpochs()
+    sid, G, C = f["source_id"], f["G"], f["bp_rp"]
+    fl = binary_or_blend(sid, runs / QUIET_FLAGS / "merge")
+    ok = ~leave_out(sid, "test") & fl["matched"] & ~fl["flagged"] & (C < 1.8)
+    rng = np.random.default_rng(5)
+    groups = {"core": SIG_G, **SIG_CONTROLS}
+    lagres = {}
+    for name, (lo, hi) in groups.items():
+        pool = np.flatnonzero(ok & (G >= lo) & (G < hi))
+        idx = np.sort(rng.choice(pool, min(3000, pool.size), replace=False))
+        cov = {k: np.zeros((len(SIG_LAGS), 2)) for k in ("LL", "LS", "SS")}
+        cond = np.zeros((len(SIG_LAGS), 2))
+        p_large, same, shift = [], [0, 0], []
+        Y, S, M, T = (f[key][idx] for key in ("y", "sigma", "mask", "t"))     # one read per group
+        for k in range(idx.size):
+            mk = M[k]
+            if mk.sum() < 30:
+                continue
+            _, t, r, big = _sig_star(T[k][mk], Y[k][mk], S[k][mk], drift)
+            p_large.append(big.mean())
+            if big.sum() >= 3 and (~big).sum() >= 10:
+                shift.append(np.mean(r[big]) / np.std(r[~big]))
+            a, b = np.triu_indices(t.size, 1)
+            lag = t[b] - t[a]
+            li = np.digitize(lag, [x[0] for x in SIG_LAGS[1:]])
+            pr = r[a] * r[b]
+            nl = len(SIG_LAGS)
+            for key, sel in (("LL", big[a] & big[b]), ("LS", big[a] ^ big[b]), ("SS", ~big[a] & ~big[b])):
+                cov[key][:, 0] += np.bincount(li[sel], pr[sel], nl)
+                cov[key][:, 1] += np.bincount(li[sel], minlength=nl)
+            cond[:, 0] += np.bincount(li[big[a] & big[b]], minlength=nl)
+            cond[:, 1] += np.bincount(li[big[a]], minlength=nl)
+            edges = np.diff(np.r_[0, big.astype(int), 0])
+            starts, ends = np.flatnonzero(edges == 1), np.flatnonzero(edges == -1)
+            sg = np.array([np.sign(np.mean(r[s0:e0])) for s0, e0 in zip(starts, ends, strict=True) if e0 - s0 >= 2])
+            if sg.size >= 2:
+                same[0] += int((sg[:, None] == sg[None, :])[np.triu_indices(sg.size, 1)].sum())
+                same[1] += sg.size * (sg.size - 1) // 2
+        p = float(np.mean(p_large))
+        lagres[name] = {"cov": {k: (1e6 * v[:, 0] / np.maximum(v[:, 1], 1)).tolist() for k, v in cov.items()},
+                        "cond": (cond[:, 0] / np.maximum(cond[:, 1], 1) / p).tolist(), "p_large": p,
+                        "same_sign": same[0] / max(same[1], 1), "shift": float(np.mean(shift))}
+    # (c) the clean files
+    fov_counts = np.zeros((len(SIG_FOV_G) - 1, 2, 2))
+    cells = {name: [] for name in groups}
+    for path in sorted((runs / SIG_CLEAN).glob("clean_*.h5")):
+        with h5py.File(path) as h:
+            src = {k: h[f"sources/{k}"][()] for k in ("source_id", "start", "count", "G", "bp_rp")}
+            lc = {k: h[f"lightcurves/{k}"][()] for k in ("time", "value", "error", "band", "fov", "flag")}
+        s_id = src["source_id"]
+        fq = binary_or_blend(s_id, runs / QUIET_FLAGS / "merge")
+        good = ~leave_out(s_id, "test") & fq["matched"] & ~fq["flagged"] & (src["bp_rp"] < 1.8)
+        for k in np.flatnonzero(good & (src["G"] >= SIG_FOV_G[0]) & (src["G"] < SIG_FOV_G[-1])):
+            s = slice(src["start"][k], src["start"][k] + src["count"][k])
+            g = (lc["band"][s] == 0) & ((lc["flag"][s] & 1) == 0) & ~in_common_windows(lc["time"][s])
+            if g.sum() < 30:
+                continue
+            v = lc["value"][s][g]
+            o, t, r, big = _sig_star(lc["time"][s][g], v / np.median(v) - 1, lc["error"][s][g] / np.median(v), drift)
+            fov = lc["fov"][s][g][o]
+            gb = np.searchsorted(SIG_FOV_G, src["G"][k], side="right") - 1
+            for j, fv in enumerate((1, 2)):
+                fov_counts[gb, j] += [big[fov == fv].sum(), (fov == fv).sum()]
+            for name, (lo, hi) in groups.items():
+                if lo <= src["G"][k] < hi:
+                    cells[name].append(np.column_stack([np.full(t.size, float(s_id[k] % 2**52)),
+                                                        np.floor(t), fov, big, 1e3 * r]))
+
+    def cross(a):
+        key = a[:, 1] * 10 + a[:, 2]
+        o = np.lexsort((a[:, 0], key))
+        a, key = a[o], key[o]
+        first = np.r_[True, (key[1:] != key[:-1]) | (a[1:, 0] != a[:-1, 0])]
+        a, key = a[first], key[first]
+        _, start, cnt = np.unique(key, return_index=True, return_counts=True)
+        num = den = 0.0
+        for s0, c in zip(start, cnt, strict=True):
+            if c > 1:
+                rr = a[s0:s0 + c, 4]
+                num += rr.sum() ** 2 - (rr ** 2).sum()
+                den += c * (c - 1)
+        return num / den
+
+    crossres = {}
+    for name, rows in cells.items():
+        A = np.vstack(rows)
+        big = A[A[:, 3] == 1]
+        stars, inv = np.unique(big[:, 0], return_inverse=True)
+        null = []
+        for _ in range(30):
+            b = big.copy()
+            b[:, 1] = b[:, 1] + rng.integers(-400, 400, stars.size)[inv]
+            null.append(cross(b))
+        sd = np.unique(A[:, :2], axis=0)                                 # (star, day) seen
+        sdl = np.unique(A[A[:, 3] == 1][:, :2], axis=0)                  # (star, day) with a large epoch
+        days, n_seen = np.unique(sd[:, 1], return_counts=True)
+        n_large = np.zeros(days.size)
+        dl, cl = np.unique(sdl[:, 1], return_counts=True)
+        n_large[np.searchsorted(days, dl)] = cl
+        dd = np.column_stack([n_large, n_seen])[n_seen >= 10]
+        q = np.mean(dd[:, 0] / dd[:, 1])
+        crossres[name] = {"cross": cross(big), "null": float(np.mean(null)), "null_sd": float(np.std(null)),
+                          "within": float(np.var(big[:, 4])), "stars": int(np.unique(A[:, 0]).size),
+                          "day_over": float(np.var(dd[:, 0] / dd[:, 1]) / np.mean(q * (1 - q) / dd[:, 1]))}
+    gm = 0.5 * (np.array(SIG_FOV_G[:-1]) + np.array(SIG_FOV_G[1:]))
+    pf = fov_counts[:, :, 0] / np.maximum(fov_counts[:, :, 1], 1)
+    lag_mid = [np.sqrt(a * b) for a, b in SIG_LAGS]
+    with ps.style():
+        fig, axes = plt.subplots(1, 2, figsize=(ps.WIDTH, 3.0))
+        ax = axes[0]
+        for key, label, c in (("LL", "Both large", 3), ("LS", "One large", 2), ("SS", "Both small", 0)):
+            v = np.array(lagres["core"]["cov"][key])
+            ax.plot(lag_mid, np.clip(v, 0.05, None), "o-", color=ps.COLOURS[c], label=label, ms=4)
+        ax.set_xscale("log")
+        ax.set_yscale("log")
+        ax.set_xlabel("Time between epochs [d]")
+        ax.set_ylabel(r"Shared residual [ppt$^2$]")
+        ax.set_title(f"$G$ {SIG_G[0]}--{SIG_G[1]}")
+        ax.legend(frameon=False, fontsize=9)
+        ax = axes[1]
+        for j, (label, c) in enumerate((("Preceding field", 0), ("Following field", 3))):
+            ax.plot(gm, 100 * pf[:, j], "o-", color=ps.COLOURS[c], label=label, ms=4)
+        ax.set_xlabel("$G$ [mag]")
+        ax.set_ylabel(r"Large-$\sigma$ epochs [\%]")
+        ax.legend(frameon=False, fontsize=9)
+        ps.save(fig, "rsg01_day_scale_anatomy.pdf", write)
+    core, cr = lagres["core"], crossres["core"]
+    ll = np.array(core["cov"]["LL"])
+    w = slice(1, 6)                                                     # 0.1–30 d: the e-folding time of the shared part
+    slope = np.polyfit(np.array(lag_mid)[w], np.log(np.clip(ll[w], 1e-3, None)), 1)[0]
+    i_core = [i for i, x in enumerate(gm) if SIG_G[0] <= x < SIG_G[1]]
+    nums = {"rsigCovLLDay": f"{max(ll[2], ll[3]):.0f}", "rsigCovLLHours": f"{ll[0]:.0f}",
+            "rsigCovLLLong": f"{ll[-1]:.1f}", "rsigCovSSDay": f"{max(core['cov']['SS'][2], core['cov']['SS'][3]):.1f}",
+            "rsigEll": f"{-1 / slope:.0f}", "rsigCondDay": f"{max(core['cond'][2], core['cond'][3]):.1f}",
+            "rsigCondLong": f"{core['cond'][-1]:.1f}", "rsigSameSign": f"{100 * core['same_sign']:.0f}",
+            "rsigShiftBright": f"{lagres['bright']['shift']:.1f}", "rsigShiftCore": f"{core['shift']:.1f}",
+            "rsigPLarge": f"{100 * core['p_large']:.0f}",
+            "rsigFovPre": f"{100 * np.mean(pf[i_core, 0]):.0f}", "rsigFovFol": f"{100 * np.mean(pf[i_core, 1]):.0f}",
+            "rsigFovRatioLo": f"{np.nanmin(pf[:, 1] / pf[:, 0]):.1f}", "rsigFovRatioHi": f"{np.nanmax(pf[:, 1] / pf[:, 0]):.1f}",
+            "rsigDayOver": f"{cr['day_over']:.1f}", "rsigDayOverBright": f"{crossres['bright']['day_over']:.1f}",
+            "rsigDayOverFaint": f"{crossres['faint']['day_over']:.1f}",
+            "rsigCross": f"{cr['cross']:.1f}", "rsigCrossNull": f"{cr['null']:.1f}", "rsigCrossNullSd": f"{cr['null_sd']:.1f}",
+            "rsigCrossExcess": f"{cr['cross'] - cr['null']:.1f}", "rsigStars": str(cr["stars"])}
+    print(json.dumps(nums, indent=1))
+    print(json.dumps({k: {kk: vv for kk, vv in v.items() if kk != "cov"} for k, v in lagres.items()}, indent=1))
+    print(json.dumps(crossres, indent=1))
+    if write:
+        (runs / RENORM_TEST / "sigma_term.json").write_text(json.dumps({"lags": lagres, "cross": crossres,
+                                                                         "fov": pf.tolist(), "g": gm.tolist()}))
+        support.replace_numbers("rsig", nums)
     return nums
 
 
@@ -1374,7 +1606,7 @@ def renormalisation_test(write: bool = True) -> dict:
     rng = np.random.default_rng(7)
     inst = InstrumentFit.from_npz(support.DATA / "runs" / QUIET_REFIT / "unflagged" / "instrument.npz")
     drift = inst.drift_curve()
-    f = np.load(support.DATA / "runs" / QUIET_IDS)
+    f = QuietEpochs()
     sid, G, C = f["source_id"], f["G"], f["bp_rp"]
     keep = ~leave_out(sid, "test")
     nl = len(RT_LAGS) - 1
@@ -1554,7 +1786,7 @@ def renormalisation_test_figures(write: bool = True) -> dict:
         ax.set_xlim(1.5, 30000)
         ax.set_ylim(0, 1.6)
         ax.set_yticks([])
-        ax.set_ylabel("Noise beyond $\\sigma$, squared")
+        ax.set_ylabel("Extra variance per epoch")
         ps.save(fig, "ren03_noise_against_lag_sketch.pdf", write)
 
     # ren04: measured excess over Gaia's a/F
@@ -1569,7 +1801,7 @@ def renormalisation_test_figures(write: bool = True) -> dict:
         ax.text(1.9, 1.03, "Gaia's $a$", va="bottom")
         lag_axis(ax)
         ax.set_ylim(0, 1.75)
-        ax.set_ylabel("Noise beyond $\\sigma$ / Gaia's $a$")
+        ax.set_ylabel("Extra scatter / Gaia's $a$")
         ax.legend(frameon=False, ncol=2, loc="upper left", bbox_to_anchor=(0.0, 0.93))
         ps.save(fig, "ren04_quiet_noise_against_lag.pdf", write)
 
@@ -1615,7 +1847,7 @@ def renormalisation_test_figures(write: bool = True) -> dict:
             ax.set_title(f"$G$ {pil['G_edges'][i]:g}--{pil['G_edges'][i + 1]:g}")
             ax.set_xlabel("$BP-RP$ [mag]")
             ax.set_xlim(0.5, 3.4)
-        axs[0].set_ylabel("White noise beyond $\\sigma$ [ppt]")
+        axs[0].set_ylabel("Extra white scatter [ppt]")
         axs[0].set_ylim(0, 2.6)
         axs[0].legend(frameon=False, loc="upper left")
         ps.save(fig, "ren06_red_dwarf_pilot.pdf", write)
@@ -1645,7 +1877,7 @@ def renormalisation_test_figures(write: bool = True) -> dict:
             s0 = np.array([0.4, 3.5])
             ax.plot(s0, 1.7 * s0, "k:", lw=1.5)
         axs[1].text(1.6, 1.7 * 2.6, "$\\propto\\sigma$", ha="right")
-        axs[0].set_ylabel("Noise beyond $\\sigma$ [ppt]")
+        axs[0].set_ylabel("Extra scatter per epoch [ppt]")
         axs[0].legend(frameon=False, loc="upper left")
         ps.save(fig, "ren07_noise_against_sigma.pdf", write)
 
@@ -1725,7 +1957,7 @@ def renormalisation_bump(write: bool = True) -> dict:
 
     from gaia_asteroseismology.validation.held_out_sky import leave_out
 
-    f = np.load(support.DATA / "runs" / QUIET_IDS)
+    f = QuietEpochs()
     sid, G, C = f["source_id"], f["G"], f["bp_rp"]
     keep = ~leave_out(sid, "test")
     rng = np.random.default_rng(11)
@@ -1772,7 +2004,7 @@ def renormalisation_bump(write: bool = True) -> dict:
                 label="0.3--3 d, $\\sigma<1$\\,ppt only")
         ax.plot(gm, [1e3 * r["short"] for r in rows], "^--", color="0.4", lw=2, ms=7, label="1.8 h, every epoch")
         ax.set_xlabel("$G$ [mag]")
-        ax.set_ylabel("Noise beyond $\\sigma$ [ppt]")
+        ax.set_ylabel("Extra scatter per epoch [ppt]")
         ax.set_ylim(0, None)
         ax.legend(frameon=False, loc="upper left")
         ps.save(fig, "ren08_day_scale_excess.pdf", write)
@@ -1811,7 +2043,7 @@ def blending_test(write: bool = True) -> dict:
 
     from gaia_asteroseismology.stars.quality_flags import binary_or_blend
     from gaia_asteroseismology.validation.held_out_sky import leave_out
-    f = np.load(support.DATA / "runs" / QUIET_IDS)
+    f = QuietEpochs()
     sid, G = f["source_id"], f["G"]
     keep = ~leave_out(sid, "test")
     fl = binary_or_blend(sid, support.DATA / "runs" / QUIET_FLAGS / "merge")
@@ -2687,6 +2919,8 @@ if __name__ == "__main__":
         renormalisation_test_figures()
     elif sys.argv[1:2] == ["renormalisation-bump"]:     # the day-scale excess at G ≈ 11: the stars' or the instrument's
         renormalisation_bump()
+    elif sys.argv[1:2] == ["sigma-term-diagnostics"]:   # rsg01: what the G ≈ 11 day-scale excess is made of
+        sigma_term_diagnostics()
     elif sys.argv[1:2] == ["noise-parts-figures"]:   # rnp01, rnp02: the noise-parts prototype read
         noise_parts_figures()
     elif sys.argv[1:2] == ["blending-test"]:     # do blends drive the quiet stars' noise (DR4 book table)
