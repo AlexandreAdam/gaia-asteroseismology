@@ -335,11 +335,34 @@ def estimate(evaluator, proposal, box: Box, k: int, densities, rng, keep: bool =
     return estimate_from_draws(evaluator, z, proposal.log_density(z), box, densities, keep)
 
 
+def weight_diagnostics(log_w) -> tuple[float, float]:
+    """PSIS's k̂ and the effective sample size (Σ w)² / Σ w² of log weights ``log_w`` (non-finite ones carry no
+    weight): k̂ NaN with 10 or fewer finite weights, ESS 0 with none."""
+    from .importance import psis
+    log_w = np.asarray(log_w, float)
+    fin = np.isfinite(log_w)
+    if not fin.any():
+        return np.nan, 0.0
+    w = np.exp(log_w[fin] - np.max(log_w[fin]))
+    k_hat = float(psis(log_w[fin])[1]) if fin.sum() > 10 else np.nan
+    return k_hat, float(w.sum() ** 2 / np.sum(w**2))
+
+
+def population_density(m_x: float, m_d: float, s_x: float, s_d: float):
+    """A star's population as a density for ``estimate``: log N(x; m_x, s_x) + log N(x − u; m_d, s_d), per unit area
+    in (x, u) (the map (x, u) → (x, log₁₀ Δν) = (x, x − u) has unit Jacobian); the density a population-conditioned
+    head was given, against which its draws' weights are to be judged (k̂ of w N, not of w)."""
+    norm = -np.log(2 * np.pi * s_x * s_d)
+
+    def dens(x, u):
+        return norm - 0.5 * (((x - m_x) / s_x) ** 2 + (((x - u) - m_d) / s_d) ** 2)
+    return dens
+
+
 def estimate_from_draws(evaluator, z, log_q, box: Box, densities, keep: bool = False) -> ImportanceTerms:
     """The star's terms from given draws ``z`` (K, 4) and their proposal's log density ``log_q`` in z (a sampler whose
     density is known draw by draw, ``guided_flow``: no proposal object to sample); draws with a non-finite density or
     outside the box carry no weight."""
-    from .importance import psis
     z = np.asarray(z, float)
     log_q = np.asarray(log_q, float)
     k = len(z)
@@ -360,16 +383,16 @@ def estimate_from_draws(evaluator, z, log_q, box: Box, densities, keep: bool = F
     terms, se, ess_pop, khat_pop = [], [], [], []
     for dens in densities:
         v = log_w + np.where(ok, dens(z[:, 0], z[:, 1]), -np.inf)
-        khat_pop.append(float(psis(v[np.isfinite(v)])[1]) if np.isfinite(v).sum() > 10 else np.nan)
+        k_v, ess_v = weight_diagnostics(v)
+        khat_pop.append(k_v)
+        ess_pop.append(ess_v)
         top = np.max(v)
         e = np.exp(v - top)
         mean = e.mean()
         terms.append(float(top + np.log(mean)))
         se.append(float(np.std(e, ddof=1) / np.sqrt(k) / mean) if mean > 0 else np.inf)
-        ess_pop.append(float(e.sum() ** 2 / np.sum(e**2)) if mean > 0 else 0.0)
+    k_hat, ess = weight_diagnostics(log_w)
     w = np.exp(log_w - np.max(log_w))
-    ess = float(w.sum() ** 2 / np.sum(w**2))
-    k_hat = float(psis(log_w[np.isfinite(log_w)])[1]) if np.isfinite(log_w).sum() > 10 else np.nan
     log_z = float(np.max(log_w) + np.log(w.mean()))
     draws = {"z": z, "log_l": ll, "log_q": log_q, "log_pi": log_pi, "a_hat": a_hat, "a_sd": a_sd} if keep else None
     if keep and delta is not None:

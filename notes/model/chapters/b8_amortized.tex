@@ -143,7 +143,10 @@ decided 2026-12-03 after the network's first DR4 pilot):
 \item \textbf{the unguided network}, the posterior under the training prior: the proposal of NPE-IS, the arm whose
   importance weights correct it to the likelihood exactly;
 \item \textbf{the conditioned network}, the same given a population density in $(x,\log\Delta\nu)$: the guided arm, and the
-  EM loop that refits the population from it (lab notebook, study 115).
+  EM loop that refits the population from it (lab notebook, study 115). Its draws are weighted as any, $w=L\pi/q$, but judged
+  against the target it was given: the flag is PSIS's $\hat k$ of $w\,N(y;m,S)$, the population fit's integrand near
+  that population, not of $w$, which a narrow population makes heavy-tailed by design (\code{star-stage},
+  \code{importance\_terms.population\_density}).
 \end{itemize}
 \textbf{v1, one network for both} (run \code{network-dr4-v1}): the conditioned network trained with 15\,\% of its stars
 given the \emph{null population}, widths of 30\,dex at a fixed centre. That density is flat over the prior, so its target

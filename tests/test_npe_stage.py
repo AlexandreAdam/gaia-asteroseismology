@@ -253,6 +253,7 @@ def _centres(path, truth, widths=(0.05, 0.03)):
 def test_a_conditioned_head_gets_each_star_s_population(survey, tmp_path, monkeypatch):
     """With --population, each star's centre and widths go into the conditioned head's context, the widths clipped to
     its training range (0.3 dex in x down to 0.2), and into the star's row; the draws are stored as any NPE-IS's."""
+    from gaia_asteroseismology.amortized import importance_terms as it
     from gaia_asteroseismology.star_inference import star_stage as ss
     from gaia_asteroseismology.tasks import star_stage as task
     from gaia_asteroseismology.tasks.runner import execute
@@ -269,6 +270,13 @@ def test_a_conditioned_head_gets_each_star_s_population(survey, tmp_path, monkey
     st = stage["stars"]
     for i, s in enumerate(st["source_id"]):
         assert st["pop_m_x"][i] == pytest.approx(truth[int(s)][0]) and st["pop_s_x"][i] == pytest.approx(0.2)
+        # the flag's k̂ and ESS are those of w N(θ; m, s), the target the head was given; w alone's are kept apart
+        d = ss.star_draws(stage, i)
+        log_w = d["log_l"] + d["log_pi"] - d["log_q"]
+        dens = it.population_density(*(st[c][i] for c in ss.POPULATION_ROW))
+        k_pop, ess_pop = it.weight_diagnostics(log_w + dens(d["z"][:, 0], d["z"][:, 1]))
+        assert st["k_hat"][i] == pytest.approx(k_pop, rel=1e-3, nan_ok=True) and st["is_ess"][i] == pytest.approx(ess_pop, rel=1e-3)
+        assert (st["k_hat_star"][i], st["is_ess_star"][i]) == pytest.approx(it.weight_diagnostics(log_w), rel=1e-3, nan_ok=True)
     assert np.all(st["draws_count"] == 128)
 
 

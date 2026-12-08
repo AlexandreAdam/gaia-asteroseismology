@@ -55,7 +55,13 @@
   m_d [log₁₀ d⁻¹], s_x, s_d [dex]: a fitted law's prediction for the star); the widths are clipped to the range the head
   trained on (``POPULATION_WIDTHS``). The importance weights are unchanged, L π / q with q the head's kernels: exact
   whatever population the head was given, a wrong one costing efficiency, not bias; the stored draws feed the
-  population fit as any NPE-IS draws. Each star's (m, s) are in its row (``pop_m_x`` … ``pop_s_d``). A conditioned head
+  population fit as any NPE-IS draws. Each star's (m, s) are in its row (``pop_m_x`` … ``pop_s_d``). The flag judges
+  the weights against the target the head was given, k̂ and ESS of w_k N(θ_xd,k; m, S)
+  (``importance_terms.population_density``), not of w_k: q is narrow by design (s_d ≈ 0.03 dex, against the data's
+  0.5), so w ∝ L π / q ∝ 1 / N is heavy-tailed whatever the draws' quality (2026-12-08: em-dr4-v1's round 1, every
+  star flagged on k̂ of w, median 1.49, two thirds below 0.7 on k̂ of w N, median 0.57). The population fit's
+  integrand is w p(θ | Λ) with p near the population given, so this is the k̂ that bears on it: exact at the given
+  centre, approximate as the fitted law moves. ``k_hat_star`` and ``is_ess_star`` keep the diagnostics of w alone. A conditioned head
   without ``--population``, or ``--population`` with another head, is refused; a star without a centre fails alone.
 * ``star-merge --from-stage S --from-count N``: the N shards into ``stars.h5`` (``star_stage.merge``), what T1.8 reads;
   every index must be done, and a done index with no shard file (no star) is skipped. Shards of both methods merge
@@ -77,7 +83,8 @@ code                math        meaning
 ``is_draws``        K           NPE-IS's draws a star
 ``blend_prior``     —           "physical": each star's blend mixture (F6); "fixed" (default): the single scale
 ``w_k``             w_k         a draw's importance weight
-``k_hat``           k̂           PSIS's tail shape of the weights: the flag
+``k_hat``           k̂           PSIS's tail shape of the weights (of w N when conditioned): the flag
+``k_hat_star``      —           k̂ of w alone, against the star's posterior under the interim prior
 ``fallback_from``   —           a rung's stage file: the merged stars it retries
 ``rung``            —           the ladder's rung a star's row came from (0: the first pass)
 ``population``      —           a conditioned head's per-star populations (``population-centres``' file)
@@ -260,20 +267,24 @@ def npe_is_stars(model, unit, *, fitted, priors, box, key, is_draws: int, head_d
                 raise ValueError(f"{len(z_head)} finite head draws")
             ev = CellEvaluator(star, priors, chunk=chunk, lsp_model=True)
             rng = np.random.default_rng([seed, sid, rung] if rung else [seed, sid])
-            r = it.estimate(ev, it.head_proposal(z_head, box), box, is_draws, [], rng, keep=True)
+            pop = [it.population_density(*pops[b])] if pops is not None else []
+            r = it.estimate(ev, it.head_proposal(z_head, box), box, is_draws, pop, rng, keep=True)
+            # the flag judges the weights against the target the head was given: L π N(θ_xd; m, S) when conditioned
+            k_hat, ess = (float(r.k_hat_population[0]), float(r.ess_population[0])) if pop else (r.k_hat, r.ess)
             draws = {"z": r.draws["z"], "log_l": r.draws["log_l"], "log_q": r.draws["log_q"],
                      "log_pi": r.draws["log_pi"], "a_hat": r.draws["a_hat"], "a_sd": r.draws["a_sd"]}
             if ss.BLEND_DELTA in r.draws:
                 draws[ss.BLEND_DELTA] = r.draws[ss.BLEND_DELTA]
-            row = {"log_z": r.log_z, "k_hat": r.k_hat, "is_ess": r.ess, "head_seconds": head_seconds,
+            row = {"log_z": r.log_z, "k_hat": k_hat, "is_ess": ess, "k_hat_star": r.k_hat, "is_ess_star": r.ess,
+                   "head_seconds": head_seconds,
                    "seconds": time.time() - t_star + head_seconds, "jitter": float(inst.jitter),
                    "eps": float(inst.outlier_rate), **ss.draw_summaries(draws)}
             if pops is not None:
                 row.update(dict(zip(ss.POPULATION_ROW, (float(v) for v in pops[b]), strict=True)))
             if star.blend is not None:
                 row.update(ss.blend_row(np.exp(star.blend.log_weights), np.sqrt(star.blend.variance)))
-            status = "ok" if r.k_hat <= k_hat_max else "flagged"          # NaN k̂ is flagged too
-            print(f"star {sid}: log Z {r.log_z:.2f}, ESS {r.ess:.0f}, k̂ {r.k_hat:.2f}, {row['seconds']:.1f} s"
+            status = "ok" if k_hat <= k_hat_max else "flagged"            # NaN k̂ is flagged too
+            print(f"star {sid}: log Z {r.log_z:.2f}, ESS {ess:.0f}, k̂ {k_hat:.2f}, {row['seconds']:.1f} s"
                   + (" (flagged)" if status == "flagged" else ""), flush=True)
             results[j] = ss.StarResult(sid, status, row, draws=draws)
         except Exception as error:                     # noqa: BLE001

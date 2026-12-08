@@ -126,6 +126,7 @@ POPULATION_ROW = ("pop_m_x", "pop_m_d", "pop_s_x", "pop_s_d")  # a conditioned h
                                                                 # widths [dex] (NaN for an unconditioned head)
 ROW_FLOATS = ("log_z", "log_k", "seconds", "separability", "ess", "jitter", "eps", "G", "bp_rp",
               "numax_16", "numax_50", "numax_84", "dnu_16", "dnu_50", "dnu_84") + PPC + ("k_hat", "is_ess",
+                                                                                         "k_hat_star", "is_ess_star",
                                                                                          "head_seconds",
                                                                                          "ipd_harmonic") + BLEND_ROW \
     + POPULATION_ROW

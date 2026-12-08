@@ -1925,9 +1925,12 @@ renormalisation corrects it and where it does not (short lags, colour, the quart
 Expected from Section~\ref{sec:drb_lag}: the published errors too narrow everywhere, the renormalised ones right at long
 lags and too wide at short ones, ours near 1 at every lag.
 
-\paragraph{What the prototype found (2026-12-08).} \emph{The quiet stars' numbers below were fitted with the common
-dimming windows in (1.4\,\% of their epochs; Section~\ref{sec:drb_day_scale}); they are to be redone with
-\texttt{dr4-noise-parts-quiet-v1}, which takes them out. The giants' epochs had none.} \texttt{dr4-noise-parts-proto-v0} ran the giants' 6 tasks and 4 of
+\paragraph{What the prototype found (2026-12-08).} \emph{The quiet stars' numbers below are \texttt{dr4-noise-parts-quiet-v1}'s, the common
+dimming windows taken out (fetched 2026-12-08). The prototype had them in (1.4\,\% of the quiet epochs;
+Section~\ref{sec:drb_day_scale}); taking them out changed almost nothing: $\kappa$ by at most 0.03\,ppt, $s$ by at most
+0.14, $\nu$ by at most 0.2, $\mathrm{Var}\,u$ by at most 0.02 at any lag, the day-scale excess at $G$ 11--11.6 included.
+Only $\ell$ moved (50\,$\to$\,164\,d at $G$ 10.8--11, 141\,$\to$\,65\,d at 11.6--12), and $\ell$ is barely
+constrained by the pairs. The giants' epochs had none.} \texttt{dr4-noise-parts-proto-v0} ran the giants' 6 tasks and 4 of
 the 8 quiet bins; the other 4 (\rnpGA{} and 11--12) ran out of their hour, because the fit with two slow terms ran off
 ($\kappa\to\infty$, $\ell\to\infty$) and each bootstrap refit of it crawled to the optimiser's limit. They ran again in
 \texttt{dr4-noise-parts-proto-v0-rerun}, with $\ell$ bounded and only the one-term fit bootstrapped. The fit with two slow
@@ -2165,12 +2168,12 @@ what is left above it is noise heavy-tailed epoch by epoch.}\label{fig:rtl01}
 \end{figure}
 
 \paragraph{What remains before the refit.} (1) The quiet stage again with the windows out,
-\texttt{dr4-noise-parts-quiet-v1}, 8 tasks of up to 2\,h on \texttt{genx}; ready. (2) The choice of the term for the day scale
+\texttt{dr4-noise-parts-quiet-v1}: done, and it changed nothing that matters (above). (2) The choice of the term for the day scale
 at $G\approx11$ (Section~\ref{sec:drb_day_scale}; PLAN T1.30 (i)), which waits on DR4's per-CCD flags (a cluster task to
 write). (3) The quiet stars' instrument refitted with the windows out (\texttt{instrument-fit}, now dropping them), and
 the giants' floor on it. (4) The full noise model wired into the per-star likelihood (MW's curve, the slow kernel with
 $\kappa,\ell$ per $G$; the field offsets are already there), with its tests. (5) The network retrained on simulations with
-the new noise. Steps 1 and 3 can run now; 4 and 5 are the bulk of the work.
+the new noise. Step 3 is running (\texttt{dr4-quiet-refit-v1}); 4 and 5 are the bulk of the work.
 
 \section{What DR4 itself says of the stars that are not quiet (study 111)}\label{sec:drb_dr4_flags}
 Study 108 found \drbCatStars{} of the quiet stars not quiet; study 111 looked each of them up in DR4's own tables on the
@@ -2838,8 +2841,9 @@ likelihood ($w=L\pi/q$), so a poor proposal costs effective draws, not bias, as 
 inputs: prior \code{t1-dr4}, the giants' instrument v1 (the old noise model: Section~\ref{sec:drb_noise_detail}),
 thermometer v5, 4\,096 draws per star and no second rung. Code: \code{pilot\_figures} in study 115; Figure~\ref{fig:emp01}.
 
-\paragraph{The run stopped after round 1.} Round 0 and its fit ran; round 1's stars ran and merged; round 1's fit failed
-because no star was left to fit (\empOneFlagged{} of \empStars{} flagged, one failed), and rounds 2 and 3 were cancelled.
+\paragraph{The run stopped after round 1, on a wrong flag.} Round 0 and its fit ran; round 1's stars ran and merged;
+round 1's fit failed because no star was left to fit (\empOneFlagged{} of \empStars{} flagged, one failed), and rounds 2
+and 3 were cancelled. The draws were not at fault: the flag judged them against the wrong target (below, ``Round 1'').
 
 \paragraph{Round 0, the network alone.} \empROk{} stars kept and \empRFlagged{} flagged; median $\hat k$ \empRKhat, median
 effective draws \empREss. On the same stars the earlier network (\code{dr4-npe-pilot-v1}, network-dr4-v0 unguided)
@@ -2871,26 +2875,59 @@ test of the machinery, and as that they show the fit converges but on a sample i
 \paragraph{Round 1, the network under a population.} The populations handed to the network are consistent with the
 stars' data: the round-0 median sits a median \empCentreZx{} combined widths from the centre in $\log\nu_{\max}$ and
 \empCentreZd{} in $\log\Delta\nu$, and the widths, \empSx{} dex in $\nu_{\max}$ and \empSd{} in $\Delta\nu$, are inside the range
-the network was trained on. Yet $\hat k$ rose to a median of \empOneKhat{} (\empOneKhatOk{} on the stars kept in round 0),
-effective draws fell to \empOneEss, and all but one star were flagged. The population is narrow beside the data: the
-stars' own $\Delta\nu$ half-width is \empDnuWidth{} dex against a population of \empSd, so the target is mostly the
-population, and the network has to place its draws within a few hundredths of a dex. Under the reweighting a proposal
-that misses at that scale is useless. On the rehearsal's simulated stars the same kind of network was the best arm
-(study 99); on DR4 it fails as soon as it is conditioned.
+the network was trained on. As the stage flagged it, $\hat k$ rose to a median of \empOneKhat{} (\empOneKhatOk{} on the
+stars kept in round 0), effective draws fell to \empOneEss, and all but one star were flagged. That flag was the error, not
+the draws.
 
-\paragraph{What it says, and what it does not.} Three things fail at once, and this run cannot separate them: the network
-(trained short of its steps, on simulations whose noise is not DR4's), the noise model (giants-v1, before the three-part
-model), and the conditioned step (narrow populations demanding a precise proposal). The EM loop itself, the fit and the
-centres, did what it should. The loop has never been run to the end on simulated stars with a known law
-(\code{em-rehearsal-v0} has no fit), so we do not know whether it converges even when every piece is right. That is the
-first thing to test, before DR4 again: the loop on a simulated survey with exact per-star posteriors, then with the
-network, then with the noise model's terms switched (PLAN T1.31).
+\paragraph{Why the flag was wrong.} The stage computed $\hat k$ on $w=L\pi/q$, the weights that target the star's
+posterior under the interim prior alone. A conditioned network's proposal $q$ is built to follow the star's posterior
+\emph{under its population}, $L\pi\,N(y;m,S)$, and the population is narrow beside the data: \empSd{} dex in $\Delta\nu$
+against the stars' own \empDnuWidth. Where the population is the narrower factor, $q\approx N$, so $w\approx L\pi/N$: small
+at the population's centre and large in its tails, a heavy tail by construction, whatever the draws' quality. A perfect
+conditioned network would be flagged the same way. What the population fit uses is not $w$ but
+$w\,p(y\mid\theta)$, the integrand of each star's term $\int L\,p(y\mid\theta)\,dy$, and near the population the network
+was given, $p\approx N$. So the right check is $\hat k$ of $w\,N(y;m,S)$: exact at the given centre, approximate as the fit
+moves $\theta$ away from it. Recomputed that way from the stored draws (study 115's \code{reflag}), round 1 keeps
+\empReOk{} stars and flags \empReFlagged{}; median $\hat k$ \empReKhat{} and effective draws \empReEss{} (Figure~\ref{fig:emp01},
+left: dashed as flagged, solid as it should have been). Against round 0 it gains \empReGained{} stars and loses
+\empReLost: the population helps the network on most stars. Round 0 was flagged correctly: unconditioned, its target is
+$L\pi$. The stage now flags conditioned rounds on $w\,N$ and keeps $w$'s own $\hat k$ and effective draws beside it
+(\code{k\_hat\_star}, \code{is\_ess\_star}; 2026-12-08).
+
+\paragraph{Round 1's fit.} Refitted on the laptop from the stored draws with the corrected flag (study 115's
+\code{refit}, fit-1's options): \empRfStars{} stars entered (\empRfDomain{} outside T1's domain, the same
+\empFitQuality{} by quality). The same fit of round 0's file reproduces the cluster's fit-0 (the same stars, every
+parameter within 0.003, far inside its error), so the laptop's inputs are the run's. Against the textbook law, and the step from round 0 in combined errors:
+\begin{center}
+\begin{tabular}{lrrrr}
+exponent & round 1 & textbook & pull & step from round 0 \\ \hline
+$a_g$ & \empRfAg{} $\pm$ \empRfAgErr & 1 & \empRfAgPull & \empRfAgStep \\
+$b_\nu$ & \empRfBnu{} $\pm$ \empRfBnuErr & $-0.5$ & \empRfBnuPull & \empRfBnuStep \\
+$a_\rho$ & \empRfArho{} $\pm$ \empRfArhoErr & 0.5 & \empRfArhoPull & \empRfArhoStep \\
+$b_{\Delta}$ & \empRfBdnu{} $\pm$ \empRfBdnuErr & 0 & \empRfBdnuPull & \empRfBdnuStep \\
+\end{tabular}
+\end{center}
+with scatters $s_\nu$ = \empRfSnu{} and $s_\Delta$ = \empRfSdnu{} dex (round 0: \empSnu, \empSdnu). With more stars the
+errors shrink a little and every exponent moves toward the textbook, $a_\rho$ by about two combined errors; $a_g$ is still
+four errors short. The sample is still the stratified pilot with the old noise, so this is the loop working, not a law.
+The corrected $\hat k$ is exact only at the population the network was given; as the fit moves, the next round's
+populations move with it.
+
+\paragraph{What it says, and what it does not.} The conditioned step did not fail: its draws were usable on two thirds of
+the stars, more than round 0's, and only the diagnostic was wrong. Round 0's own problems stand: the network unguided
+loses half the stars without a second rung, its posteriors are wide, and the law it gives is off the textbook on a
+stratified sample, with the old noise model (giants-v1). The loop has never been run to the end on simulated stars with a
+known law (\code{em-rehearsal-v0} has no fit), so we do not know whether it converges even when every piece is right. That
+is still the first thing to test before DR4 again: the loop on a simulated survey with exact per-star posteriors, then with
+the network, then with the noise model's terms switched (PLAN T1.31).
 
 \begin{figure}[htbp]
 \centering
 \drbFigure{1}{emp01_em_pilot}
 \caption{emp01, the EM pilot. Left: each star's $\hat k$ (the importance weights' reliability; below 0.7 they can be
-trusted), for the earlier network (after its second rung), round 0 and round 1. Right: round 0's $\nu_{\max}$ against the
+trusted), for the earlier network (after its second rung), round 0 and round 1; round 1 dashed as the stage flagged it
+($\hat k$ of $w=L\pi/q$), solid as it should have ($\hat k$ of $w\,N(y;m,S)$, the target the network was given). Right:
+round 0's $\nu_{\max}$ against the
 grid's, stars kept and flagged; dotted, equality.}\label{fig:emp01}
 \end{figure}
 

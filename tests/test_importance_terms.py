@@ -204,3 +204,29 @@ def test_k_hat_under_the_population_judges_a_proposal_aimed_at_it():
              - np.sum(np.log(np.asarray(box.hi[1:]) - np.asarray(box.lo[1:]))))
     aimed = it.estimate_from_draws(Flat(), z, log_q, box, dens)
     assert aimed.k_hat > 0.7 and aimed.k_hat_population.shape == (1,) and aimed.k_hat_population[0] < 0.5
+
+
+def test_conditioned_flag_judges_weights_against_the_population():
+    """A proposal as narrow as the population a conditioned head was given (s_d 0.03 dex) against a broad star
+    posterior (0.5 dex): the weights L π / q alone are heavy-tailed (k̂ high) by design, while w N(θ; m, s), the
+    population fit's integrand near that population, is well behaved (k̂ low) — the flag must read the latter."""
+    rng = np.random.default_rng(3)
+    m_x, m_d, s_x, s_d = 1.2, 0.5, 0.1, 0.03
+    k = 4000
+    x = rng.normal(m_x, s_x, k)
+    d = rng.normal(m_d, s_d, k)
+    z = np.stack([x, x - d], -1)
+    log_q = -0.5 * (((x - m_x) / s_x) ** 2 + ((d - m_d) / s_d) ** 2) - np.log(2 * np.pi * s_x * s_d)
+    log_l = -0.5 * (((x - m_x) / 0.3) ** 2 + ((d - m_d) / 0.5) ** 2)       # the star alone: broad
+    log_w = log_l - log_q
+    k_star, ess_star = it.weight_diagnostics(log_w)
+    k_pop, ess_pop = it.weight_diagnostics(log_w + it.population_density(m_x, m_d, s_x, s_d)(z[:, 0], z[:, 1]))
+    assert k_star > 0.7 > k_pop
+    assert ess_pop > 10 * ess_star
+
+
+def test_population_density_is_normalised_in_x_and_u():
+    dens = it.population_density(1.0, 0.4, 0.1, 0.05)
+    x, u = np.meshgrid(np.linspace(0.3, 1.7, 401), np.linspace(-0.2, 1.4, 801), indexing="ij")
+    area = (1.4 / 400) * (1.6 / 800)
+    assert abs(np.exp(dens(x, u)).sum() * area - 1) < 1e-3

@@ -232,10 +232,78 @@ def _stars(path):
     return out
 
 
+def reflag(name: str = "em-dr4-v1", k: int = 1, k_hat_max: float = 0.7, root=support.DATA / "runs") -> Path:
+    """Round k's merged stars flagged again from their stored draws, on k̂ of w N(y; m, s), the target the conditioned
+    head was given, instead of k̂ of w = L π / q (2026-12-08: the stage flagged on the latter until then, and q's
+    narrowness, s_d ≈ 0.03 dex against the data's 0.5, makes w heavy-tailed whatever the draws: round 1 lost every
+    star). Writes ``merge-{k}-reflag/stars.h5``: the merged file with ``k_hat``, ``is_ess`` and ``status`` (ok or
+    flagged, for stars with draws) recomputed as ``star-stage`` now does, and w's own k̂ and ESS in ``k_hat_star``,
+    ``is_ess_star``."""
+    import shutil
+
+    import h5py
+
+    from gaia_asteroseismology.amortized import importance_terms as it
+    from gaia_asteroseismology.star_inference import star_stage as ss
+    src = root / name / f"merge-{k}" / "stars.h5"
+    out = root / name / f"merge-{k}-reflag" / "stars.h5"
+    out.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copyfile(src, out)
+    stage = ss.read(src)
+    st = stage["stars"]
+    n = len(st["source_id"])
+    status = np.char.decode(np.asarray(st["status"]).astype("S8")).astype(object)
+    k_hat, ess = np.asarray(st["k_hat"], float).copy(), np.asarray(st["is_ess"], float).copy()
+    k_star, ess_star = k_hat.copy(), ess.copy()
+    for i in range(n):
+        if int(st["draws_count"][i]) == 0 or status[i] not in ("ok", "flagged"):
+            continue
+        d = ss.star_draws(stage, i)
+        log_w = np.asarray(d["log_l"], float) + np.asarray(d["log_pi"], float) - np.asarray(d["log_q"], float)
+        z = np.asarray(d["z"], float)
+        dens = it.population_density(*(float(st[c][i]) for c in ss.POPULATION_ROW))
+        k_star[i], ess_star[i] = it.weight_diagnostics(log_w)
+        k_hat[i], ess[i] = it.weight_diagnostics(log_w + np.where(np.isfinite(log_w), dens(z[:, 0], z[:, 1]), -np.inf))
+        status[i] = "ok" if k_hat[i] <= k_hat_max else "flagged"
+    with h5py.File(out, "r+") as f:
+        g = f["stars"]
+        for key, v in (("k_hat", k_hat), ("is_ess", ess), ("k_hat_star", k_star), ("is_ess_star", ess_star)):
+            if key in g:
+                del g[key]
+            g.create_dataset(key, data=v)
+        dtype = g["status"].dtype
+        del g["status"]
+        g.create_dataset("status", data=np.array(list(status), dtype=dtype))
+    print(f"{name} round {k} reflagged: {int(np.sum(status == 'ok'))} ok, {int(np.sum(status == 'flagged'))} flagged; "
+          f"k̂ median {np.nanmedian(k_hat):.2f} (w alone {np.nanmedian(k_star):.2f}), ESS median {np.nanmedian(ess):.0f} "
+          f"(w alone {np.nanmedian(ess_star):.0f}) → {out}")
+    return out
+
+
+LOCAL_FIT = "em-dr4-v1-local"      # the laptop's fits of em-dr4-v1's rounds (``refit``)
+QUALITY = ("dr4-quality-flags-v2/flags/quality.npz", "dr4-quality-flags-v1/flags/quality.npz")
+
+
+def refit(name: str = "em-dr4-v1", stars: str = "merge-1-reflag", stage: str = "fit-1-reflag",
+          root=support.DATA / "runs") -> dict:
+    """A population fit of one of the run's merged stage files on the laptop, with fit-1's options (T1's domain, the
+    held-out sky out, 1 024 draws a star, 10 000 iterations), thermometer v5's summary and the quality flags (v2, the
+    run's, where fetched; else v1, which on these stars leaves out the same 5: 2026-12-08, both reproduce fit-0 within
+    0.003 in every parameter).
+    Writes ``LOCAL_FIT/<stage>/fit.json``; ~1 min."""
+    from gaia_asteroseismology.tasks.runner import execute
+    quality = next(q for q in QUALITY if (root / q).exists())
+    execute("population-fit", run=LOCAL_FIT, stage=stage, index=0, count=1, output_root=root / LOCAL_FIT, force=True,
+            options={"domain": "t1", "hold_out_sky": "test", "max_draws": 1024, "maxiter": 10000,
+                     "measurements": str(root.resolve() / "dr4-thermometer-v5/thermo-summary/thermometer.npz"),
+                     "quality": str(root.resolve() / quality), "stars": str(root.resolve() / name / stars / "stars.h5")})
+    return json.loads((root / LOCAL_FIT / stage / "fit.json").read_text())
+
+
 def pilot_figures(write: bool = True, name: str = "em-dr4-v1") -> dict:
     """emp01, the EM pilot read (Alexandre, 2026-12-07: the results "ought to be" in the DR4 book): round 0 (the network
     unguided, ``--null-population``) and round 1 (conditioned on round 0's fit) star by star, k̂ and effective draws and
-    the share flagged; round 0's ν_max against the grid pilot and against ``dr4-npe-pilot-v1`` (the v0 network
+    the share flagged, round 1 both as the stage flagged it (k̂ of w) and as it should have (k̂ of w N, ``reflag``); round 0's ν_max against the grid pilot and against ``dr4-npe-pilot-v1`` (the v0 network
     unguided, with rung 1); round 0's exponents against the textbook law; round 1's populations against round 0's
     posteriors (are the centres the network was given consistent with the data?). Numbers ``emp``."""
     import importlib.util
@@ -246,6 +314,8 @@ def pilot_figures(write: bool = True, name: str = "em-dr4-v1") -> dict:
     from gaia_asteroseismology.conventions import per_day_to_microhertz as uhz
     runs = support.DATA / "runs"
     r0, r1 = (_stars(runs / name / f"merge-{k}" / "stars.h5") for k in (0, 1))
+    reflagged = runs / name / "merge-1-reflag" / "stars.h5"
+    rf = _stars(reflagged if reflagged.exists() else reflag(name))     # round 1 flagged on k̂ of w N (``reflag``)
     pv1 = _stars(runs / "dr4-npe-pilot-v1" / "merge1" / "stars.h5")
     fit = json.loads((runs / name / "fit-0" / "fit.json").read_text())
     cells = fit["fit_cells"]
@@ -282,6 +352,11 @@ def pilot_figures(write: bool = True, name: str = "em-dr4-v1") -> dict:
             "empOneOk": str(int(np.sum(r1["status"] == "ok"))),
             "empOneKhat": f"{np.nanmedian(r1['k_hat']):.2f}", "empOneEss": f"{np.nanmedian(r1['is_ess']):.0f}",
             "empOneKhatOk": f"{np.nanmedian(r1['k_hat'][r0['status'][j1] == 'ok']):.2f}",
+            "empReOk": str(int(np.sum(rf["status"] == "ok"))),
+            "empReFlagged": str(int(np.sum(rf["status"] == "flagged"))),
+            "empReKhat": f"{np.nanmedian(rf['k_hat']):.2f}", "empReEss": f"{np.nanmedian(rf['is_ess']):.0f}",
+            "empReGained": str(int(np.sum((rf["status"] == "ok") & (r0["status"][match(rf, r0)] == "flagged")))),
+            "empReLost": str(int(np.sum((rf["status"] == "flagged") & (r0["status"][match(rf, r0)] == "ok")))),
             "empSx": f"{np.nanmedian(r1['pop_s_x']):.2f}", "empSd": f"{np.nanmedian(r1['pop_s_d']):.2f}",
             "empDnuWidth": f"{np.nanmedian(half(r0, 'dnu')):.2f}",
             "empCentreZx": f"{np.nanmedian(np.abs(cx)):.1f}", "empCentreZd": f"{np.nanmedian(np.abs(cd)):.1f}",
@@ -306,13 +381,27 @@ def pilot_figures(write: bool = True, name: str = "em-dr4-v1") -> dict:
         nums[f"emp{tag}Pull"] = f"{(v - TEXTBOOK[e]) / err:+.1f}"
     for e, tag in (("log_s_nu", "Snu"), ("log_s_dnu", "Sdnu")):
         nums[f"emp{tag}"] = f"{np.exp(cells['theta'][e]):.3f}"
+    one = runs / LOCAL_FIT / "fit-1-reflag" / "fit.json"      # round 1's fit on the re-flagged stars (``refit``)
+    if one.exists():
+        f1 = json.loads(one.read_text())
+        c1 = f1["fit_cells"]
+        nums["empRfStars"], nums["empRfDomain"] = str(f1["stars_used"]), str(f1["left_out"]["outside_domain"])
+        for e, tag in (("a_g", "Ag"), ("b_nu", "Bnu"), ("a_rho", "Arho"), ("b_dnu", "Bdnu")):
+            v, err = c1["theta"][e], c1["error"][e]
+            nums[f"empRf{tag}"], nums[f"empRf{tag}Err"] = f"{v:+.2f}", f"{err:.2f}"
+            nums[f"empRf{tag}Pull"] = f"{(v - TEXTBOOK[e]) / err:+.1f}"
+            nums[f"empRf{tag}Step"] = f"{(v - cells['theta'][e]) / np.hypot(err, cells['error'][e]):+.1f}"
+        for e, tag in (("log_s_nu", "Snu"), ("log_s_dnu", "Sdnu")):
+            nums[f"empRf{tag}"] = f"{np.exp(c1['theta'][e]):.3f}"
     with ps.style():
         fig, axs = plt.subplots(1, 2, figsize=(ps.WIDTH, 0.45 * ps.WIDTH))
         bins = np.linspace(0, 3, 31)
-        for t, lab, c in ((pv1, "Earlier network", 0), (r0, "Round 0", 1), (r1, "Round 1", 3)):
-            axs[0].hist(np.clip(t["k_hat"], 0, 2.99), bins, histtype="step", lw=2, color=ps.COLOURS[c], label=lab)
+        for t, lab, c, ls in ((pv1, "Earlier network", 0, "-"), (r0, "Round 0", 1, "-"),
+                              (r1, r"Round 1, $\hat k$ of $w$", 3, "--"), (rf, r"Round 1, $\hat k$ of $wN$", 3, "-")):
+            axs[0].hist(np.clip(t["k_hat"], 0, 2.99), bins, histtype="step", lw=2, ls=ls, color=ps.COLOURS[c],
+                        label=lab)
         axs[0].axvline(0.7, color="k", ls=":", lw=1)
-        axs[0].set(xlabel=r"$\hat k$ (weights reliable below 0.7)", ylabel="Stars")
+        axs[0].set(xlabel=r"$\hat k$ (weights reliable below 0.7)", ylabel="Stars", ylim=(0, 95))
         axs[0].legend(frameon=False, fontsize="small")
         m = np.isfinite(lg[:, 1]) & np.isfinite(r0["numax_50"])
         for st, c, lab in (("ok", 0, "kept"), ("flagged", 3, "flagged")):
@@ -336,3 +425,7 @@ if __name__ == "__main__":
         read(sys.argv[sys.argv.index("--read") + 1])
     elif sys.argv[1:2] == ["pilot-figures"]:          # emp01: the EM pilot read, for the DR4 book
         pilot_figures()
+    elif sys.argv[1:2] == ["reflag"]:                 # round 1's stars flagged on k̂ of w N (merge-1-reflag)
+        reflag()
+    elif sys.argv[1:2] == ["refit"]:                  # round 1's fit on the re-flagged stars, on the laptop
+        refit()
