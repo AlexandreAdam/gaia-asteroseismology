@@ -264,3 +264,91 @@ def test_periods_run(monkeypatch):
     assert st["inject-p1"].config["inject"] is True and st["inject-p1"].config["replicas"] == 1
     assert sum(s.count for s in run.stages) == 70
     validate_run(run)
+
+
+TRUTH_V4 = {"s": 1.1, "j": 3e-4, "kappa_w": 6e-4, "ell_w": 25.0, "kappa_l": 8e-4, "ell_l": 600.0, "tau_o": 2e-4,
+            "nu": 1e9, "white_big": 1e-3, "early_1": 2e-3, "early_2": 1e-3, "kappa_r": 0.0, "ell_r": 1.0}
+
+
+def mission_times(rng, n=80):
+    v = np.sort(rng.uniform(1670, 3600, n // 2))                 # from the mission's start, before the decontaminations
+    return np.sort(np.r_[v, v + 106.5 / 1440])
+
+
+def test_v4_simulated_pairs_have_the_model_variance():
+    """``simulate_v3`` and ``pair_variance`` agree under a v4 θ, the early levels and the long-memory term included."""
+    rng = np.random.default_rng(11)
+    t = mission_times(rng, 40)
+    sigma = np.full(t.size, 8e-4)
+    draws = np.array([npt.simulate_v3(t, sigma, TRUTH_V4, rng) for _ in range(6000)])
+    f, per = npt.fields(t), npt.period_of(t)
+    a, b = np.array([0, 0, 1, 5, 10, 30]), np.array([1, 39, 30, 25, 35, 38])
+    known = (f[a] > 0) & (f[b] > 0)
+    P = {"v0": sigma[a] ** 2 + sigma[b] ** 2, "lag": t[b] - t[a], "p": np.where(known, (f[a] != f[b]).astype(float), 0.5),
+         "bi": np.zeros(a.size), "bj": np.zeros(a.size), "pi": per[a], "pj": per[b]}
+    emp = np.var(draws[:, b] - draws[:, a], axis=0)
+    assert per.min() == 0 and emp[known] == pytest.approx(npt.pair_variance(TRUTH_V4, P)[known], rel=0.08)
+
+
+def test_v4_without_its_new_terms_is_v3_without_the_drift():
+    rng = np.random.default_rng(12)
+    t = mission_times(rng)
+    P = npt.star_pairs_v3(t, rng.standard_normal(t.size) * 1e-3, np.full(t.size, 1e-3), rng)
+    v3 = {k: v for k, v in TRUTH.items()} | {"drift": 0.0, "kappa_r": 0.0}
+    v4 = TRUTH_V4 | {"kappa_l": 0.0, "early_1": 0.0, "early_2": 0.0, "white_big": TRUTH["white_big"]}
+    assert np.allclose(npt.pair_variance(v3, P), npt.pair_variance(v4, P))
+
+
+def _v4_pairs(rng, truth, n_stars=200, t0=1670.0):
+    rows = []
+    for _ in range(n_stars):
+        v = np.sort(rng.uniform(t0, 3600, 35))
+        t = np.sort(np.r_[v, v + 106.5 / 1440])
+        sigma = np.full(t.size, 8e-4) * rng.uniform(0.9, 1.1, t.size)
+        rows.append(npt.star_pairs_v3(t, npt.simulate_v3(t, sigma, truth, rng), sigma, rng, per_bin=25))
+    return task._stack(rows, list(range(n_stars)))
+
+
+def test_fit_v4_recovers_the_early_levels_and_the_long_memory():
+    rng = np.random.default_rng(13)
+    P = _v4_pairs(rng, TRUTH_V4)
+    th = npt.fit_v4(P)
+    assert th["early_1"] == pytest.approx(TRUTH_V4["early_1"], rel=0.25)
+    assert th["early_2"] == pytest.approx(TRUTH_V4["early_2"], rel=0.5)
+    assert th["kappa_l"] == pytest.approx(TRUTH_V4["kappa_l"], rel=0.3)
+    assert th["ell_l"] == pytest.approx(TRUTH_V4["ell_l"], rel=0.7)
+    assert th["s"] == pytest.approx(TRUTH_V4["s"], rel=0.1) and th["model"] == "v4"
+    z = npt.z_by_period(P, {"v4": th})["v4"]
+    for span in ("early", "late"):
+        var_u = [c["var_z"] for c in z[span] if c is not None]
+        assert abs(np.mean(var_u) - 1) < 0.08
+    late = npt.fit_v4(_v4_pairs(rng, TRUTH_V4, t0=1985.0), early=False)   # the cut: no early epochs, no E
+    assert late["early_1"] == 0.0 and late["kappa_l"] == pytest.approx(TRUTH_V4["kappa_l"], rel=0.35)
+    d = npt.bootstrap_v3(P, P["star"], th, rng)
+    assert d["model"] == "v4" and set(npt.spread_v3([d, th])) == set(npt.NAMES_V4)
+
+
+def test_v4_run(monkeypatch):
+    """The refit v4: v4 on every epoch, v4 without E on the cut, injections, the excess on the cut."""
+    import importlib.util
+    from pathlib import Path
+
+    from gaia_asteroseismology.tasks import validate_run
+    monkeypatch.setenv("STUDY124_RUN", "noise-refit-v4")
+    spec = importlib.util.spec_from_file_location("s124", Path(__file__).parent.parent / "studies" /
+                                                  "124_giants_white_noise.py")
+    s124 = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(s124)
+    run = s124.run()
+    st = {s.name: s for s in run.stages}
+    assert run.name == "dr4-noise-refit-v4-v0"
+    assert list(st) == ["quiet-v4", "quiet-v4-cut", "inject-v4", "excess-cut"]
+    assert st["quiet-v4"].config["model"] == "v4" and "t_range" not in st["quiet-v4"].config
+    assert st["quiet-v4-cut"].config["no_early"] is True and st["quiet-v4-cut"].config["t_range"] == "1979,4000"
+    assert st["inject-v4"].config["inject"] is True and st["inject-v4"].config["model"] == "v4"
+    assert st["excess-cut"].config["t_range"] == "1979,4000" and "model" not in st["excess-cut"].config
+    for s in run.stages:
+        assert s.config["epochs"] == "dr4-noise-refit-fov-v0/quiet-epochs/epochs.npz" and s.depends_on == ()
+        assert s.resources["partition"] == "genx" and s.resources["cpus_per_task"] == 1
+    assert len(run.stages) == 4 and sum(s.count for s in run.stages) == 40
+    validate_run(run)

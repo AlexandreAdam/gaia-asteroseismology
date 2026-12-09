@@ -62,6 +62,8 @@ Usage:
     gaia-seismo-jobs submit dr4-noise-refit-fov-v0 --context --resources
     STUDY124_RUN=noise-refit-periods gaia-seismo-jobs plan studies/124_giants_white_noise.py --machine rusty  # periods
     gaia-seismo-jobs submit dr4-noise-refit-periods-v0 --context --resources   # after the fov run's quiet-epochs
+    STUDY124_RUN=noise-refit-v4 gaia-seismo-jobs plan studies/124_giants_white_noise.py --machine rusty  # v4
+    gaia-seismo-jobs submit dr4-noise-refit-v4-v0 --context --resources
     GAIA_SEISMO_ROOT=~/ceph/gaia-seismo python studies/124_giants_white_noise.py ccd-sample-fetch --part 0 --parts 2
                                                        # login node, tmux; and part 1 (inputs: the runs on ceph)
     python studies/124_giants_white_noise.py transit-flags-figures    # tfl01-tfl03 from dr4-transit-flags-v0
@@ -135,6 +137,11 @@ the drift's test (the giants' excess estimator on the same quiet stars). 8 genx 
 ``dr4-noise-refit-periods-v0``; note ``notes/dr4_book/instrument_events``): the quiet stages again on each period of
 the mission between the decontaminations, since the noise is several times larger before 2016-08-22; with the excess
 estimator per period and injections in the first. 7 genx jobs, 70 tasks.
+
+**The quiet refit v4** (``noise_refit_v4_run``, ``STUDY124_RUN=noise-refit-v4``, ``dr4-noise-refit-v4-v0``; DR4 book,
+"The drift lives in the early epochs"): the drift replaced by a long-memory term and white levels for the epochs before
+2015-06, beside v3 on the same pairs; a cut at 2015-06, injections, and the excess estimator on the cut epochs. 4 genx
+jobs, 40 tasks.
 """
 from __future__ import annotations
 
@@ -211,6 +218,8 @@ def run(local: bool = False):
         return noise_refit_fov_run(local)
     if os.environ.get("STUDY124_RUN") == "noise-refit-periods":
         return noise_refit_periods_run(local)
+    if os.environ.get("STUDY124_RUN") == "noise-refit-v4":
+        return noise_refit_v4_run(local)
     if os.environ.get("STUDY124_RUN") == "noise-parts-quiet":
         return noise_parts_quiet_run()
     if os.environ.get("STUDY124_RUN") == "noise-parts-rerun":
@@ -1808,6 +1817,59 @@ def noise_refit_periods_run(local: bool = False):
     return Run(NOISE_REFIT_PERIODS, tuple(stages),
                description="Study 124: the quiet noise refit v3 per period of the mission, split at the "
                            "decontaminations, with the excess estimator and injections")
+NOISE_REFIT_V4 = "dr4-noise-refit-v4-v0"     # the quiet refit v4: early levels and a long-memory term (2026-12-09)
+V4_CUT = "1979,4000"                         # the cut stages' epochs: from the 2nd decontamination (2015-06-03) on
+V4_QUIET_TIME = "01:00:00"   # laptop (campaign epochs): G 13.25–13.5, 4 000 stars, 9.8 × 10⁵ pairs, v4 and v3 in 169 s,
+                             # a bootstrap draw ~21 s: ~6 min with 8 draws; G 11.0–11.25 with v4r 125 s
+
+
+def noise_refit_v4_run(local: bool = False):
+    """The quiet refit v4 (``NOISE_REFIT_V4``; ``STUDY124_RUN=noise-refit-v4``; Alexandre, 2026-12-09: "let's go to
+    the plan", the plan approved; DR4 book, "The drift lives in the early epochs"). The drift was the early epochs (an
+    excess of 3.9–5.9 ppt² before 2014-09 against 0.9–1.7 after) and a term that levels off near 1000 d after 2015-06.
+    v4 (``noise_parts.fit_v4``) replaces the drift 2Dτ by a long-memory term 2κ_L²(1 − e^{−τ/ℓ_L}) and gives each epoch
+    before 2015-06-03 a white level of its period's own, E₁ before 2014-09-23 and E₂ to 2015-06-03. On the known-field
+    run's quiet epochs (``NOISE_REFIT_FOV``), the same 10 G bins (``V3_G``) and evolved stars, half fitted, half held out:
+
+    ==============  ======================  =================================================================
+    stage           task                    what it does
+    ==============  ======================  =================================================================
+    quiet-v4        noise-v3-quiet          every epoch; v4 (with κ_r at G 10.8–11.6) and v3 beside it on the
+                                            same pairs; held-out u by lag and by period (early pairs, late)
+    quiet-v4-cut    noise-v3-quiet          epochs from 2015-06-03 (3 settling days dropped), v4 without E:
+                                            does the same κ_L, ℓ_L come out without the early epochs?
+    inject-v4       noise-v3-quiet          draws under ``INJECT_TRUTH_V4`` at the stars' own times and errors:
+                                            can the fit tell E₁, E₂ from κ_L, ℓ_L?
+    excess-cut      noise-v3-quiet-excess   the giants' excess estimator on the cut epochs: the giants' slow
+                                            term without the early epochs
+    ==============  ======================  =================================================================
+
+    4 genx jobs, 40 tasks of 1 core (4 GB): quiet-v4 and quiet-v4-cut 10 each (1 h; laptop ~6 min for the heaviest
+    bin, ``V4_QUIET_TIME``), injections 10 (1 h), excess 10 (30 min). Worst 35 core-hours, expected ~4; all at once,
+    under 30 min of wall time. On ceph ~40 small JSON, no new epochs file.
+    **Read** (fixed before the data), per G bin: (1) held-out var u within 1 ± 0.1 in every lag bin, past 1000 d too,
+    and within 1 ± 0.15 for the pairs with an early epoch, where v3 fails both; (2) κ_L and ℓ_L of quiet-v4 and
+    quiet-v4-cut within two bootstrap errors (the early levels took the early excess and nothing else); (3) E₁ > E₂ > 0,
+    near eep01's levels (E₁ ≈ 2 ppt); (4) the injections recover every term within its errors; (5) read, without a
+    bar: excess-cut's long-lag curve against κ_L, ℓ_L, and whether the two estimators still disagree."""
+    from gaia_asteroseismology.tasks import Run, Stage
+    fov = noise_refit_fov_run(local)
+    main = next(s for s in fov.stages if s.name == "quiet")
+    inject = next(s for s in fov.stages if s.name == "quiet-inject")
+    excess = next(s for s in fov.stages if s.name == "quiet-excess")
+    v4 = {"model": "v4"}
+    cut = {"t_range": V4_CUT, "settle": PERIOD_SETTLE, "min_epochs": PERIOD_MIN_EPOCHS}
+    res = main.resources if local else {**main.resources, "time": V4_QUIET_TIME}
+    stages = (Stage("quiet-v4", main.task, {**main.config, **v4}, main.count, res),
+              Stage("quiet-v4-cut", main.task, {**main.config, **v4, **cut, "no_early": True}, main.count, res),
+              Stage("inject-v4", inject.task, {**inject.config, **v4, "replicas": 1}, 1 if local else main.count,
+                    inject.resources),
+              Stage("excess-cut", excess.task, {**excess.config, **cut}, excess.count, excess.resources))
+    return Run(NOISE_REFIT_V4, stages,
+               description="Study 124: the quiet noise refit v4: early-mission levels and a long-memory term in "
+                           "place of the drift, with a cut at 2015-06, injections and the excess estimator")
+
+
 FOV_EPOCHS_MEM, FOV_EPOCHS_TIME = "16G", "00:30:00"   # laptop: 50 of the 256 clean files, 48 588 stars, in 17 s and
                                                       # a 0.46 GB file; all 256: ~2.4 GB, ~1.5 min of work
 

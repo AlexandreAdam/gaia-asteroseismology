@@ -28,7 +28,10 @@
   mission are used, and with ``settle`` the ``settle`` days after each decontamination (``DECONTAMINATION_DAYS``) are
   dropped (``period_mask``); ``min_epochs`` is then lowered for the short periods (2026-12-09: the noise is several
   times larger before the decontamination of 2016-08-22, DR4 book note ``instrument_events``). ``noise-v3-quiet-excess``
-  takes the same two options.
+  takes the same two options. With ``model`` v4 (2026-12-09; DR4 book, "The drift lives in the early epochs") the
+  fits are ``noise_parts.fit_v4`` (the drift replaced by a long-memory term, and the early epochs' white levels E₁,
+  E₂ unless ``no_early``, for epochs after 2015-06 only) beside v3 on the same pairs, the held-out check also by
+  period (``noise_parts.z_by_period``), and injections drawn under ``INJECT_TRUTH_V4``.
 * ``noise-v3-quiet-excess --epochs E --flags F --sources S --instrument I --g-edges G``: index i takes G bin i, the
   same evolved quiet stars as ``noise-v3-quiet`` (``quiet_rows``; both halves, in the three colour cells
   ``EXCESS_COLOURS``) through the giants' excess estimator unchanged (``observations.slow_excess.pair_sums``: each
@@ -76,6 +79,8 @@ DECONTAMINATION_DAYS = (1726.0, 1979.0, 2425.0)   # the same as TCB days since 2
 SIGMA_EDGES_Q = (0.25, 0.5, 0.75)    # the held-out check's σ quartiles
 INJECT_TRUTH = {"s": 1.1, "j": 3e-4, "kappa_w": 4e-4, "ell_w": 25.0, "drift": 1e-10, "tau_o": 2e-4, "nu": 1e9,
                 "white_big": 1e-3, "kappa_r": 1e-3, "ell_r": 3.0}     # relative flux; D: 0.2 ppt² per 1000 d
+INJECT_TRUTH_V4 = {"s": 1.1, "j": 3e-4, "kappa_w": 4e-4, "ell_w": 25.0, "kappa_l": 8e-4, "ell_l": 600.0, "tau_o": 2e-4,
+                   "nu": 1e9, "white_big": 1e-3, "early_1": 2e-3, "early_2": 1e-3, "kappa_r": 1e-3, "ell_r": 3.0}
 GIANT_CELLS = (                      # (G lo, hi, BP − RP lo, hi, |b| lo, hi)
     (9.0, 10.8, 1.0, 1.6, 0, 90), (10.8, 11.0, 1.0, 1.6, 0, 90), (11.0, 11.25, 1.0, 1.6, 0, 90),
     (11.25, 11.6, 1.0, 1.6, 0, 90), (11.6, 12.0, 1.0, 1.6, 0, 90), (12.0, 12.5, 1.0, 1.6, 0, 90),
@@ -85,7 +90,7 @@ GIANT_CELLS = (                      # (G lo, hi, BP − RP lo, hi, |b| lo, hi)
     (11.6, 12.9, 2.0, 2.5, 0, 10), (11.6, 12.9, 2.0, 2.5, 10, 90),
     (11.6, 12.9, 2.5, 3.0, 0, 10), (11.6, 12.9, 2.5, 3.0, 10, 90),
 )
-COLUMNS = ("d", "v0", "lag", "p", "bi", "bj")
+COLUMNS = ("d", "v0", "lag", "p", "bi", "bj", "pi", "pj")   # pi, pj: v4 (2026-12-09)
 
 
 def _path(ctx, p: str) -> Path:
@@ -207,20 +212,31 @@ def quiet_tables(epochs, flags, sources, instrument, lo, hi, b, max_colour=MAX_C
     return int(rows.size), tables, fields
 
 
-def fit_and_check(tables: dict, with_r: bool, v1: bool) -> dict:
-    """The fits on half 0 (``v3``, ``v3r``, and v1's ``slow1`` if ``v1``) and the held-out check on half 1 (by lag;
-    by σ quartile at short and long lags); the main model is ``v3r`` if ``with_r`` else ``v3``."""
+def fit_and_check(tables: dict, with_r: bool, v1: bool, model: str = "v3", early: bool = True) -> dict:
+    """The fits on half 0 and the held-out check on half 1 (by lag; by σ quartile at short and long lags). ``v3``:
+    ``v3``, ``v3r`` and v1's ``slow1`` if ``v1``, the main model ``v3r`` if ``with_r`` else ``v3``. ``v4``: ``v4`` (E
+    fitted if ``early``), ``v4r`` if ``with_r``, and ``v3`` beside them on the same pairs, the main model ``v4r`` or
+    ``v4``; the held-out check also by period (``by_period``: pairs with an early epoch and pairs without)."""
     from ..star_inference import noise_parts as npt
     P = tables[0]
-    parts = {"v3": npt.fit_v3(P), "v3r": npt.fit_v3(P, with_r=True)}
-    if v1:
-        parts["slow1"] = npt.fit_parts(P["d"], P["v0"], P["lag"], P["p"])
+    if model == "v4":
+        parts = {"v4": npt.fit_v4(P, early=early), "v3": npt.fit_v3(P)}
+        if with_r:
+            parts["v4r"] = npt.fit_v4(P, with_r=True, early=early)
+        main = "v4r" if with_r else "v4"
+    else:
+        parts = {"v3": npt.fit_v3(P), "v3r": npt.fit_v3(P, with_r=True)}
+        if v1:
+            parts["slow1"] = npt.fit_parts(P["d"], P["v0"], P["lag"], P["p"])
+        main = "v3r" if with_r else "v3"
     H = tables[1]
     q = np.quantile(H["v0"], SIGMA_EDGES_Q) if H["v0"].size else np.zeros(3)
-    main = "v3r" if with_r else "v3"
     models = {main: parts[main], **{k: v for k, v in parts.items() if k != main}}
     check = npt.z_by_lag_v3(H, models, {"sigma_quartile": np.searchsorted(q, H["v0"])}) if H["d"].size else {}
-    return {"main": main, "parts": parts, "heldout": check, "sigma_quartile_edges": np.sqrt(q / 2).tolist()}
+    out = {"main": main, "parts": parts, "heldout": check, "sigma_quartile_edges": np.sqrt(q / 2).tolist()}
+    if model == "v4" and H["d"].size:
+        out["by_period"] = npt.z_by_period(H, models)
+    return out
 
 
 def _bootstrap(path: Path, out: dict, P: dict, n_boot: int, seed: int, t0: float):
@@ -246,9 +262,10 @@ def noise_v3_quiet(ctx, epochs: str = "", flags: str = "", sources: str = "", in
                    evolved_margin: float = EVOLVED_MARGIN, hold_out_sky: str = HELD_OUT, max_stars: int = 4000,
                    per_bin: int = 40, n_boot: int = 8, seed: int = 0, windows: str = CURRENT_WINDOWS,
                    r_range: str = R_RANGE, inject: bool = False, replicas: int = 2, drop_large: bool = False,
-                   t_range: str = "", settle: float = 0.0, min_epochs: int = 30):
-    """One G bin's v3 parts from evolved quiet stars, their held-out check and bootstrap, or one injection
-    (module docstring)."""
+                   t_range: str = "", settle: float = 0.0, min_epochs: int = 30, model: str = "v3",
+                   no_early: bool = False):
+    """One G bin's v3 (or ``model`` v4) parts from evolved quiet stars, their held-out check and bootstrap, or one
+    injection (module docstring)."""
     from ..star_inference import noise_parts as npt
     if not (epochs and flags and sources and instrument and g_edges):
         raise ValueError("noise-v3-quiet needs --epochs, --flags, --sources, --instrument and --g-edges")
@@ -261,7 +278,13 @@ def noise_v3_quiet(ctx, epochs: str = "", flags: str = "", sources: str = "", in
     lo, hi = edges[b], edges[b + 1]
     rlo, rhi = _range(r_range)
     with_r = lo >= rlo - 1e-9 and hi <= rhi + 1e-9
-    truth = {**INJECT_TRUTH, "kappa_r": INJECT_TRUTH["kappa_r"] if with_r else 0.0} if inject else None
+    if model not in ("v3", "v4"):
+        raise ValueError(f"model {model!r}: v3 or v4")
+    early = not no_early
+    base = INJECT_TRUTH_V4 if model == "v4" else INJECT_TRUTH
+    truth = {**base, "kappa_r": base["kappa_r"] if with_r else 0.0} if inject else None
+    if truth is not None and model == "v4" and not early:
+        truth.update(early_1=0.0, early_2=0.0)
     t0 = time.time()
     n_in_bin, tables, fields = quiet_tables(_path(ctx, epochs), _path(ctx, flags), _path(ctx, sources),
                                     _path(ctx, instrument), lo, hi, b + 1000 * rep * inject, max_colour, min_colour,
@@ -271,8 +294,9 @@ def noise_v3_quiet(ctx, epochs: str = "", flags: str = "", sources: str = "", in
     ctx.output_dir.mkdir(parents=True, exist_ok=True)
     P = tables[0]
     if inject:
-        fit = npt.fit_v3(P, with_r=with_r)
+        fit = npt.fit_v4(P, with_r=with_r, early=early) if model == "v4" else npt.fit_v3(P, with_r=with_r)
         out = {"bin": b, "replica": rep, "g_range": [lo, hi], "t_range": t_range, "settle": settle, "truth": truth,
+               "model": model, "early": early,
                "fit": fit, "fields": fields,
                "stars_fitted": int(np.unique(P["star"]).size), "pairs_fitted": int(P["d"].size), "errors": {},
                "boot_draws": 0, "seconds": {"read": round(read_s, 1), "total": round(time.time() - t0, 1)}}
@@ -281,10 +305,10 @@ def noise_v3_quiet(ctx, epochs: str = "", flags: str = "", sources: str = "", in
         _bootstrap(path, {**out, "main": "fit", "parts": {"fit": fit}}, P, min(n_boot, 4), seed + 200 + ctx.index,
                    t0)
         return {"bin": b, "replica": rep}
-    res = fit_and_check(tables, with_r, v1=True)
+    res = fit_and_check(tables, with_r, v1=True, model=model, early=early)
     out = {"bin": b, "g_range": [lo, hi], "min_colour": min_colour, "max_colour": max_colour,
            "evolved_margin": evolved_margin, "windows_dropped": windows, "drop_large": drop_large,
-           "t_range": t_range, "settle": settle, "min_epochs": min_epochs,
+           "t_range": t_range, "settle": settle, "min_epochs": min_epochs, "model": model, "early": early,
            "stars_in_bin": n_in_bin, "fields": fields,
            "stars_fitted": int(np.unique(P["star"]).size), "pairs_fitted": int(P["d"].size),
            "stars_held_out": int(np.unique(tables[1]["star"]).size), "pairs_held_out": int(tables[1]["d"].size),
@@ -463,7 +487,8 @@ def noise_v3_giants(ctx, from_stage: str = "giant-pairs", from_count: int = 0, n
             m = fz["cell"] == ctx.index
             half, star = fz["half"][m], fz["star"][m].astype(np.int64) + offset
             offset += int(fz["star"].max()) + 1 if fz["star"].size else 0
-            cols = {k: fz[k][m].astype(float) for k in COLUMNS}
+            cols = {k: fz[k][m].astype(float) if k in fz.files else np.full(int(m.sum()), 2.0)   # pre-v4 files:
+                    for k in COLUMNS}                                                           # periods unknown
         for h in (0, 1):
             sel = half == h
             for k in COLUMNS:

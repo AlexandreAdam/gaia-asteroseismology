@@ -3734,6 +3734,26 @@ step is to give the epochs before 2015-06 their own level (or leave them out of 
 a long-memory term, then fit; the giants' slow term at long lags is inflated in the same way, since their epochs are the
 same.
 
+\section{The refit v4: early levels and a long memory in place of the drift (study 124, planned 2026-12-09)}\label{sec:drb_refit_v4}
+Section~\ref{sec:drb_early_epochs} found the drift to be two things: an excess in the epochs before 2015-06, and, after
+it, a term that grows with the lag up to about 1000\,d and levels off. The refit v4 writes both into the model in place
+of the drift,
+\begin{equation}
+\mathrm{Var}(y_j-y_i) = s(\sigma_i^2+\sigma_j^2) + 2j^2 + 2\tau_o^2p_\times + 2\kappa_W^2\bigl(1-e^{-\tau/\ell_W}\bigr)
+ + 2\kappa_L^2\bigl(1-e^{-\tau/\ell_L}\bigr) + E^2_{p(i)} + E^2_{p(j)} + \dots,
+\end{equation}
+the dots the large-error terms of v3 unchanged. $\kappa_L$, $\ell_L$ are the long-memory term's rms and memory ($\ell_L$
+between 100 and 5000\,d: at the top bound it would be a drift again). $E_{p}$ is an epoch's extra white excess in its
+period: $E_1$ before the first decontamination (2014-09-23), $E_2$ to the second (2015-06-03), none after.
+
+The run (\texttt{dr4-noise-refit-v4-v0}) fits it per $G$ bin on the same evolved quiet stars as before, half fitted and
+half held out, with v3 beside it on the same pairs. Three further checks: a fit on the epochs from 2015-06 only, without
+$E$ (does the same $\kappa_L$, $\ell_L$ come out?); injections under a known truth (can the fit tell $E$ from
+$\kappa_L$?); and the giants' excess estimator on the same cut epochs. What counts as a pass is fixed before the data:
+held-out var\,$u$ within $1\pm0.1$ in every lag bin, past 1000\,d too, and within $1\pm0.15$ for pairs with an early
+epoch; $\kappa_L$ and $\ell_L$ from all the epochs and from the cut within two bootstrap errors; $E_1>E_2>0$; the
+injections recovered. If it passes, v4 replaces the drift wherever the noise model is used.
+
 \section{The gate and the saturation correction, read from the CCDs (study 124, 2026-12-09)}\label{sec:drb_ccd_gates}
 The first batch of the per-CCD sample (Section~\ref{sec:drb_ccd_pilot}): \ccsStars{} quiet stars at $G$ 10.5--12,
 \ccsTransits{} transits, each with its nine AF fluxes, their errors, the Sky Mapper's magnitude and the CCDs' flags
