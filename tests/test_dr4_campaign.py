@@ -24,9 +24,7 @@ def study(name):
 
 
 def test_the_pre_cut_uses_t1s_g_range():
-    from gaia_asteroseismology.amortized.domain import T1
-    from gaia_asteroseismology.stars.star_list import G_T1, precut_dr4
-    assert G_T1 == T1.g
+    from gaia_asteroseismology.stars.star_list import precut_dr4
     src = {"phot_g_mean_mag": np.array([7.9, 8.5, 12.9, 13.1, 10.0]), "parallax": np.array([0.2, 0.2, 0.2, 0.2, 5.0]),
            "parallax_error": np.full(5, 0.02)}
     keep, reasons, _ = precut_dr4(src, np.zeros(5), 0.0)
@@ -153,7 +151,7 @@ def test_the_campaign_reaches_the_pilot(project, monkeypatch):
         assert lcf.lightcurves.source_id.tolist() == f["source_id"].tolist()
     assert lcf.attrs["gaia_release"] == "DR4" and lcf.lightcurves.has_scan_angle
     # the pilot cut to T1's (ℓ, T_eff) box from the thermometer (decided 2026-12-02)
-    from gaia_asteroseismology.amortized.domain import T1
+    from gaia_asteroseismology.stars.selection import T1
     from gaia_asteroseismology.tasks import get_task
     from gaia_asteroseismology.tasks.registry import TaskContext
     with np.load(out / "pilot" / "candidates.npz") as f:

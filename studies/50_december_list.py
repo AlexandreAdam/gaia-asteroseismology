@@ -3,7 +3,7 @@ Study 50: the December 2 star list, a rough selection of T1's domain with margin
 A34).
 
 On December 2 the grid pipeline runs on DR4's epoch photometry for T1's stars. DR4's own quantities (its parallaxes,
-photometry, the robust G scale ŝ_G, the number of G rows) decide the final selection (``amortized.domain.T1``: log L
+photometry, the robust G scale ŝ_G, the number of G rows) decide the final selection (``stars.selection.T1``: log L
 2.5–3.7, T_eff 3300–5200 K, G 8–13, ≥ 30 G rows, ŝ_G ≤ 0.1), but the list of candidates, their dust priors and their
 2MASS photometry must be ready before: a **superset** of T1's domain, selected on DR3 with margins wide enough that
 DR4's changes (photometry recalibrated, parallaxes some three times more precise, variability) move no T1 star out of

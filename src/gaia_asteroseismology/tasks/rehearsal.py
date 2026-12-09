@@ -11,7 +11,7 @@ lab notebook A49; PLAN T1.14f).
   (audit B3c) the survey is T1's: the population's ``t1_list`` and ``large_amplitudes`` (the December list's luminosity
   function over 2.2–4.0, each star's G and parallax quality from a list star of its luminosity, its own (ℓ̂, τ̂, φ̂)
   errors, T1's share of large-amplitude stars, their amplitude ∝ νmax^b, b = ``large_amplitude_slope``), and only the
-  stars passing T1's cut on measured values (``amortized.domain.T1``: log L̂, T̂_eff, G, G rows, and ŝ_G from the rows,
+  stars passing T1's cut on measured values (``stars.selection.T1``: log L̂, T̂_eff, G, G rows, and ŝ_G from the rows,
   ``t1_cut``) are written; ``truth.npz`` adds each star's covariance ``R_obs``, G, parallax S/N, ŝ_G and rows, and
   ``survey.json`` the cut's counts. ``population-fit`` then reads ``R_obs`` and, with ``--domain t1``, the cut.
   With ``--dr4-files`` (the rehearsal v1, study 66 v1; PLAN T1.21) the survey is written as DR4 will serve it, for
@@ -58,7 +58,7 @@ lab notebook A49; PLAN T1.14f).
   With ``--g-bin k/n``, the fit on the k-th of n equal-count bins of those stars in G (1 the brightest): the S/N-split
   check, the bins' laws compared (lab notebook A49; the cut is on G, which leaves the law's
   likelihood unbiased, not on S/N, which would select on νmax through the amplitude).
-  With ``--domain D`` (``amortized.domain.DOMAINS``: ``t1``), D's cut on the measured (l̂, τ̂), log L and T_eff, is
+  With ``--domain D`` (``stars.selection.domain``: ``t1``, ``t1-box``), D's cut on the measured (l̂, τ̂), log L and T_eff, is
   applied (the stars outside counted, ``outside_domain``) and its probability enters the fit (``Survey.box``; audit
   B3): a cut on measured values lets errors carry stars in across its edges, and the fit must know where it was.
 
@@ -295,10 +295,8 @@ def rehearsal_survey(ctx, n_stars: int = 400, seed: int = 66, jitter: float = 1e
     with tempfile.TemporaryDirectory(dir=os.environ.get("TMPDIR")) as tmp:            # node-local, not ceph
         lcf = read_lightcurves(write_challenge_lightcurves(ch, Path(tmp) / "exchange.h5"))
         if t1:                                      # T1's cut on the measured values (audit B3c)
-            from ..amortized.domain import (
-                T1_BOX,  # the simulated list's table covers the box, not the
-            )
-            selection = t1_cut(lcf, jitter, T1_BOX)              # band below ℓ 2.2 (2026-12-02: regenerate it first)
+            from ..stars.selection import T1_BOX
+            selection = t1_cut(lcf, jitter, T1_BOX)    # the simulated list's table covers the box, not the band's ℓ < 2.2
             write_clean(Path(tmp) / "all.h5", lcf, producer="rehearsal-survey")
             lcf = gather_stars([(Path(tmp) / "all.h5", np.flatnonzero(selection["keep"]))])
         write_clean(out / "lightcurves.h5", lcf, producer="rehearsal-survey")
@@ -542,8 +540,8 @@ def population_fit(ctx, stars: str = "", truth: str = "", survey: str = "", meas
     meas = measurements_of(sid[use], th if measurements else None, tr)
     box = None
     if domain:                                     # T1's cut on (l̂, τ̂), and its probability in the fit (audit B3)
-        from ..amortized.domain import DOMAINS
         from ..population_inference.scaling_relations import LOG_TEFF_SUN
+        from ..stars.selection import DOMAINS
         d = DOMAINS[domain]
         box = None if no_selection_term else d.selection_box(LOG_TEFF_SUN)
         inside = d.inside(meas["L_obs"], 10 ** (meas["T_obs"] + LOG_TEFF_SUN))
@@ -749,8 +747,8 @@ def population_predictive(ctx, stars: str = "", fit: str = "", truth: str = "", 
     if quality:                                     # the law's quality cut, as the fit's
         usable &= ~_quality_excluded(ctx, quality, sid)
     if domain and usable.any():                     # inside T1's (ℓ̂, τ̂) box, as the fit's stars
-        from ..amortized.domain import DOMAINS
         from ..population_inference.scaling_relations import LOG_TEFF_SUN
+        from ..stars.selection import DOMAINS
         d = DOMAINS[domain]
         mm = measurements_of(sid[usable], th, tr)
         inside = d.inside(mm["L_obs"], 10 ** (mm["T_obs"] + LOG_TEFF_SUN))

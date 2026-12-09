@@ -747,7 +747,7 @@ def test_t1_ids_keeps_t1_outside_the_held_out_sky(tmp_path):
     """t1-ids (study 129): the thermometer's status-0 stars inside T1's band, less those of the held-out sky."""
     import json
 
-    from gaia_asteroseismology.amortized.domain import T1
+    from gaia_asteroseismology.stars.selection import T1
     from gaia_asteroseismology.tasks.runner import execute
     from gaia_asteroseismology.validation.held_out_sky import held_out_by_sky
     rng = np.random.default_rng(3)

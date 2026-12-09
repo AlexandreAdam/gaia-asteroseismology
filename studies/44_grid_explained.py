@@ -53,12 +53,13 @@ SQ2PI = np.sqrt(2 * np.pi)
 # ------------------------------------------------------------------ the stars
 def stars8():
     """The first run's eight stars: simulated T1 stars, G band only, spread in log S/N from 0.3 to 30."""
-    from gaia_asteroseismology.amortized.domain import T1, in_domain, observables
+    from gaia_asteroseismology.amortized.domain import in_domain, observables
     from gaia_asteroseismology.amortized.stream import challenge_config, draw_stars, stream_rng
     from gaia_asteroseismology.simulation.epoch_library import build_epoch_library
     from gaia_asteroseismology.simulation.template_prior import TemplatePrior
     from gaia_asteroseismology.star_inference.evidence_pipeline import star_data
     from gaia_asteroseismology.star_inference.instrument_model import likelihood_instrument
+    from gaia_asteroseismology.stars.selection import T1
     lib = build_epoch_library(300, np.random.default_rng(5), split_seed=2026)
     tokens, lcf, _ = draw_stars(400, stream_rng(5, "validation", 0), library=lib, split="validation",
                                 prior=TemplatePrior())

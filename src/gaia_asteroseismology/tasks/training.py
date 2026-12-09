@@ -99,8 +99,9 @@ def training_set(ctx, n_stars: int = 0, seed: int = 0, split: str = "validation"
                               overrides=G_ONLY if g_only else None)
     challenge = draw_challenge(config, stream_rng(seed, split, ctx.index))
     if domain:                                   # the stars the training loader would keep (amortized.domain)
-        from ..amortized.domain import DOMAINS, select
+        from ..amortized.domain import select
         from ..amortized.stream import draw_tokens
+        from ..stars.selection import DOMAINS
         keep = {int(t.source_id) for t in select(draw_tokens(challenge), DOMAINS[domain])}
         challenge = dataclasses.replace(challenge, **{
             name: {k: np.asarray(v)[np.isin(np.asarray(table["source_id"], np.int64), list(keep))]

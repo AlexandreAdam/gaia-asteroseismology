@@ -40,7 +40,7 @@ code                math        meaning
 ``skip``            K           size of the context's skip into the head (0: none; lab notebook A29)
 ``context``         —           what of the star the encoder reads: "star" (G, BP−RP, L, T_eff, sky, n) or "rows"
                                 (n only; T1.22)
-``domain``          S           train on the stars of a domain only ("t1": ``amortized.domain.T1``; "": all)
+``domain``          S           train on the stars of a domain only ("t1": ``stars.selection.T1``; "": all)
 ``probe_run``       —           a run whose ``probe_stage`` holds the probe stars' chains (``head_probe``)
 ``init_from``       —           a model directory (``<run>/<stage>/model_<i>``, under the runs' root) whose weights
                                 start this training, at ``init_checkpoint`` (0: its last), with a fresh optimizer
@@ -261,7 +261,7 @@ def train_posterior(ctx, source_run: str = "", library_stage: str = "library",
                                       **({"init_from": init_from, "init_checkpoint": init_checkpoint} if init_from else {}))
     selection = None
     if domain:
-        from ..amortized.domain import DOMAINS
+        from ..stars.selection import DOMAINS
         selection = DOMAINS[domain]
     with TrainingLoader(library if library.exists() else None, seed=seed + 7 * ctx.index, batch_size=batch,
                         n_workers=n_workers, prior=prior, preset=preset, domain=selection,

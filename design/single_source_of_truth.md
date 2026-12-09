@@ -32,6 +32,7 @@ The prior was centralised before (`stars/seismic_prior.py`, model book B7.3). Th
 | R3 | The noise model: a row's variance, the outlier shape | `star_inference/instrument_model.py` (`InstrumentModel.noise_variance`, `likelihood_instrument` and the outlier constants; it already held the formula, and nothing before `star_inference` needs the likelihood's noise: the simulator draws its own on purpose) | the tokens and pilot-select's S/N computed σ² + j² themselves, without the error scale or noise curve; the likelihood's outlier component rebuilt from literals in 9 places (`star_stage`, `amortized.exact`, 5 tasks, 3 studies); `instrument_fit` its own copy of o² | B1, B2 |
 | R4 | The prior (finished) | `stars/seismic_prior.py` | the fits' amplitude prior (`GridPriors`); `X_RANGE` in 5 tasks; `LSPPrior()` defaults in `lsp_marginal`, `production_arms`, `gold_reference`, `likelihood_profile` | B4, B7 |
 | R5 | The bad-time windows | `observations/common_dimming.py` (cleaned files record the windows' version) | the quiet stars cleaned with older windows, unchecked; `study_support` re-exports what it no longer has | B3, C5 |
+| R6 | T1's selection: the band, the old box, G 8–13, n_G ≥ 30, ŝ_G ≤ 0.1 | `stars/selection.py` (new, NumPy only, so every layer and every study can import it): `Domain`, `T1` (`"t1"`, the band), `T1_BOX` (`"t1-box"`), `domain(name)`, `require_covered` | the cut in `amortized/domain.py` (JAX, so copies grew): `star_list.G_T1`, `plot_style`'s `T1_BOX`/`T1_BAND`, `dr4_book_checks.T1_G`, G 8–13 typed in studies 124 and 130, `pilot-select`'s own `min_rows`/`max_scale`; callers importing the box as `T1`; the fits defaulting to no cut (`domain: ""`), study 66 v1's fit in the box and its pilot-select without the thermometer (the simulation audit, 2026-12-08) | the audit's selection mismatch |
 
 **Recording inputs.** Stage files record the instrument, the thermometer and the clean list beside the prior
 (`attrs`). One helper refuses to score or join two files whose recorded inputs differ, naming the difference.
@@ -153,6 +154,15 @@ The project's rules (CLAUDE.md) apply:
    - Decision 5 (**accepted** 2026-12-07): once an instrument of the stars' windows exists, the stage refuses an
      instrument whose recorded windows differ from its light curves' (unless the run names the difference). Until
      then it records them. The refit is planned in another session; R5 closes when its instrument is in.
+
+6. **R6** (added 2026-12-08, Alexandre: "Do we have a central implementation for this selection function? We should";
+   then "Yes, build it", to one module with the band as every task's default).
+   - The move (no result changes): `stars/selection.py` holds the cut; `amortized/domain.py` keeps what applies it
+     to simulated stars (`observables`, `select`, `in_domain`, which reads `Domain.in_g`); every copy above removed and
+     every caller imports `T1` or `T1_BOX` by its own name.
+   - The rewrite (results change): the fits' domain names a version, default `"t1"`; no cut is `"none"`; an empty
+     name raises (as R4's decision 3 for the prior). A simulated survey whose luminosity table does not cover the
+     cut's ℓ range is refused (`require_covered`).
 
 **Split** (agreed with the other session, 2026-12-05):
 - The other session does R2 for its studies (83, 84, 106, 115, 124, 125), after R1 lands.

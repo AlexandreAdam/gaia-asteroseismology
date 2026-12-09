@@ -1,7 +1,7 @@
 """One-sided dimming flagged on every T1 candidate (study 125; PLAN T1.26; lab notebook A76; ``observations.dimming``).
 
 * ``dip-flags --clean C --batches B --thermometer T``: index i of N takes clean files i, i + N, … of C; every star in
-  T1's band by T (status 0, ``amortized.domain.T1``) and G range (``star_list.G_T1``) gets the statistic of its G epochs
+  T1's band by T (status 0) and G range (``stars.selection.T1``) gets the statistic of its G epochs
   (``observations.dimming.one_sided``: n₋, n₊, the robust scale, the deepest residual, ρ, the binomial tail p, the flag,
   0 none, 1 candidate, 2 clear, and the mirror's flag). Writes ``dips_<i>.npz``, one row a star.
 * ``dip-flags-summary --from-stage S --from-count N [--from-dir D --hold-out-sky test]``: the shards into ``dips.npz`` (sorted by source_id) and
@@ -44,10 +44,9 @@ def _path(ctx, p: str) -> Path:
 @task("dip-flags")
 def dimming_flags(ctx, clean: str = "", batches: int = 0, thermometer: str = ""):
     """This index's clean files: every T1 star's one-sided-dimming statistic (module docstring)."""
-    from ..amortized.domain import T1
     from ..observations.dimming import one_sided
     from ..observations.hdf5_files import read_lightcurves
-    from ..stars.star_list import G_T1
+    from ..stars.selection import T1
     from .epoch_files import clean_file_of
     if not clean or batches <= 0 or not thermometer:
         raise ValueError("dip-flags needs --clean, --batches and --thermometer")
@@ -65,7 +64,7 @@ def dimming_flags(ctx, clean: str = "", batches: int = 0, thermometer: str = "")
         lcf = read_lightcurves(path)
         for lc, src in zip(lcf.lightcurves, lcf.sources, strict=True):
             counts["stars"] += 1
-            if int(src.source_id) not in band or not (G_T1[0] <= src.G <= G_T1[1]):
+            if int(src.source_id) not in band or not T1.in_g(src.G):
                 counts["outside"] += 1
                 continue
             g = lc.in_band("G").to("relative_flux")

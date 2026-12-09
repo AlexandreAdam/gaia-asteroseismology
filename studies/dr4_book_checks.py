@@ -39,7 +39,8 @@ import json
 
 import numpy as np
 
-T1_G = (8.0, 13.0)       # amortized.domain.T1's G range (no JAX import here); its band in (ℓ, T_eff): plot_style.T1_BAND
+from gaia_asteroseismology.stars.selection import T1, T1_BOX
+
 EPOCH_EDGES = (55, 95)                                               # study 83's PILOT_EPOCH_STRATA (A62)
 EPOCH_NAMES = ("Sparse ($<55$)", "Typical (55--94)", "Rich ($\\geq 95$)")
 CCDS_PER_TRANSIT = 9.0                                              # AF1–AF9: phot_g_n_obs counts CCD observations
@@ -179,7 +180,7 @@ def list_figures(P, nums, save, dry):
     sid = cols["source_id"].astype(np.int64)
     g = cols["phot_g_mean_mag"].astype(float)
     if dry:                                                   # DR3's December query: T1's G range stands for the cut
-        keep = (g >= T1_G[0]) & (g <= T1_G[1])
+        keep = T1.in_g(g)
         cols = {k: v[keep] for k, v in cols.items()}
         sid, g = sid[keep], g[keep]
     n_obs = transits(cols["phot_g_n_obs"], dry)
@@ -351,7 +352,7 @@ def phases_by_luminosity(parameters=None, lo=2.0, hi=3.8, step=0.1):
     MIST phase's share below T1's hot edge (extended past the band's top) and above 3300 K, and DR4's stars there
     (FLAME's ℓ, GSP-Phot's T_eff, from the slim ``parameters`` file if given). Rows (ℓ_lo, ℓ_hi, {phase: %}, n_DR4).
     ``python -c "import dr4_book_checks as b; b.phases_by_luminosity('../data/runs/dr4-mirror-slim-ap-v0/slim/precut.npz')"``"""
-    from gaia_asteroseismology.amortized.domain import T1
+    from gaia_asteroseismology.stars.selection import T1
     t_edges, l_edges = np.linspace(np.log10(3000), np.log10(6000), 121), np.round(np.arange(lo, hi + step / 2, step), 3)
     maps = phase_maps(t_edges, l_edges)
     tc = 0.5 * (t_edges[1:] + t_edges[:-1])
@@ -758,12 +759,12 @@ def rgb_band_figure(P, nums, save):
     stot = sum(smooth.values())
     tc, lc = 10 ** (0.5 * (t_edges[1:] + t_edges[:-1])), 0.5 * (l_edges[1:] + l_edges[:-1])
     TT, LL = np.meshgrid(tc, lc, indexing="ij")
-    (l0, l1), (b0, b1) = ps.T1_BOX["log_l"], ps.T1_BOX["teff"]
+    (l0, l1), (b0, b1) = T1_BOX.log_l, T1_BOX.teff
     in_box = (LL >= l0) & (LL <= l1) & (TT >= b0) & (TT <= b1)
     in_band = ps.t1_inside(TT, LL)
     share = {name: {PHASES[p]: float(maps[p][m].sum() / tot[m].sum()) for p in PHASES}
              for name, m in (("box", in_box), ("band", in_band))}
-    band_l = ps.T1_BAND["log_l"]
+    band_l = T1.log_l
     rgb_kept = float(maps[2][in_band].sum() / maps[2][(LL >= band_l[0]) & (LL <= band_l[1])].sum())
 
     def outlines(a):
@@ -1463,7 +1464,7 @@ def spend_figure(P, nums, save, dry):
     if P["precut"].exists():
         with np.load(P["precut"]) as z:
             lg, lo = np.asarray(z["phot_g_mean_mag"], float), transits(z["phot_g_n_obs"], dry)
-        inside = (lg >= T1_G[0]) & (lg <= T1_G[1])
+        inside = T1.in_g(lg)
         lk, le = np.clip(np.digitize(lg[inside], edges[1:-1]), 0, 3), epoch_cell(lo[inside])
         n_list = np.array([[np.sum((lk == i) & (le == j)) for j in range(3)] for i in range(4)], float)
     med_sec = np.array([[np.nanmedian(sec[(kb == i) & (e == j)]) if np.any((kb == i) & (e == j)) else np.nan

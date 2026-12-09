@@ -62,17 +62,17 @@ def star_properties(rows, n_draw: int = 6000, seed: int = 55, strata: str = STRA
     keeps the selection's index, not the star's L and T_eff)."""
     import numpy as np
 
-    from gaia_asteroseismology.amortized.domain import T1_BOX as T1
     from gaia_asteroseismology.amortized.domain import in_domain, observables
     from gaia_asteroseismology.amortized.stream import draw_stars, stream_rng
     from gaia_asteroseismology.simulation.template_prior import TemplatePrior
+    from gaia_asteroseismology.stars.selection import T1_BOX
     from gaia_asteroseismology.tasks.grid_refinement import _library
     edges = [float(v) for v in strata.split(",")]
     toks, _, _ = draw_stars(n_draw, stream_rng(seed, "validation", 0), library=_library(), split="validation",
                             prior=TemplatePrior())
     obs = observables(toks)
     snr = np.array([t.theta[0] / np.median(t.values[:, 1]) for t in toks])
-    ok = in_domain(obs, T1)
+    ok = in_domain(obs, T1_BOX)
     counts = [int(np.sum(ok & (snr >= a) & (snr < b))) for a, b in zip(edges[:-1], edges[1:], strict=True)]
     shares = np.array(counts) / sum(counts)
     props = []

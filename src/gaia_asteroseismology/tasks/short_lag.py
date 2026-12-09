@@ -19,7 +19,7 @@ within a few hours (granulation of the least luminous) makes both read it high,
 to set beside the jitter the stage applies (``InstrumentFit.jitter``) and Gaia's reported σ.
 
 * ``short-lag --clean C --batches B --thermometer T --instrument I``: index i of N takes clean files i, i + N, … of C;
-  every star in T1's band by T (status 0, ``amortized.domain.T1``) and G range (``star_list.G_T1``) with at least
+  every star in T1's band by T (status 0) and G range (``stars.selection.T1``) with at least
   ``min_pairs`` pairs at the short lag gives its pairs at both lags, its median reported σ and the jitter I applies.
   Writes ``short_lag_<i>.npz``: per star source_id, G, bp_rp, σ, j_applied and, per lag, the pairs (d, s²) flattened
   with each star's start and count; since 2026-12-05 also each pair's two epochs' own reported error, time, scan
@@ -173,10 +173,9 @@ def fit_bins(stars: dict, g_edges=G_EDGES, colour_edges=COLOUR_EDGES, max_stars:
 def short_lag(ctx, clean: str = "", batches: int = 0, thermometer: str = "", instrument: str = "",
               min_pairs: int = 3):
     """This index's clean files: every T1 star's short-lag pairs (module docstring)."""
-    from ..amortized.domain import T1
     from ..observations.hdf5_files import read_lightcurves
     from ..star_inference.instrument_fit import InstrumentFit
-    from ..stars.star_list import G_T1
+    from ..stars.selection import T1
     from .epoch_files import clean_file_of
     if not clean or batches <= 0 or not thermometer or not instrument:
         raise ValueError("short-lag needs --clean, --batches, --thermometer and --instrument")
@@ -197,7 +196,7 @@ def short_lag(ctx, clean: str = "", batches: int = 0, thermometer: str = "", ins
         lcf = read_lightcurves(path)
         for lc, src in zip(lcf.lightcurves, lcf.sources, strict=True):
             counts["stars"] += 1
-            if int(src.source_id) not in band or not (G_T1[0] <= src.G <= G_T1[1]):
+            if int(src.source_id) not in band or not T1.in_g(src.G):
                 counts["outside"] += 1
                 continue
             g = lc.in_band("G").to("relative_flux")

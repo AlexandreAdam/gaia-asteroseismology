@@ -3,7 +3,7 @@ Study 54: the budget, T1.15 (a): how precisely T1's population measures the rela
 tolerance for a computation error that leans the same way for every star (lab notebook A44; PLAN T1.15).
 
 A simulated T1 population (the amortized stream's validation draws on DR4-like sampling, kept in T1's domain:
-``amortized.domain.T1``) with its realistic S/N mix; for each star, the information its own G light curve carries about
+``stars.selection.T1``) with its realistic S/N mix; for each star, the information its own G light curve carries about
 (log ν_max, log Δν) (``validation.population_budget.star_c_y``: the nested template's Fisher matrix, marginalised over
 its other parameters), then the budget model's Fisher matrix in the population parameters Λ (relations linear in
 (log L, log T_eff) with free slopes and zero points, intrinsic scatter, the thermometer's correlated errors), averaged
@@ -34,10 +34,11 @@ FONTS = {"font.size": 11, "axes.labelsize": 12, "axes.titlesize": 11, "xtick.lab
 
 def population(n=N_DRAW, seed=54):
     """The simulated T1 stars: per star its G epochs, G errors, template θ, L, T_eff and S/N."""
-    from gaia_asteroseismology.amortized.domain import T1, in_domain, observables
+    from gaia_asteroseismology.amortized.domain import in_domain, observables
     from gaia_asteroseismology.amortized.stream import draw_stars, stream_rng
     from gaia_asteroseismology.simulation.epoch_library import build_epoch_library
     from gaia_asteroseismology.simulation.template_prior import TemplatePrior
+    from gaia_asteroseismology.stars.selection import T1
     lib = build_epoch_library(300, np.random.default_rng(5), split_seed=2026)
     toks, _, _ = draw_stars(n, stream_rng(seed, "validation", 0), library=lib, split="validation", prior=TemplatePrior())
     obs = observables(toks)

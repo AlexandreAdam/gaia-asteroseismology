@@ -32,6 +32,8 @@ import contextlib
 
 import numpy as np
 
+from gaia_asteroseismology.stars.selection import T1
+
 WIDTH = 7.0                     # inches: a page's text width, the figures printed at true size
 FONTS = {"font.size": 12, "axes.labelsize": 13, "axes.titlesize": 13, "xtick.labelsize": 11, "ytick.labelsize": 11,
          "legend.fontsize": 11, "lines.linewidth": 1.8, "lines.markersize": 6, "savefig.dpi": 300,
@@ -226,28 +228,22 @@ def time_axis(ax, years: bool = True):
 
 # ---- the HR diagram ------------------------------------------------------------------------------------------------
 HR_TEFF_TICKS = (3000, 3500, 4000, 4500, 5000, 6000)                 # K
-T1_BOX = {"log_l": (2.5, 3.7), "teff": (3300.0, 5200.0)}             # T1's box until 2026-12-02 (domain.T1_BOX)
-T1_BAND = {"log_l": (2.0, 3.4), "teff": (3300.0, 5200.0), "hot": (3.6802, -0.0816)}   # amortized.domain.T1 (no JAX)
 
 
 def t1_hot_edge(log_l):
-    """T1's hot edge T_hot(ℓ) [K]: log₁₀ T_hot = t_h + k (ℓ − 2.0), capped at 5200 K (``amortized.domain``)."""
-    (t_h, k), l0 = T1_BAND["hot"], T1_BAND["log_l"][0]
-    return np.minimum(10 ** (t_h + k * (np.asarray(log_l, float) - l0)), T1_BAND["teff"][1])
+    """T1's hot edge T_hot(ℓ) [K] (``stars.selection.T1.hot_edge``)."""
+    return T1.hot_edge(log_l)
 
 
 def t1_inside(teff, log_l):
-    """Inside T1's band (``amortized.domain.T1.inside``)."""
-    t, ll = np.asarray(teff, float), np.asarray(log_l, float)
-    (l0, l1) = T1_BAND["log_l"]
-    with np.errstate(invalid="ignore"):
-        return (ll >= l0) & (ll <= l1) & (t >= T1_BAND["teff"][0]) & (t <= t1_hot_edge(ll))
+    """Inside T1's band (``stars.selection.T1.inside``), T_eff first as on an HR diagram."""
+    return T1.inside(log_l, teff)
 
 
 def t1_outline(ax, colour="k", ls="--", lw=1.5, label=None):
     """T1's band on an HR diagram (T_eff on x): the hot edge, the luminosity edges and 3300 K."""
-    ll = np.linspace(*T1_BAND["log_l"], 60)
-    hot, cool = t1_hot_edge(ll), T1_BAND["teff"][0]
+    ll = np.linspace(*T1.log_l, 60)
+    hot, cool = t1_hot_edge(ll), T1.teff[0]
     return ax.plot(np.r_[hot, cool, cool, hot[0]], np.r_[ll, ll[-1], ll[0], ll[0]], color=colour, ls=ls, lw=lw,
                    zorder=5, label=label)
 MIST_PHASES = {"rgb": 2.0, "cheb": 3.0, "eagb": 4.0, "tpagb": 5.0}   # MIST's phase codes (study 36)

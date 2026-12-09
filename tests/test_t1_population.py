@@ -13,9 +13,9 @@ from gaia_asteroseismology.population_inference.population_model import default_
 def test_the_table_covers_t1s_box_with_a_margin():
     """The simulated list covers the box before the band (``T1_BOX``; the band reaches ℓ 2.0, below the table's 2.2:
     the table is regenerated from DR4's list before the rehearsal's survey takes the band, 2026-12-02)."""
-    from gaia_asteroseismology.amortized.domain import T1_BOX as T1
+    from gaia_asteroseismology.stars.selection import T1_BOX
     edges = np.asarray(table.LOG_L_EDGES)
-    assert edges[0] < T1.log_l[0] - 0.2 and edges[-1] > T1.log_l[1] + 0.2           # stars scatter in across the box
+    assert edges[0] < T1_BOX.log_l[0] - 0.2 and edges[-1] > T1_BOX.log_l[1] + 0.2           # stars scatter in across the box
     assert len(table.DENSITY) == len(table.VARIABLE) == len(table.PAIRS) == edges.size - 1
     assert abs(sum(table.DENSITY) - 1) < 1e-3 and np.all(np.asarray(table.PAIRS)[..., 1] > 0)
     assert 0 < table.LPV_SHARE < 1 and table.LPV_LOG_RMS_SD > 0
@@ -54,19 +54,19 @@ def t1_survey(tmp_path_factory):
 
 
 def test_the_t1_survey_keeps_only_stars_that_pass_t1s_cut(t1_survey):
-    from gaia_asteroseismology.amortized.domain import T1_BOX as T1
     from gaia_asteroseismology.observations.hdf5_files import read_lightcurves
     from gaia_asteroseismology.population_inference.scaling_relations import LOG_TEFF_SUN
+    from gaia_asteroseismology.stars.selection import T1_BOX
     info = json.loads((t1_survey / "survey.json").read_text())
     with np.load(t1_survey / "truth.npz") as f:
         t = {k: f[k] for k in f.files}
     n = len(t["source_id"])
     assert info["t1"] and info["kept"] == n and n + sum(info["cut"].values()) == 200
     assert info["cut"]["luminosity"] > 0                                           # the box cuts on measured ℓ̂
-    assert np.all((t["L_obs"] >= T1.log_l[0]) & (t["L_obs"] <= T1.log_l[1]))
+    assert np.all((t["L_obs"] >= T1_BOX.log_l[0]) & (t["L_obs"] <= T1_BOX.log_l[1]))
     teff = 10 ** (t["T_obs"] + LOG_TEFF_SUN)
-    assert np.all(T1.inside(t["L_obs"], teff) & (t["G"] >= 8) & (t["G"] <= 13))
-    assert np.all(t["scale"] <= T1.max_scale) and np.all(t["n_g"] >= T1.min_rows)
+    assert np.all(T1_BOX.inside(t["L_obs"], teff) & (t["G"] >= 8) & (t["G"] <= 13))
+    assert np.all(t["scale"] <= T1_BOX.max_scale) and np.all(t["n_g"] >= T1_BOX.min_rows)
     assert t["R_obs"].shape == (n, 3, 3) and np.all(np.linalg.eigvalsh(t["R_obs"]) > 0)
     lcf = read_lightcurves(t1_survey / "lightcurves.h5")
     assert sorted(s.source_id for s in lcf.sources) == sorted(t["source_id"].tolist())

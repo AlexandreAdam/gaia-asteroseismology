@@ -64,10 +64,10 @@ QUIET_SNR_MAX = 1.0                 # a star DR3 found constant: its per-epoch S
 def stream_errors(n: int = N_STREAM, seed: int = 55):
     """The simulator's median G error against G (the training stream's stars, its validation split, seed 55), and the
     training prior's own S/N values in T1's domain (the shares studies 55–70 used)."""
-    from gaia_asteroseismology.amortized.domain import T1_BOX as T1
     from gaia_asteroseismology.amortized.domain import in_domain, observables
     from gaia_asteroseismology.amortized.stream import draw_stars, stream_rng
     from gaia_asteroseismology.simulation.template_prior import TemplatePrior
+    from gaia_asteroseismology.stars.selection import T1_BOX
     from gaia_asteroseismology.tasks.grid_refinement import _library
     toks, _, _ = draw_stars(n, stream_rng(seed, "validation", 0), library=_library(), split="validation",
                             prior=TemplatePrior())
@@ -82,7 +82,7 @@ def stream_errors(n: int = N_STREAM, seed: int = 55):
         if m.sum() >= 5:
             centre.append(0.5 * (a + b))
             med.append(np.median(sigma[m]))
-    return np.array(centre), np.array(med), snr[in_domain(obs, T1)]
+    return np.array(centre), np.array(med), snr[in_domain(obs, T1_BOX)]
 
 
 def dr3_luminosities(path=None):
@@ -148,22 +148,22 @@ def december_luminosities(n: int = N_LIST, seed: int = SEED, path=None):
 def mix(log_l_dr3, g_dr3, g_centre, sigma_med, n: int = N_POP, seed: int = SEED, amp_factor: float = 1.0,
         weights_l=None):
     """The population's stars at DR3 magnitudes and the simulator's errors (module docstring): their S/N in T1."""
-    from gaia_asteroseismology.amortized.domain import T1_BOX as T1
     from gaia_asteroseismology.population_inference.population_model import default_population
+    from gaia_asteroseismology.stars.selection import T1_BOX
     rng = np.random.default_rng(seed)
     pop = default_population(template=True, metallicity=True)
     s = pop.sample(n, rng)
-    keep = (s["l"] >= T1.log_l[0]) & (s["l"] <= T1.log_l[1]) & (s["teff"] >= T1.teff[0]) & (s["teff"] <= T1.teff[1])
+    keep = (s["l"] >= T1_BOX.log_l[0]) & (s["l"] <= T1_BOX.log_l[1]) & (s["teff"] >= T1_BOX.teff[0]) & (s["teff"] <= T1_BOX.teff[1])
     l, amp = s["l"][keep], amp_factor * s["amplitude"][keep]
     g = np.full(l.size, np.nan)
-    edges = np.arange(T1.log_l[0], T1.log_l[1] + L_BIN, L_BIN)
+    edges = np.arange(T1_BOX.log_l[0], T1_BOX.log_l[1] + L_BIN, L_BIN)
     for a, b in zip(edges[:-1], edges[1:], strict=True):
         pool = g_dr3[(log_l_dr3 >= a) & (log_l_dr3 < b)]
         m = (l >= a) & (l < b)
         if pool.size and m.any():
             g[m] = rng.choice(pool, m.sum())
     sigma = np.interp(g, g_centre, sigma_med)
-    ok = np.isfinite(g) & (g >= T1.g[0]) & (g <= T1.g[1]) & (amp <= MAX_RMS)
+    ok = np.isfinite(g) & (g >= T1_BOX.g[0]) & (g <= T1_BOX.g[1]) & (amp <= MAX_RMS)
     w = np.ones(ok.sum())
     if weights_l is not None:                   # the population's luminosities reweighted to the list's
         centres, dens = weights_l
@@ -223,16 +223,16 @@ def dr3_measured(g_centre, sigma_med, weights, seed: int = SEED):
     Lebzelter et al. 2023), at least; every other star's between the amplitude relation at its ν_max (from L, T_eff and
     1.2 M☉; 0.1 dex scatter: ``low``) and the catalogue's threshold (its 5–95 % range under 0.1 mag: ``high``). Returns
     the S/N of both bounds, the weights, the LPV flags and the stars' log L."""
-    from gaia_asteroseismology.amortized.domain import T1_BOX as T1
     from gaia_asteroseismology.population_inference.population_model import AmplitudeRelation
     from gaia_asteroseismology.population_inference.scaling_relations import NUMAX_SUN, TEFF_SUN
+    from gaia_asteroseismology.stars.selection import T1_BOX
     z = np.load(support.DATA / "dr3_rehearsal" / "sample.npz", allow_pickle=True)
     log_l = np.log10(np.asarray(z["lum_flame"], float))
     teff = np.asarray(z["teff_gspphot"], float)
     g = np.asarray(z["phot_g_mean_mag"], float)
     amp = np.asarray(z["lpv_amplitude"], float)
-    keep = ((log_l >= T1.log_l[0]) & (log_l <= T1.log_l[1]) & (teff >= T1.teff[0]) & (teff <= T1.teff[1])
-            & (g >= T1.g[0]) & (g <= T1.g[1]))
+    keep = ((log_l >= T1_BOX.log_l[0]) & (log_l <= T1_BOX.log_l[1]) & (teff >= T1_BOX.teff[0]) & (teff <= T1_BOX.teff[1])
+            & (g >= T1_BOX.g[0]) & (g <= T1_BOX.g[1]))
     log_l, teff, g, amp = log_l[keep], teff[keep], g[keep], amp[keep]
     lpv = np.isfinite(amp)
     numax = NUMAX_SUN * MASS * (teff / TEFF_SUN) ** 3.5 / 10**log_l          # g ∝ M/R², R² ∝ L/T⁴, ν_max ∝ g T^−½
@@ -283,10 +283,10 @@ def list_weights(log_l, teff, g, variable=None):
     """The December list's stars in T1's domain (luminosity, temperature, G): their luminosity density in 0.1 dex bins
     (the population's luminosities reweighted to it), their (log L, G) for the magnitudes, their number, and with
     ``variable`` (DR3's VARIABLE flag) the variable candidates' fraction in each bin and the stars' flags."""
-    from gaia_asteroseismology.amortized.domain import T1_BOX as T1
-    keep = ((log_l >= T1.log_l[0]) & (log_l <= T1.log_l[1]) & (teff >= T1.teff[0]) & (teff <= T1.teff[1])
-            & (g >= T1.g[0]) & (g <= T1.g[1]))
-    edges = np.arange(T1.log_l[0], T1.log_l[1] + L_BIN / 2, L_BIN)
+    from gaia_asteroseismology.stars.selection import T1_BOX
+    keep = ((log_l >= T1_BOX.log_l[0]) & (log_l <= T1_BOX.log_l[1]) & (teff >= T1_BOX.teff[0]) & (teff <= T1_BOX.teff[1])
+            & (g >= T1_BOX.g[0]) & (g <= T1_BOX.g[1]))
+    edges = np.arange(T1_BOX.log_l[0], T1_BOX.log_l[1] + L_BIN / 2, L_BIN)
     hist, _ = np.histogram(log_l[keep], edges)
     out = ((0.5 * (edges[:-1] + edges[1:]), hist / hist.sum()), log_l[keep], g[keep], int(keep.sum()))
     if variable is None:

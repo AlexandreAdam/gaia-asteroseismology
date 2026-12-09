@@ -89,20 +89,20 @@ def detected_stars(n_stars: int, n_candidates: int, seed: int, n_positions: int,
     their tokens, the exact likelihood's ``StarData``, A/σ̃, and the prior they were drawn from. ``edges`` and
     ``fixed_colour`` must be those the head was trained with: study 32's "box" and the fixed colour (the default), or
     the stream's since 2026-11-17, "soft" and the colour from T_eff."""
-    from ..amortized.domain import T1_BOX as T1  # the simulated box (2026-12-02)
     from ..amortized.domain import in_domain, observables
     from ..amortized.stream import challenge_config, draw_stars, stream_rng
     from ..simulation.epoch_library import build_epoch_library
     from ..simulation.template_prior import TemplatePrior
     from ..star_inference.evidence_pipeline import star_data
     from ..star_inference.instrument_model import likelihood_instrument
+    from ..stars.selection import T1_BOX
     library = build_epoch_library(n_positions, np.random.default_rng(seed), split_seed=split_seed)
     from ..stars.seismic_prior import seismic_prior
     prior = TemplatePrior.from_seismic(seismic_prior(prior), shape_range=(0.0, 0.0), edges=edges)   # ``prior``: the version
     tokens, lcf, _ = draw_stars(n_candidates, stream_rng(seed, "validation", 0), library=library, split="validation",
                                 prior=prior, overrides={"colour": "fixed"} if fixed_colour else None)
     snr = np.array([t.theta[0] / np.median(t.values[:, 1]) for t in tokens])
-    det = np.flatnonzero((snr > 1) & in_domain(observables(tokens), T1))
+    det = np.flatnonzero((snr > 1) & in_domain(observables(tokens), T1_BOX))
     pick = det[np.argsort(snr[det])][np.linspace(0, det.size - 1, min(n_stars, det.size)).astype(int)]
     inst = likelihood_instrument(challenge_config(1).outlier_rate, floor)
     data = [star_data(lcf.lightcurves[k], lcf.sources[k], instrument=inst) for k in pick]

@@ -248,11 +248,11 @@ def band_snr(write: bool = True) -> dict:
     reading replaces its own prefix)."""
     import study_support as support
 
-    from gaia_asteroseismology.amortized.domain import T1
     from gaia_asteroseismology.conventions import microhertz_to_per_day
     from gaia_asteroseismology.population_inference import population_model as pm
     from gaia_asteroseismology.simulation.photometric_noise import per_transit_error
     from gaia_asteroseismology.simulation.star_data import relative_error
+    from gaia_asteroseismology.stars.selection import T1
     rel = pm.AmplitudeRelation()
     sigma = float(np.hypot(relative_error(per_transit_error(BAND_G)), JITTER))
     nums = {"sbnSigma": f"{1e3 * sigma:.1f}"}

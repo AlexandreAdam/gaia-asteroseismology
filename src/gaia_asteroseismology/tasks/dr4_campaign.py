@@ -53,6 +53,7 @@ from pathlib import Path
 
 import numpy as np
 
+from ..stars.selection import T1
 from ..validation.held_out_sky import HELD_OUT
 from .registry import task
 
@@ -118,8 +119,8 @@ def pilot_cells(snr, n_g, edges, epoch_edges) -> np.ndarray:
 
 @task("pilot-select")
 def pilot_select(ctx, clean: str = "", batches: int = 0, instrument: str = "", strata: str = STRATA,
-                 epoch_strata: str = EPOCH_STRATA, cell_counts: str = CELL_COUNTS, max_scale: float = 0.1,
-                 min_rows: int = 30, seed: int = 0, thermometer: str = "", hold_out_sky: str = HELD_OUT,
+                 epoch_strata: str = EPOCH_STRATA, cell_counts: str = CELL_COUNTS, max_scale: float = T1.max_scale,
+                 min_rows: int = T1.min_rows, seed: int = 0, thermometer: str = "", hold_out_sky: str = HELD_OUT,
                  source_ids: str = ""):
     """The stage's pilot (module docstring). ``source_ids`` (a comma list; study 127's named stars): only those stars
     are eligible, the others skipped unread (counted ``not_listed``), and every eligible one is taken, whatever
@@ -127,11 +128,10 @@ def pilot_select(ctx, clean: str = "", batches: int = 0, instrument: str = "", s
     Alexandre, 2026-12-03; ``none`` takes every star, the unveil's own pilot): its stars are skipped before anything is measured on them (counted ``held_out``), so the
     pilot fits none of them and nothing of theirs is written. With ``thermometer`` (``thermometer-summary``'s ``thermometer.npz``;
     decided 2026-12-02), only stars the thermometer fitted (status 0) inside T1's band in (ℓ, T_eff) are eligible
-    (``amortized.domain.T1``: the luminosity range and the temperatures up to the hot edge); the others counted (``no_thermometer``,
+    (``stars.selection.T1``: the luminosity range and the temperatures up to the hot edge); the others counted (``no_thermometer``,
     ``outside_box``)."""
     box = None
     if thermometer:
-        from ..amortized.domain import T1
         with np.load(_path(ctx, thermometer), allow_pickle=False) as f:
             th_sid, th_status = np.asarray(f["source_id"], np.int64), np.asarray(f["status"])
             th_ell, th_teff = np.asarray(f["ell"], float), 10 ** np.asarray(f["tau"], float)
@@ -140,7 +140,6 @@ def pilot_select(ctx, clean: str = "", batches: int = 0, instrument: str = "", s
         box = {"fitted": set(th_sid[fitted_ok].tolist()), "inside": set(th_sid[inside].tolist())}
     from ..observations.hdf5_files import gather_stars, read_lightcurves, write_clean
     from ..star_inference.instrument_fit import InstrumentFit
-    from ..stars.star_list import G_T1
     from .epoch_files import clean_file_of
     if not clean or batches <= 0 or not instrument:
         raise ValueError("pilot-select needs --clean, --batches and --instrument")
@@ -177,7 +176,7 @@ def pilot_select(ctx, clean: str = "", batches: int = 0, instrument: str = "", s
             if held[j]:                                        # the held-out lune: never measured, never fitted
                 counts["held_out"] += 1
                 continue
-            if not (G_T1[0] <= src.G <= G_T1[1]):
+            if not T1.in_g(src.G):
                 counts["outside_g"] += 1
                 continue
             if box is not None:                                  # T1's (ℓ, T_eff) box from the thermometer

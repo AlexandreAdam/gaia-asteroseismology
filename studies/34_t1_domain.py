@@ -40,12 +40,12 @@ import numpy as np
 import study_support as support
 from scipy.stats import norm
 
-from gaia_asteroseismology.amortized.domain import T1_BOX as T1
 from gaia_asteroseismology.amortized.domain import in_domain, observables
 from gaia_asteroseismology.amortized.stream import draw_stars, stream_rng
 from gaia_asteroseismology.conventions import PER_DAY_PER_MICROHERTZ
 from gaia_asteroseismology.simulation.epoch_library import build_epoch_library
 from gaia_asteroseismology.simulation.template_prior import TemplatePrior
+from gaia_asteroseismology.stars.selection import T1_BOX
 from gaia_asteroseismology.stars.solar_like import large_separation
 
 SEED, N_STARS, CHUNK, N_POSITIONS = 34, 20_000, 1000, 2000
@@ -73,11 +73,11 @@ def selection(stars) -> dict:
     obs = observables(stars)
     theta = np.stack([s.theta for s in stars])
     log_l = np.log10(obs["L"])
-    cuts = {"luminosity": (log_l >= T1.log_l[0]) & (log_l <= T1.log_l[1]),
-            "temperature": (obs["Teff"] >= T1.teff[0]) & (obs["Teff"] <= T1.teff[1]),
-            "magnitude": (obs["G"] >= T1.g[0]) & (obs["G"] <= T1.g[1]),
-            "rows": obs["n_g"] >= T1.min_rows,
-            "amplitude": obs["scale"] <= T1.max_scale}
+    cuts = {"luminosity": (log_l >= T1_BOX.log_l[0]) & (log_l <= T1_BOX.log_l[1]),
+            "temperature": (obs["Teff"] >= T1_BOX.teff[0]) & (obs["Teff"] <= T1_BOX.teff[1]),
+            "magnitude": (obs["G"] >= T1_BOX.g[0]) & (obs["G"] <= T1_BOX.g[1]),
+            "rows": obs["n_g"] >= T1_BOX.min_rows,
+            "amplitude": obs["scale"] <= T1_BOX.max_scale}
     return {"obs": obs, "A": theta[:, 0], "P": 1.0 / theta[:, 1], "cuts": cuts, "keep": in_domain(obs)}
 
 
@@ -206,7 +206,7 @@ def figure_selection(sel):
         g = sel["obs"]["G"]
         sc = axes[0].scatter(sel["A"], np.maximum(sel["obs"]["scale"], 1e-5), c=g, s=3, cmap="viridis", alpha=0.5)
         axes[0].plot([1e-5, 0.3], [1e-5, 0.3], color="0.3", lw=2, ls="--")
-        axes[0].axhline(T1.max_scale, color=support.COLORS[3], lw=2.5)
+        axes[0].axhline(T1_BOX.max_scale, color=support.COLORS[3], lw=2.5)
         axes[0].set(xscale="log", yscale="log", xlim=(1e-4, 0.3), ylim=(1e-4, 1.0), xlabel="true rms $A$",
                     ylabel=r"robust scale $\hat s_G$")
         fig.colorbar(sc, ax=axes[0], label="G")
@@ -217,7 +217,7 @@ def figure_selection(sel):
             a, p = p_select(sel, (sel["P"] >= lo) & (sel["P"] < hi))
             axes[2].plot(a, p, lw=3, marker="o", color=support.COLORS[k], label=f"P {lo:g}--{hi:g} d")
         for ax in axes[1:]:
-            ax.axvline(T1.max_scale, color="0.5", lw=1.5, ls=":")
+            ax.axvline(T1_BOX.max_scale, color="0.5", lw=1.5, ls=":")
             ax.set(xscale="log", ylim=(-0.02, 1.02), xlabel="true rms $A$", ylabel=r"$p(S\mid A)$")
             ax.legend(frameon=False, loc="lower left")
         fig.tight_layout()

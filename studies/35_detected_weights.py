@@ -5,7 +5,7 @@ Study 32 found, in every arm, the head calibrated against the truth on detected 
 weights against the exact likelihood keep almost none of its samples. Three causes could do it: posteriors narrower than
 the head resolves, short training, or an exact likelihood that is not the simulator's model (the residual drift, the
 outliers' form). This study separates them on the laptop, for ``N_STARS`` detected stars of the validation split, inside T1's
-domain (``amortized.domain.T1``), drawn as study 32 drew them (the calibrated preset, the one-mode slice, the box prior study 32's heads were trained under):
+domain (``stars.selection.T1_BOX``), drawn as study 32 drew them (the calibrated preset, the one-mode slice, the box prior study 32's heads were trained under):
 
 * **the exact posterior**, by MCMC on the exact likelihood (``amortized.exact``; an affine-invariant ensemble, 32
   walkers in the head's coordinates φ, ``tasks.detected_weights.ensemble``), its target log p(φ | x) = log p(x | θ) + log π(θ) − log |∂φ/∂θ|; the walkers start in a small ball
@@ -228,10 +228,11 @@ def outlier_star(chain_file=None) -> dict:
     from scipy.optimize import minimize
 
     from gaia_asteroseismology.amortized import exact
-    from gaia_asteroseismology.amortized.domain import T1, in_domain, observables
+    from gaia_asteroseismology.amortized.domain import in_domain, observables
     from gaia_asteroseismology.amortized.stream import PARAMS, draw_stars, stream_rng
     from gaia_asteroseismology.simulation.epoch_library import build_epoch_library
     from gaia_asteroseismology.simulation.template_prior import TemplatePrior
+    from gaia_asteroseismology.stars.selection import T1
     from gaia_asteroseismology.tasks.detected_weights import detected_stars
     o = OPTIONS
     tokens, data, _, _ = detected_stars(o["n_stars"], o["n_candidates"], 35, 2000, prior="t1-v1")

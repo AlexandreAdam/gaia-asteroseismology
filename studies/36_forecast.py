@@ -33,7 +33,7 @@ The model, in order:
 6. **Detection**: S = (A/σ_G) √(N / 70); detected if S ≥ 0.5, ν_max measured if S ≥ 1, Δν resolved if S ≥ 3, ν_max
    within the sampling's reach (periods 2 d to a third of the 2000-day baseline). Placeholders from studies 17 and E3,
    to be replaced by E4's and E5's measured curves.
-7. **T1's domain** (``amortized.domain.T1``): log L ∈ [2.5, 3.7], T_eff ∈ [3300, 5200] K, G ∈ [8, 13], at least 30
+7. **T1's domain** (``stars.selection.T1_BOX``): log L ∈ [2.5, 3.7], T_eff ∈ [3300, 5200] K, G ∈ [8, 13], at least 30
    transits, A ≤ 0.1.
 8. **Compute**: the costs measured so far (data/numbers.json): the exact pipeline per star (E2's profiling on an A100,
    E3's run, the genoa CPU nodes), the amortized pipeline per star (study 22's model for 10⁸ stars: the head's samples,
@@ -49,10 +49,10 @@ import json
 import numpy as np
 import study_support as support
 
-from gaia_asteroseismology.amortized.domain import T1_BOX as T1
 from gaia_asteroseismology.conventions import PER_DAY_PER_MICROHERTZ
 from gaia_asteroseismology.simulation.photometric_noise import per_transit_error
 from gaia_asteroseismology.simulation.star_data import relative_error
+from gaia_asteroseismology.stars.selection import T1_BOX
 from gaia_asteroseismology.stars.solar_like import large_separation
 
 SEED, N_MC = 36, 400_000                 # Monte Carlo stars per component
@@ -297,9 +297,9 @@ def detection(s: dict) -> dict:
     sigma = relative_error(per_transit_error(s["G"]))
     snr = s["amp"] / sigma * np.sqrt(s["transits"] / N_REF)
     reach = (s["numax"] < 1e6 / (2 * 86400.0)) & (s["numax"] > 3e6 / (BASELINE * 86400.0))
-    in_t1 = ((s["log_l"] >= T1.log_l[0]) & (s["log_l"] <= T1.log_l[1]) & (s["teff"] >= T1.teff[0])
-             & (s["teff"] <= T1.teff[1]) & (s["G"] >= T1.g[0]) & (s["G"] <= T1.g[1])
-             & (s["transits"] >= T1.min_rows) & (s["amp"] <= T1.max_scale))
+    in_t1 = ((s["log_l"] >= T1_BOX.log_l[0]) & (s["log_l"] <= T1_BOX.log_l[1]) & (s["teff"] >= T1_BOX.teff[0])
+             & (s["teff"] <= T1_BOX.teff[1]) & (s["G"] >= T1_BOX.g[0]) & (s["G"] <= T1_BOX.g[1])
+             & (s["transits"] >= T1_BOX.min_rows) & (s["amp"] <= T1_BOX.max_scale))
     return {"snr": snr, "detected": snr >= S_DETECT, "numax_ok": (snr >= S_NUMAX) & reach,
             "dnu_ok": (snr >= S_DNU) & reach, "t1": in_t1}
 
@@ -351,7 +351,7 @@ def figure_counts(s, det):
             bottom += h
         h, _ = np.histogram(s["G"][det["t1"]], G_BINS, weights=s["weight"][det["t1"]])
         axes[0].step(centres, h, where="mid", color="k", lw=3, label="our selection")
-        axes[0].axvspan(*T1.g, color="0.85", zorder=-1)
+        axes[0].axvspan(*T1_BOX.g, color="0.85", zorder=-1)
         axes[0].set(yscale="log", xlabel="G [mag]", ylabel="luminous giants per 0.5 mag", xlim=(5, 16))
         axes[0].legend(frameon=False, loc="upper left")
         sel = det["t1"]
@@ -392,14 +392,14 @@ def figure_detection(s, det):
     with plt.rc_context(BIG):
         fig, ax = plt.subplots(figsize=(9, 6))
         centres = 0.5 * (G_BINS[1:] + G_BINS[:-1])
-        base = (s["log_l"] >= T1.log_l[0]) & (s["log_l"] <= T1.log_l[1]) & (s["amp"] <= T1.max_scale)
+        base = (s["log_l"] >= T1_BOX.log_l[0]) & (s["log_l"] <= T1_BOX.log_l[1]) & (s["amp"] <= T1_BOX.max_scale)
         for k, (key, label) in enumerate((("detected", "detected"), ("numax_ok", r"$\nu_{\max}$ measured"),
                                           ("dnu_ok", r"$\Delta\nu$ resolved"))):
             num, _ = np.histogram(s["G"][base & det[key]], G_BINS, weights=s["weight"][base & det[key]])
             den, _ = np.histogram(s["G"][base], G_BINS, weights=s["weight"][base])
             ax.plot(centres, np.where(den > 0, num / np.maximum(den, 1e-300), np.nan), lw=3, marker="o",
                     color=support.COLORS[k], label=label)
-        ax.axvspan(*T1.g, color="0.9", zorder=-1)
+        ax.axvspan(*T1_BOX.g, color="0.9", zorder=-1)
         ax.set(xlabel="G [mag]", ylabel="fraction of selected giants", ylim=(0, 1.02), xlim=(5, 16))
         ax.legend(frameon=False, loc="lower left")
         fig.tight_layout()
@@ -476,7 +476,7 @@ def sci(x):
 
 def numbers(s, det, m) -> dict:
     w = s["weight"]
-    g_window = (s["G"] >= T1.g[0]) & (s["G"] <= T1.g[1])
+    g_window = (s["G"] >= T1_BOX.g[0]) & (s["G"] <= T1_BOX.g[1])
     t1 = det["t1"]
     n_t1 = float(w[t1].sum())
     num = {"fcGalaxy": sci(float(w.sum()))}
@@ -528,8 +528,8 @@ def numbers(s, det, m) -> dict:
                       ("Tip", near_solar & (s["phase"] == 2) & (s["log_l"] > 3.3))):
         num[f"fcMg{word}"] = f"{wquantile(s['m_g'][sel], w[sel], 0.5):.1f}"
         num[f"fcTeff{word}"] = f"{wquantile(s['teff'][sel], w[sel], 0.5):.0f}"
-    luminous = g_window & (s["log_l"] >= T1.log_l[0]) & (s["log_l"] <= T1.log_l[1])
-    num["fcCoolShare"] = f"{100 * w[luminous & (s['teff'] < T1.teff[0])].sum() / w[luminous].sum():.0f}"
+    luminous = g_window & (s["log_l"] >= T1_BOX.log_l[0]) & (s["log_l"] <= T1_BOX.log_l[1])
+    num["fcCoolShare"] = f"{100 * w[luminous & (s['teff'] < T1_BOX.teff[0])].sum() / w[luminous].sum():.0f}"
     num.update(metallicity_bins(s, det))
     num.update(mass_structure(s, det["t1"] & det["numax_ok"]))
     reach = (s["numax"] < 1e6 / (2 * 86400.0)) & (s["numax"] > 3e6 / (BASELINE * 86400.0))

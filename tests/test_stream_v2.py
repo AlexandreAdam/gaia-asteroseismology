@@ -96,9 +96,10 @@ def test_the_v2_preset_is_a_stream_preset():
 
 @pytest.mark.slow
 def test_a_t1_held_out_set_of_the_v2_stream(tmp_path):
-    from gaia_asteroseismology.amortized.domain import T1, in_domain, observables
+    from gaia_asteroseismology.amortized.domain import in_domain, observables
     from gaia_asteroseismology.amortized.loader import heldout_stars
     from gaia_asteroseismology.amortized.stream import read_params
+    from gaia_asteroseismology.stars.selection import T1
     from gaia_asteroseismology.tasks import Run, Stage, run_index
     run = Run("heldout-v2-test", (
         Stage("library", "epoch-library", {"n_positions": 200, "seed": 0}),

@@ -752,7 +752,7 @@ def _match_table(table, cells: dict, cols, wanted, index: int, count: int) -> tu
 def t1_ids(ctx, thermometer: str = "", hold_out_sky: str = ""):
     """T1's stars as a catalogue for ``mirror-match`` (module docstring): thermometer status 0, inside T1's band, the
     held-out sky left out (``held_out_sky.leave_out``; its default region when not given)."""
-    from ..amortized.domain import T1
+    from ..stars.selection import T1
     from ..validation.held_out_sky import HELD_OUT, leave_out
     if not thermometer:
         raise ValueError("t1-ids needs --thermometer")

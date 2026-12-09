@@ -103,20 +103,20 @@ def probe_stars(n_probe: int = N_PROBE, n_chain: int = N_CHAIN, snr_min: float =
                 split_seed: int = 2026, floor: float = OUTLIER_FLOOR, *, prior: str):
     """The probe stars (module docstring), drawn from the one-mode slice of version ``prior``'s training prior: tokens, the exact likelihood's ``StarData``, A/σ̃ and the prior, the first
     ``n_chain`` those that get chains."""
-    from ..amortized.domain import T1_BOX as T1  # the simulated box (2026-12-02)
     from ..amortized.domain import in_domain, observables
     from ..amortized.stream import challenge_config, draw_stars, stream_rng
     from ..simulation.epoch_library import build_epoch_library
     from ..simulation.template_prior import TemplatePrior
     from ..star_inference.evidence_pipeline import star_data
     from ..star_inference.instrument_model import likelihood_instrument
+    from ..stars.selection import T1_BOX
     library = build_epoch_library(n_positions, np.random.default_rng(seed), split_seed=split_seed)
     from ..stars.seismic_prior import seismic_prior
     prior = TemplatePrior.from_seismic(seismic_prior(prior), shape_range=(0.0, 0.0))
     tokens, lcf, _ = draw_stars(n_candidates, stream_rng(seed, "validation", 0), library=library, split="validation",
                                 prior=prior)
     snr = np.array([t.theta[0] / np.median(t.values[:, 1]) for t in tokens])
-    ok = np.flatnonzero((snr >= snr_min) & in_domain(observables(tokens), T1))
+    ok = np.flatnonzero((snr >= snr_min) & in_domain(observables(tokens), T1_BOX))
     first = loguniform_pick(snr, ok, n_chain)
     rest = loguniform_pick(snr, np.setdiff1d(ok, first), n_probe - first.size)
     pick = np.concatenate([first, rest])

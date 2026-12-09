@@ -64,18 +64,18 @@ def select_star(i: int, n_stars: int, snr_lo: float = 0.05, snr_hi: float = 30.0
     T1's domain, nearest to S/N ``snr_lo`` … ``snr_hi`` log-spaced, each star once). G band only, the outlier
     mixture of the reference likelihood; drawn from the training prior of version ``prior``. Returns (S/N, θ (7,),
     StarData)."""
-    from ..amortized.domain import T1_BOX as T1  # the simulated box (2026-12-02)
     from ..amortized.domain import in_domain, observables
     from ..amortized.stream import challenge_config, draw_stars, stream_rng
     from ..simulation.template_prior import TemplatePrior
     from ..star_inference.evidence_pipeline import star_data
     from ..star_inference.instrument_model import likelihood_instrument
+    from ..stars.selection import T1_BOX
     a40 = i < A40_STARS
     n, seed = (400, 5) if a40 else (n_draw, 6)
     tokens, lcf, _ = draw_stars(n, stream_rng(seed, "validation", 0), library=_library(), split="validation",
                                 prior=TemplatePrior.from_seismic(seismic_prior(prior)))
     snr = np.array([t.theta[0] / np.median(t.values[:, 1]) for t in tokens])
-    ok = np.flatnonzero(in_domain(observables(tokens), T1))
+    ok = np.flatnonzero(in_domain(observables(tokens), T1_BOX))
     targets = np.geomspace(0.3, 30, A40_STARS) if a40 else np.geomspace(snr_lo, snr_hi, n_stars - A40_STARS)
     j = i if a40 else i - A40_STARS
     if a40:
@@ -129,10 +129,10 @@ def selection_pool(n_draw: int = 6000, seed: int = 55, lsp: bool = False, donors
     (``simulation.donor_signals``: its light curve, "kepler", or its model N, "N", at the amplitude the training prior
     draws), the rows Kepler cannot give dropped (``donor_rows``); ``donors`` the donors' file (absolute). Computed once
     per process. ``prior``: the training prior's version (``stars.seismic_prior``)."""
-    from ..amortized.domain import T1_BOX as T1  # the simulated box (2026-12-02)
     from ..amortized.domain import in_domain, observables
     from ..amortized.stream import draw_stars, stream_rng
     from ..simulation.template_prior import TemplatePrior
+    from ..stars.selection import T1_BOX
     base = TemplatePrior.from_seismic(seismic_prior(prior), lsp)
     if donors:
         tokens, lcf = donor_pool(n_draw, seed, donors, donor_kind, base)
@@ -140,7 +140,7 @@ def selection_pool(n_draw: int = 6000, seed: int = 55, lsp: bool = False, donors
         tokens, lcf, _ = draw_stars(n_draw, stream_rng(seed, "validation", 0), library=_library(), split="validation",
                                     prior=base)
     snr = np.array([t.theta[0] / np.median(t.values[:, 1]) for t in tokens])
-    ok = in_domain(observables(tokens), T1)
+    ok = in_domain(observables(tokens), T1_BOX)
     g_epochs = np.array([int(np.sum(t.values[:, 2] > 0.5)) for t in tokens])
     return tokens, lcf, snr, ok, g_epochs
 

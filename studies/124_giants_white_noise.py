@@ -1658,12 +1658,13 @@ def sky_figure(write: bool = True) -> dict:
     pixel's most common fold, one colour and one colorbar block per fold). Returns the counts (numbers ``gws``)."""
     import matplotlib.pyplot as plt
 
+    from gaia_asteroseismology.stars.selection import T1
     from gaia_asteroseismology.validation.held_out_sky import fold_by_sky, held_out_by_sky
     with np.load(support.DATA / "runs" / "dr4-thermometer-v5" / "slim" / "thermometer.npz") as z:
         th = {k: z[k] for k in ("source_id", "ell", "teff", "status")}
     with np.load(support.DATA / "runs" / "dr4-mirror-slim-v0" / "slim" / "precut.npz") as z:
         G = z["phot_g_mean_mag"]
-    band = (th["status"] == 0) & ps.t1_inside(th["teff"], th["ell"]) & (G >= 8.0) & (G <= 13.0)
+    band = (th["status"] == 0) & ps.t1_inside(th["teff"], th["ell"]) & T1.in_g(G)
     sid = th["source_id"][band].astype(np.int64)
     held = held_out_by_sky(sid, "test")
     fold = fold_by_sky(sid, FOLDS)

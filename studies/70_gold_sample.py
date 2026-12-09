@@ -217,9 +217,10 @@ def gold_properties(rows, n_draw: int = 6000, seed: int = 55, strata: str = STRA
 def gold_properties_v1(rows, n_draw: int = 6000, seed: int = 55, strata: str = STRATA):
     """Each gold star's (ℓ, τ) and the strata's shares under the training prior, by redoing the selection's draws
     (``grid_refinement.select_stratified``: stratum and position from the gold rows)."""
-    from gaia_asteroseismology.amortized.domain import T1, in_domain, observables
+    from gaia_asteroseismology.amortized.domain import in_domain, observables
     from gaia_asteroseismology.amortized.stream import draw_stars, stream_rng
     from gaia_asteroseismology.simulation.template_prior import TemplatePrior
+    from gaia_asteroseismology.stars.selection import T1
     from gaia_asteroseismology.tasks.grid_refinement import _library
     edges = [float(v) for v in strata.split(",")]
     toks, _, _ = draw_stars(n_draw, stream_rng(seed, "validation", 0), library=_library(), split="validation",

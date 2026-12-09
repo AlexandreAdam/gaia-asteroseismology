@@ -22,6 +22,7 @@ import numpy as np
 import plot_style as ps
 import study_support as support
 
+from gaia_asteroseismology.stars.selection import T1
 from gaia_asteroseismology.validation import held_out_sky as hs
 
 FOLDS = 8
@@ -32,7 +33,7 @@ def band_giants() -> np.ndarray:
         sid, ell, teff, st = z["source_id"].astype(np.int64), z["ell"].astype(float), z["teff"], z["status"]
     with np.load(support.DATA / "runs" / "dr4-mirror-slim-v0" / "slim" / "precut.npz") as z:
         G = z["phot_g_mean_mag"]
-    return sid[(st == 0) & ps.t1_inside(teff, ell) & (G >= 8.0) & (G <= 13.0)]
+    return sid[(st == 0) & ps.t1_inside(teff, ell) & T1.in_g(G)]
 
 
 def describe(sid, fold, title):
