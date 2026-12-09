@@ -20,17 +20,26 @@ def test_rungs_1_and_2_are_study_66_s_chain_with_the_dr4_network():
     run = s131.sim_run()
     st = {s.name: s for s in run.stages}
     law = {s.name: s for s in s66.run(size="law").stages}
-    assert run.name == "ladder-sim-v1" and list(st) == list(law)          # the same chain, stage for stage
+    assert run.name == "ladder-sim-v2" and list(st) == list(law)          # the same chain, stage for stage
     for name in ("stars", "rung1"):
         cfg = st[name].config
         assert cfg["head"] == "em-dr4-v1/head/model.eqx" and cfg["prior"] == "t1-dr4" and cfg["null_population"]
-        assert cfg["lightcurves"] == "ladder-sim-v1/select/pilot.h5"
+        assert cfg["lightcurves"] == "ladder-sim-v2/select/pilot.h5"
         assert cfg["is_draws"] == law[name].config["is_draws"]
-    assert st["survey"].config == {**law["survey"].config, "amplitude": "dr4", "lsp_fraction": 0.1}   # DR4's amplitudes
+    assert st["survey"].config == {**law["survey"].config, "amplitude": "dr4", "lsp_fraction": 0.1,  # DR4's survey
+                                   "instrument": "dr4-quiet-refit-v2/instrument/instrument.npz", "t1_table": "dr4",
+                                   "lsp_prior": "t1-dr4", "ogle_share": 1.0}
+    inst = st["instrument"]
+    assert inst.config == {**law["instrument"].config, "epochs": "ladder-sim-v2/quiet/epochs.npz", "drift_bin": 1.0,
+                           "star_excess": True, "g_edges": "7.5,8.5,9.5,10.5,10.8,11.6,12.5,13.5", "iterations": 4,
+                           "no_scale_check": True}                     # fitted as DR4's quiet stars were
+    assert inst.resources["partition"] == "genx" and inst.resources["cpus_per_task"] == 1
+    assert st["fit"].config["domain"] == "t1" and st["fit-nosel"].config["domain"] == ""     # the band, as DR4's
     for name in ("fit", "fit-nosel", "fit-g1"):
-        assert st[name].resources["partition"] == "genx" and st[name].config["stars"] == "ladder-sim-v1/merge1/stars.h5"
-        assert {k: v for k, v in st[name].config.items() if k != "stars" and "survey" not in str(v)} == \
-            {k: v for k, v in law[name].config.items() if k != "stars" and "survey" not in str(v)}
+        assert st[name].resources["partition"] == "genx" and st[name].config["stars"] == "ladder-sim-v2/merge1/stars.h5"
+        drop = ("stars", "domain")
+        assert {k: v for k, v in st[name].config.items() if k not in drop and "survey" not in str(v)} == \
+            {k: v for k, v in law[name].config.items() if k not in drop and "survey" not in str(v)}
 
 
 def test_rung_3_is_study_115_s_loop_on_rung_1_s_stars():
@@ -39,8 +48,8 @@ def test_rung_3_is_study_115_s_loop_on_rung_1_s_stars():
     st = {s.name: s for s in run.stages}
     sim = {s.name: s for s in s131.sim_run().stages}
     assert run.name == "ladder-em-v0" and list(st)[0] == "centres-1" and len(st) == 12
-    assert st["centres-1"].config["fit"] == "ladder-sim-v1/fit/fit.npz"
-    assert st["centres-1"].config["stars"] == "ladder-sim-v1/merge1/stars.h5"
+    assert st["centres-1"].config["fit"] == "ladder-sim-v2/fit/fit.npz"
+    assert st["centres-1"].config["stars"] == "ladder-sim-v2/merge1/stars.h5"
     for k in (1, 2, 3):
         cfg = st[f"stars-{k}"].config
         assert cfg["population"] == f"ladder-em-v0/centres-{k}/centres.npz" and "null_population" not in cfg
@@ -86,3 +95,34 @@ def test_the_amplitude_model_reads_a_loud_star_s_amplitude_and_a_quiet_one_s_noi
     assert np.isfinite(q[2]).all() and np.isnan(q[0]).all()                    # 1 µHz falls in the 0.6–1.2 bin
     quiet = s131.AmplitudeModel(nu, logt, ell, np.full(n, 1e-4), np.full(n, 70), np.zeros(1), np.ones(1), seed=2)
     assert np.mean(quiet.shat(np.log10(1e-5), -0.69, 0.0, 0.0, 0.0) == 0) > 0.3   # S/N ≪ 1: often no excess at all
+
+
+def test_rung_0_reads_noise_snr_colour_epochs_and_the_loud_tail():
+    import numpy as np
+    s131 = _study("131_method_ladder.py")
+    rng = np.random.default_rng(3)
+    n = 5000
+    G = rng.uniform(7.5, 13.5, n)
+    st = s131.survey_stats(G, np.full(n, 1e-3), np.full(n, 3.0), rng.normal(2.0, 0.3, n), np.full(n, 86),
+                           np.where(np.arange(n) < 100, 0.08, 0.005))
+    assert np.allclose(st["noise"], 1e-3) and np.allclose(st["snr"], 3.0) and len(st["noise"]) == 5
+    assert st["n_g"] == [86.0, 86.0, 86.0] and abs(st["loud"] - 0.02) < 1e-12 and abs(st["bp_rp"][1] - 2.0) < 0.02
+
+
+def test_the_dr4_population_draws_dr4_s_luminosities_branch_errors_reddening_and_tail():
+    import numpy as np
+
+    from gaia_asteroseismology.population_inference import t1_dr4_table as table
+    from gaia_asteroseismology.population_inference.scaling_relations import LOG_TEFF_SUN
+    from gaia_asteroseismology.tasks.rehearsal import survey_population
+    pop = survey_population(0.1, True, amplitude="dr4", t1_table="dr4")
+    s = pop.sample(20000, np.random.default_rng(4))
+    assert table.LOG_L_EDGES[0] <= s["l"].min() and s["l"].max() <= table.LOG_L_EDGES[-1]
+    at3 = (s["l"] > 3.0) & (s["l"] < 3.1)                          # the branch's ridge in that bin
+    assert abs(np.median(s["tau"][at3]) + LOG_TEFF_SUN - table.TAU_RIDGE[12]) < 0.003
+    assert np.all(s["reddening"] >= 0) and abs(np.median(s["reddening"]) / table.REDDENING_PER_A0 - 0.9) < 0.3
+    assert 0.015 < np.median(np.sqrt(s["R_obs"][:, 0, 0])) < 0.035   # DR4's σ_ℓ̂ (0.024), not the list's 0.048
+    big = s["large_amplitude"]
+    assert abs(big.mean() - np.dot(table.DENSITY, table.LARGE)) < 0.004 and s["amplitude"][big].min() >= 0.05
+    with pytest.raises(ValueError, match="t1_table"):
+        survey_population(0.1, True, t1_table="dr5").sample(2, np.random.default_rng(0))

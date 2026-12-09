@@ -27,7 +27,13 @@ lab notebook A49; PLAN T1.14f).
   exactly ``--held-out-share`` of the stars are drawn there (0.1), the rest on the training sky (the library's mix
   ``"train:0.9,test:0.1"``; the simulator's default, the training sky alone, would hold none out). ``--amplitude``
   names the amplitude relation (``population_model.AMPLITUDES``): ``kepler`` (the default) or ``dr4`` (calibrated on DR4's
-  giants, study 131), recorded in ``survey.json``.
+  giants, study 131), recorded in ``survey.json``. The method ladder's v2 (study 131, the audit of 2026-12-08):
+  ``--instrument FILE`` plants a fitted instrument (``instrument-fit``'s file, ``quiet_stars.DR4Instrument``: its j₀,
+  η, daily drift and giants' floor) on the giants and the quiet stars, with DR4's reported errors (σ_G(G) × a
+  log-normal factor), the giants' ε log-uniform over ``DR4_OUTLIER_RATES``, bad epochs at DR4's common dimming windows
+  (``dr4_bad_epoch_windows``), blends from their physical prior and the instrumental ψ floor, and the epoch library's
+  transit loss ``DR4_TRANSIT_LOSS``; ``--t1-table dr4`` draws T1's population from DR4's candidates
+  (``population_inference.t1_dr4_table``); ``--lsp-prior t1-dr4`` draws every LSP period within that prior's support.
 * ``population-predictive --stars S --fit F``: the held-out predictive check (``population_inference.predictive``) of
   ``population-fit --hold-out``'s fit on the stars it left out; with or without a truth, the calibration on the data
   (each star's measured νmax and Δν against the law's prediction, ``predictive.calibration_pit``).
@@ -73,6 +79,7 @@ from __future__ import annotations
 import json
 import os
 import tempfile
+from dataclasses import replace
 from pathlib import Path
 
 import numpy as np
@@ -87,15 +94,25 @@ from ..validation.held_out_sky import (
 )
 from .registry import task
 
+DR4_TRANSIT_LOSS = 0.045          # the epoch library's loss that gives DR4's G epochs per star (n_g median 86, not 72)
+DR4_OUTLIER_RATES = (1e-3, 1e-2)  # the giants' ε, log-uniform: DR4's 0.1–0.9 % per epoch
+
+
+def dr4_bad_epoch_windows() -> tuple:
+    """DR4's common dimming windows (``observations.common_dimming``, the current version) in the simulator's time."""
+    from ..observations.common_dimming import COMMON_WINDOWS, CURRENT_WINDOWS, TIME_TO_BJD
+    return tuple((lo - TIME_TO_BJD, hi - TIME_TO_BJD) for lo, hi in COMMON_WINDOWS[CURRENT_WINDOWS][0])
+
 
 def survey_population(lsp_fraction: float = 0.4, t1: bool = False, large_amplitude_slope: float = -0.71,
-                      amplitude: str = "kepler"):
+                      amplitude: str = "kepler", t1_table: str = "dr3"):
     from ..population_inference.population_model import AMPLITUDES, default_population
     if amplitude not in AMPLITUDES:
         raise ValueError(f"--amplitude {amplitude!r}: one of {sorted(AMPLITUDES)}")
     return default_population(template=True, log_l_range=(2.5, 3.7), anchor_fraction=0.05, metallicity=True,
                               lsp_fraction=lsp_fraction, t1_list=t1, large_amplitudes=t1,
-                              large_amplitude_slope=large_amplitude_slope, amplitude=AMPLITUDES[amplitude])
+                              large_amplitude_slope=large_amplitude_slope, amplitude=AMPLITUDES[amplitude],
+                              t1_table=t1_table)
 
 
 def t1_cut(lcf, jitter: float, domain) -> dict:
@@ -175,6 +192,8 @@ def planted_noise(rows: dict, sources: dict, instrument, rng) -> tuple[dict, np.
     u = np.stack([np.cos(dec) * np.cos(ra), np.cos(dec) * np.sin(ra), np.sin(dec)], -1)
     G = np.asarray(sources["G"], float)
     j = instrument.jitter(u, G, np.asarray(sources["bp_rp"], float))
+    if hasattr(instrument, "giant_floor"):           # DR4's instrument: at least the giants' floor (max(j₀ e^η, j_g))
+        j = np.maximum(j, instrument.giant_floor(G, np.asarray(sources["bp_rp"], float)))
     index = {int(s): i for i, s in enumerate(sources["source_id"])}
     star = np.array([index[int(s)] for s in rows["source_id"]])
     f_ref = 10 ** (-0.4 * (G[star] - GAIA_DR3.zero_point(Band.G)))
@@ -224,14 +243,20 @@ def quiet_survey(n: int, library, instrument, rng) -> tuple[dict, dict]:
     return rows, gaia
 
 
-def richer(pop, spectra: str, lsp_donors: str, shares: str, ogle_share: float, ctx):
+def richer(pop, spectra: str, lsp_donors: str, shares: str, ogle_share: float, ctx, lsp_prior: str = ""):
     """The population with the donors' spectra and LSPs (``simulation.richer_truths``), or ``pop`` without
-    ``spectra``."""
+    ``spectra``; ``lsp_prior`` (a ``stars.seismic_prior`` name): every LSP period drawn within that prior's support."""
     if not spectra:
+        if lsp_prior:
+            raise ValueError("--lsp-prior needs the donors (--spectra)")
         return pop
     from ..simulation.richer_truths import RicherPopulation, TruthLibrary
+    from ..stars.seismic_prior import PRIORS
+    if lsp_prior and lsp_prior not in PRIORS:
+        raise ValueError(f"--lsp-prior {lsp_prior!r}: one of {sorted(PRIORS)}")
     lib = TruthLibrary.from_npz(_path(ctx, spectra), _path(ctx, lsp_donors) if lsp_donors else None)
-    return RicherPopulation(pop, lib, tuple(float(x) for x in shares.split(",")), ogle_share if lsp_donors else 0.0)
+    return RicherPopulation(pop, lib, tuple(float(x) for x in shares.split(",")), ogle_share if lsp_donors else 0.0,
+                            lsp_support=PRIORS[lsp_prior] if lsp_prior else None)
 
 
 @task("rehearsal-survey")
@@ -239,13 +264,15 @@ def rehearsal_survey(ctx, n_stars: int = 400, seed: int = 66, jitter: float = 1e
                      n_positions: int = 2000, t1: bool = False, large_amplitude_slope: float = -0.71,
                      spectra: str = "", lsp_donors: str = "", shares: str = "0.2,0.6,0.2", ogle_share: float = 0.75,
                      dr4_files: bool = False, n_quiet: int = 30_000, per_file: int = 1000,
-                     held_out_share: float = 0.1, amplitude: str = "kepler"):
+                     held_out_share: float = 0.1, amplitude: str = "kepler", instrument: str = "",
+                     lsp_prior: str = "", t1_table: str = "dr3"):
     """The survey of the module docstring."""
     if dr4_files:
         return _dr4_survey(ctx, n_stars, seed, lsp_fraction, n_positions, large_amplitude_slope, spectra, lsp_donors,
-                           shares, ogle_share, n_quiet, per_file, held_out_share, amplitude)
-    if amplitude != "kepler":
-        raise ValueError("--amplitude other than kepler is for the DR4-like survey (--dr4-files)")
+                           shares, ogle_share, n_quiet, per_file, held_out_share, amplitude, instrument, lsp_prior, t1_table)
+    if amplitude != "kepler" or instrument or lsp_prior or t1_table != "dr3":
+        raise ValueError("--amplitude other than kepler, --instrument, --lsp-prior and --t1-table are for the DR4-like "
+                         "survey (--dr4-files)")
     from ..observations.hdf5_files import gather_stars, read_lightcurves, write_clean
     from ..population_inference import exponent_fit as ef
     from ..population_inference.scaling_relations import LOG_TEFF_SUN
@@ -311,35 +338,46 @@ def rehearsal_survey(ctx, n_stars: int = 400, seed: int = 66, jitter: float = 1e
 
 
 def _dr4_survey(ctx, n_stars, seed, lsp_fraction, n_positions, large_amplitude_slope, spectra, lsp_donors, shares,
-                ogle_share, n_quiet, per_file, held_out_share, amplitude="kepler") -> dict:
+                ogle_share, n_quiet, per_file, held_out_share, amplitude="kepler", instrument="",
+                lsp_prior="", t1_table="dr3") -> dict:
     """``rehearsal-survey --dr4-files`` (module docstring): T1's survey as DR4 will serve it."""
     from ..observations.scan_law import ScanLaw
     from ..population_inference import exponent_fit as ef
     from ..population_inference.scaling_relations import LOG_TEFF_SUN
+    from ..simulation.blend_prior import BlendPrior, ScanFloor
     from ..simulation.dr4_files import commanded_scan_law_columns, gaia_source_columns
     from ..simulation.epoch_library import SPLITS, build_epoch_library
     from ..simulation.nominal_scanning_law import NominalScanningLaw
-    from ..simulation.quiet_stars import PlantedInstrument
+    from ..simulation.quiet_stars import DR4Instrument, PlantedInstrument
     from ..validation.self_challenge import ChallengeConfig, draw_challenge
-    pop = richer(survey_population(lsp_fraction, True, large_amplitude_slope, amplitude), spectra, lsp_donors, shares,
-                 ogle_share, ctx)
+    pop = richer(survey_population(lsp_fraction, True, large_amplitude_slope, amplitude, t1_table), spectra, lsp_donors, shares,
+                 ogle_share, ctx, lsp_prior)
     library = build_epoch_library(n_positions, np.random.default_rng(seed), split_seed=2026)
-    instrument = PlantedInstrument(seed=seed)
-    config = ChallengeConfig.calibrated(n_stars=n_stars, population=pop, epoch_library=library, bands=(0,),
-                                        drift_rms=0.0, drift_step_rms=0.0, error_jitter=0.0,
-                                        drop_bad_epoch_rows=False,
-                                        library_split=f"train:{1 - held_out_share:g},test:{held_out_share:g}")
+    split = f"train:{1 - held_out_share:g},test:{held_out_share:g}"
+    if instrument:                                   # DR4's instrument and sampling (module docstring)
+        planted = DR4Instrument.from_npz(_path(ctx, instrument))
+        library = replace(library, transit_loss=DR4_TRANSIT_LOSS)
+        config = ChallengeConfig.calibrated(
+            n_stars=n_stars, population=pop, epoch_library=library, bands=(0,), drift_rms=0.0, drift_step_rms=0.0,
+            error_jitter=0.0, drop_bad_epoch_rows=False, library_split=split,
+            error_factor_lognormal=planted.error_factor, blend_prior=BlendPrior(), scan_floor=ScanFloor(),
+            outlier_rate_range=DR4_OUTLIER_RATES, bad_epoch_windows=dr4_bad_epoch_windows())
+    else:
+        planted = PlantedInstrument(seed=seed)
+        config = ChallengeConfig.calibrated(n_stars=n_stars, population=pop, epoch_library=library, bands=(0,),
+                                            drift_rms=0.0, drift_step_rms=0.0, error_jitter=0.0,
+                                            drop_bad_epoch_rows=False, library_split=split)
     ch = draw_challenge(config, np.random.default_rng(seed + 1))
     rng = np.random.default_rng(seed + 2)
     sources, chrows, t = gaia_like_ids(ch.sources, ch.rows, ch.truth)
-    rows, j_true = planted_noise(chrows, sources, instrument, rng)
+    rows, j_true = planted_noise(chrows, sources, planted, rng)
     out = ctx.output_dir
     out.mkdir(parents=True, exist_ok=True)
     src = {k: np.asarray(v) for k, v in sources.items()}
     gaia = gaia_source_columns(src)
     np.savez(out / "sources.npz", **gaia)
     n_list = write_raw_batches(rows, src["source_id"], out / "epochs" / "list", per_file, rng)
-    q_rows, q_gaia = quiet_survey(n_quiet, library, instrument, np.random.default_rng(seed + 3))
+    q_rows, q_gaia = quiet_survey(n_quiet, library, planted, np.random.default_rng(seed + 3))
     np.savez(out / "quiet_sources.npz", **q_gaia)
     n_quiet_batches = write_raw_batches(q_rows, q_gaia["source_id"], out / "epochs" / "quiet", per_file, rng)
     nsl = NominalScanningLaw()
@@ -378,13 +416,13 @@ def _dr4_survey(ctx, n_stars, seed, lsp_fraction, n_positions, large_amplitude_s
              status=np.zeros(n, np.int64))
     summary = {"truth": ef.truth_theta(pop.hyper, population=pop), "n_stars": n_stars, "seed": seed,
                "lsp_fraction": lsp_fraction, "large_amplitude_slope": large_amplitude_slope, "t1": True,
-               "amplitude": amplitude,
+               "amplitude": amplitude, "instrument_file": instrument, "lsp_prior": lsp_prior, "t1_table": t1_table,
                "dr4_files": True, "spectra": spectra, "lsp_donors": lsp_donors, "shares": shares,
                "ogle_share": ogle_share, "n_quiet": int(q_gaia["source_id"].size),
                "batches": {"list": n_list, "quiet": n_quiet_batches},
                "held_out": int(columns["held_out"].sum()),
                "kinds": {k: int(np.sum(columns["spectrum_kind"] == i)) for i, k in enumerate(("template", "N", "P"))},
-               "instrument": {"j_ref": instrument.j_ref, "drift_rms": instrument.drift_rms, "seed": seed}}
+               "instrument": {"j_ref": planted.j_ref, "drift_rms": planted.drift_rms, "seed": seed}}
     (out / "survey.json").write_text(json.dumps(summary, indent=1))
     return {"stars": n, "quiet": summary["n_quiet"], "held_out": summary["held_out"], **summary["batches"]}
 

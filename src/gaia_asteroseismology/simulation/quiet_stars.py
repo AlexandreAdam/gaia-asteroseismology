@@ -29,6 +29,12 @@ colours, which the quiet stars may not reach), and a smooth sky pattern (the eig
 ``systematics.SkyJitter``) whose shape may change from bright (β₁) to faint (β₂) stars: β₂ = β₁ is the fit's own model,
 one factor per pixel shared across G; β₂ ≠ β₁ is what T1.16 (i) checks for on DR4.
 
+**DR4's instrument** (``DR4Instrument``, the method ladder's survey v2): a fitted instrument's tables planted as the
+truth, j(û, G, c) = j₀(G bin, c bin) e^{η(pixel)} (a missing bin takes its G row's median), d(t) the daily drift
+(constant within each bin, 0 outside), the giants' floor j_g by (G, c) bin (the giants' jitter max(j, j_g)); each quiet
+star's reported error σ_k = σ_G(G) f_k, ln f_k ~ N(ln 0.24, 0.24²) (DR4's giants' reported errors, 0.44–0.63 ppt), its
+P(variable) DR4's fitted share in its (G, c) bin, ε 0.3 %.
+
 **Scenarios** (``SCENARIOS``): ``nominal`` (the fit's model), ``sky_by_g`` (the sky pattern changes with G), ``red_excess``
 (a jitter growing past BP − RP 1.6, where the quiet stars stop), ``contaminated`` (a tenth of the quiet stars with an
 excess of their own, more among red stars and in the plane).
@@ -155,6 +161,88 @@ class PlantedInstrument:
         return np.interp(np.asarray(t, float), self.drift.t_grid, self.drift.values[0])
 
 
+def _bin(edges, x) -> np.ndarray:
+    """Each x's bin among ``edges`` (n + 1 edges, n bins), clipped to the first and last."""
+    e = np.asarray(edges, float)
+    return np.clip(np.searchsorted(e, np.asarray(x, float), side="right") - 1, 0, len(e) - 2)
+
+
+@dataclass(frozen=True)
+class DR4Instrument:
+    """The instrument as DR4's quiet stars measured it (module docstring, "DR4's instrument"): a fitted instrument's
+    tables (``star_inference.instrument_fit.InstrumentFit``'s file, read as plain arrays) planted as truth, with DR4's
+    reported errors (a log-normal factor on σ_G(G)) and a share of variable quiet stars."""
+
+    g_edges: np.ndarray
+    colour_edges: np.ndarray
+    j0: np.ndarray                       # (nG, nC) [relative flux]; NaN: the row's other bins
+    eta: np.ndarray                      # (12 · 4^level,) log sky factor, HEALPix nested
+    drift_edges: np.ndarray              # (nD + 1,) [d]
+    drift: np.ndarray                    # (nD,) [relative flux]
+    variable: np.ndarray                 # (nG, nC) share of quiet stars with an excess of their own
+    giant_g_edges: np.ndarray | None = None
+    giant_colour_edges: np.ndarray | None = None
+    giant_j0: np.ndarray | None = None   # (nG', nC') the giants' floor [relative flux]; 0 or NaN: none
+    error_factor: tuple = (0.24, 0.24)   # (median, σ_ln) of the reported errors over σ_G(G)
+    outlier_rate: float = 0.003
+    outlier_scale: float = 10.0
+    excess_range: tuple = (2e-4, 3e-3)
+    drift_rms: float = field(init=False)
+    j_ref: float = field(init=False)
+
+    def __post_init__(self):
+        object.__setattr__(self, "drift_rms", float(np.std(self.drift)))
+        object.__setattr__(self, "j_ref", float(np.nanmedian(self.j0)))
+
+    @classmethod
+    def from_npz(cls, path, **kw) -> DR4Instrument:
+        """From an ``instrument-fit`` file (its j₀, η, daily drift, variable share and giants' floor)."""
+        with np.load(path) as f:
+            a = {k: np.asarray(f[k], float) for k in ("g_edges", "colour_edges", "j0", "eta", "drift_edges", "drift",
+                                                      "variable")}
+            if "giant_j0" in f.files:
+                a.update({k: np.asarray(f[k], float) for k in ("giant_g_edges", "giant_colour_edges", "giant_j0")})
+        return cls(**a, **kw)
+
+    def pixel(self, u) -> np.ndarray:
+        level = int(round(np.log(len(self.eta) / 12) / np.log(4)))
+        return level12_pixel(u) // 4 ** (12 - level)
+
+    def base(self, G, colour) -> np.ndarray:
+        """j₀ of each star's (G, colour) bin; a missing bin takes its G row's median."""
+        j0 = np.where(np.isfinite(self.j0), self.j0, np.nanmedian(self.j0, axis=1, keepdims=True))
+        return j0[_bin(self.g_edges, G), _bin(self.colour_edges, colour)]
+
+    def jitter(self, u, G, colour) -> np.ndarray:
+        """j₀(G, colour) e^{η(pixel)}."""
+        return self.base(G, colour) * np.exp(self.eta[self.pixel(u)])
+
+    def giant_floor(self, G, colour) -> np.ndarray:
+        """The giants' floor j_g of each star's bin (0 where none)."""
+        if self.giant_j0 is None:
+            return np.zeros(np.shape(G))
+        j = np.nan_to_num(self.giant_j0)
+        return j[_bin(self.giant_g_edges, G), _bin(self.giant_colour_edges, colour)]
+
+    def variable_probability(self, u, colour, G=None) -> np.ndarray:
+        """DR4's variable share in each star's (G, colour) bin (G 10.5 if not given)."""
+        G = np.full(np.shape(colour), 10.5) if G is None else G
+        return np.nan_to_num(self.variable, nan=float(np.nanmedian(self.variable)))[
+            _bin(self.g_edges, G), _bin(self.colour_edges, colour)]
+
+    def error_factors(self, n: int, rng) -> np.ndarray:
+        """n reported-error factors (log-normal, the same draw as ``ChallengeConfig.error_factor_lognormal``'s core)."""
+        m, s = self.error_factor
+        return m * np.exp(s * rng.standard_normal(n))
+
+    def drift_at(self, t) -> np.ndarray:
+        """d(t): the daily drift, constant within each bin, 0 outside."""
+        t = np.asarray(t, float)
+        k = np.searchsorted(self.drift_edges, t, side="right") - 1
+        ok = (k >= 0) & (k < len(self.drift))
+        return np.where(ok, self.drift[np.clip(k, 0, len(self.drift) - 1)], 0.0)
+
+
 SCENARIOS = {"nominal": PlantedInstrument(),
              "sky_by_g": PlantedInstrument(sky_change=0.8),
              "red_excess": PlantedInstrument(red_excess=0.5),
@@ -179,8 +267,13 @@ def draw_quiet_stars(n: int, library, instrument: PlantedInstrument, rng, *, spl
     t = np.where(real, library.t[idx], 0.0)
     mask = real & (rng.random(real.shape) >= library.transit_loss)
     sigma = np.broadcast_to(relative_error(per_transit_error(G))[:, None], t.shape).copy()
+    if isinstance(instrument, DR4Instrument):              # DR4's reported errors and variable share by (G, colour)
+        sigma = sigma * instrument.error_factors(n, rng)[:, None]
+        p_variable = instrument.variable_probability(u, colour, G)
+    else:
+        p_variable = instrument.variable_probability(u, colour)
     j = instrument.jitter(u, G, colour)
-    variable = rng.random(n) < instrument.variable_probability(u, colour)
+    variable = rng.random(n) < p_variable
     lo, hi = instrument.excess_range
     x = np.where(variable, np.exp(rng.uniform(np.log(lo), np.log(hi), n)), 0.0)
     e = rng.standard_normal(t.shape) * np.sqrt(sigma**2 + j[:, None] ** 2 + x[:, None] ** 2)

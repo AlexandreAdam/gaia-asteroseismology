@@ -29,6 +29,11 @@ errors, the thermometer's in kind,
 
 (DR3's T1-like long-period variables; b_L = ``large_amplitude_slope``, how the amplitude follows νmax at fixed L, open:
 the model relation's −0.71 by default, OGLE's OSARGs −1.3, lab notebook A65); the others keep the amplitude relation.
+With ``t1_table = "dr4"`` (the method ladder's survey v2) the same draws come from DR4's candidates (``t1_dr4_table``):
+ℓ over 1.8–3.6, τ from DR4's branch (its ridge and width per bin) instead of τ₃ + β(ℓ − 3), a donor's G, thermometer
+errors (σ_ℓ̂, σ_τ̂, their correlation) and extinction A₀ (returned as the reddening E(BP − RP), which the colour then
+carries), and DR4's large-amplitude share per bin (ŝ > 50 ppt), their rms a power law above 50 ppt (DR4's tail,
+independent of νmax: b_L unused).
 
 The amplitude relation is learned like the other hyperparameters (design M4, Q6). Its starting
 point is the Kepler red-giant fit of Mosser et al. (2012, A&A 537, A30, Table 3, all giants):
@@ -78,6 +83,7 @@ code                   math        meaning
 ``t1_list``            —           ℓ, G, ϖ/σ_ϖ and per-star errors from T1's list (``t1_list_table``)
 ``large_amplitudes``   —           T1's share of large-amplitude stars and their rms
 ``large_amplitude_slope``  b_L     their amplitude's exponent of νmax at fixed L
+``t1_table``           —           T1's population from the December list (``t1_list_table``) or DR4 (``t1_dr4_table``)
 ``R_obs``              R_n         a star's covariance of (ℓ̂, τ̂, φ̂)
 =====================  ==========  ===============================================================
 
@@ -214,6 +220,7 @@ class PopulationModel:
     t1_list: bool = False           # ℓ, G, ϖ/σ_ϖ and each star's errors from T1's list (module docstring; audit B3c)
     large_amplitudes: bool = False  # T1's share of large-amplitude stars (module docstring)
     large_amplitude_slope: float = -0.71
+    t1_table: str = "dr3"           # T1's population from the December list ("dr3") or DR4's candidates ("dr4")
 
     def __post_init__(self):
         unknown = set(self.class_weights) - set(SIMULATED_CLASSES)
@@ -231,8 +238,14 @@ class PopulationModel:
     def sample(self, n: int, rng) -> dict:
         """Physics, Gaia measurements, class and amplitude of n stars (arrays of length n)."""
         h = self.hyper
+        if self.t1_table not in ("dr3", "dr4"):
+            raise ValueError(f"t1_table {self.t1_table!r}: 'dr3' or 'dr4'")
+        dr4 = self.t1_table == "dr4"
         if self.t1_list or self.large_amplitudes:
             from . import t1_list_table as table
+            rms = table                 # the large-amplitude stars' rms law (DR3's LPVs)
+            if dr4:
+                from . import t1_dr4_table as table
             edges = np.asarray(table.LOG_L_EDGES, float)
         if self.t1_list:
             density = np.asarray(table.DENSITY, float)
@@ -240,7 +253,11 @@ class PopulationModel:
             l = rng.uniform(edges[k], edges[k + 1])
         else:
             l = rng.uniform(*self.log_l_range, n)
-        tau = self.tau3 + self.beta * (l - 3.0) + rng.normal(0.0, self.sig_tau, n)
+        if self.t1_list and dr4:        # DR4's branch: its ridge and width in the star's bin (module docstring)
+            tau = (np.asarray(table.TAU_RIDGE, float)[k] - LOG_TEFF_SUN
+                   + np.asarray(table.TAU_WIDTH, float)[k] * rng.standard_normal(n))
+        else:
+            tau = self.tau3 + self.beta * (l - 3.0) + rng.normal(0.0, self.sig_tau, n)
         m = rng.normal(h.mu_M, h.sig_M, n)
         feh = np.zeros(n)
         if self.metallicity:            # [Fe/H] along l; the mass shifted by it at fixed L and T_eff
@@ -252,7 +269,18 @@ class PopulationModel:
         y = x @ A.T + B0 + np.asarray(h.f) + e + np.outer(feh, self.feh_terms)
         outlier = rng.random(n) < h.eta
         extra = {}
-        if self.t1_list:                # the list's G and parallax quality at the star's luminosity, its own errors
+        if self.t1_list and dr4:        # a DR4 donor's G, thermometer errors and extinction at the star's luminosity
+            pick = np.asarray(table.DONORS, float)[k, rng.integers(0, len(table.DONORS[0]), n)]
+            sl, st, rho = pick[:, 1], pick[:, 2], pick[:, 3]
+            R = np.zeros((n, 3, 3))
+            R[:, 0, 0], R[:, 1, 1], R[:, 2, 2] = sl**2, st**2, self.feh_error**2
+            R[:, 0, 1] = R[:, 1, 0] = rho * sl * st
+            z = rng.standard_normal((n, 2))
+            L_obs = l + sl * z[:, 0] + outlier * rng.normal(0.0, SIG_OUT, n)
+            T_obs = tau + st * (rho * z[:, 0] + np.sqrt(1 - rho**2) * z[:, 1])
+            extra = {"G": pick[:, 0], "parallax_snr": 0.8686 / sl, "R_obs": R,
+                     "reddening": table.REDDENING_PER_A0 * pick[:, 4]}
+        elif self.t1_list:              # the list's G and parallax quality at the star's luminosity, its own errors
             pairs = np.asarray(table.PAIRS, float)
             pick = pairs[k, rng.integers(0, pairs.shape[1], n)]
             snr = pick[:, 1] * DR4_PARALLAX_ERROR_FACTOR
@@ -280,10 +308,14 @@ class PopulationModel:
         amplitude = self.amplitude.sample(numax, teff, rng)
         if self.large_amplitudes:       # T1's S/N mix: a share of large-amplitude stars per luminosity bin
             b = np.clip(np.searchsorted(edges, l, side="right") - 1, 0, edges.size - 2)
-            big = rng.random(n) < np.asarray(table.VARIABLE, float)[b] * table.LPV_SHARE
-            log_a = (table.LPV_LOG_RMS_MEDIAN + self.large_amplitude_slope * np.log10(numax / NUMAX_REF)
-                     + table.LPV_LOG_RMS_SD * rng.standard_normal(n))
-            amplitude = np.where(big, 10**log_a, amplitude)
+            share = np.asarray(table.LARGE, float) if dr4 else np.asarray(table.VARIABLE, float) * table.LPV_SHARE
+            big = rng.random(n) < share[b]
+            if dr4:                     # DR4's power law above its smallest rms (``t1_dr4_table``)
+                loud = table.LPV_RMS_MIN * (1.0 - rng.random(n)) ** (-1.0 / table.LPV_RMS_INDEX)
+            else:
+                loud = 10 ** (rms.LPV_LOG_RMS_MEDIAN + self.large_amplitude_slope * np.log10(numax / NUMAX_REF)
+                              + rms.LPV_LOG_RMS_SD * rng.standard_normal(n))
+            amplitude = np.where(big, loud, amplitude)
             extra["large_amplitude"] = big
         return dict(m=m, l=l, tau=tau, feh=feh, feh_obs=feh_obs, eps=e, numax=numax, dnu=dnu, teff=teff, outlier=outlier,
                     L_obs=L_obs, T_obs=T_obs, anchor=anchor, M_obs=M_obs, variability_class=cls,

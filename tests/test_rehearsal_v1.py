@@ -219,3 +219,19 @@ def test_real_data_hold_out_a_fixed_share_by_source_id():
     perm = np.random.default_rng(1).permutation(sid.size)
     np.testing.assert_array_equal(held_out_by_id(sid[perm], 0.1), held[perm])
     assert not held_out_by_id(sid, 0.0).any()
+
+
+@needs_donors
+def test_lsp_periods_drawn_within_the_prior_s_support():
+    from gaia_asteroseismology.simulation.richer_truths import RicherPopulation, TruthLibrary
+    from gaia_asteroseismology.stars.seismic_prior import T1_DR4
+    from gaia_asteroseismology.tasks.rehearsal import survey_population
+    lib = TruthLibrary.from_npz(SPECTRA, DONORS)
+    pop = RicherPopulation(survey_population(1.0, True), lib, ogle_share=1.0, lsp_support=T1_DR4)
+    rng = np.random.default_rng(5)
+    nu = np.exp(rng.uniform(np.log(0.02), np.log(1.0), 400))                 # ν_c [d⁻¹]
+    period = np.array([pop._lsp(float(v), 1e-3, rng)["lsp_period"] for v in nu])
+    lo = np.clip(T1_DR4.lsp_cycles / nu, *T1_DR4.lsp_period_clip)
+    assert np.all(period >= lo * (1 - 1e-9)) and np.all(period <= T1_DR4.lsp_period_core[1])
+    donors = RicherPopulation(survey_population(1.0, True), lib, ogle_share=1.0)
+    assert np.median(period) < np.median([donors._lsp(float(v), 1e-3, rng)["lsp_period"] for v in nu])

@@ -66,11 +66,13 @@ def coolest_calibrated(feh=0.0) -> float:
     return float(teff_of_colour(CALIBRATED_COLOUR[1], feh))
 
 
-def draw_colour(teff, rng, feh=0.0) -> tuple[float, float]:
-    """One star's observed colour and its dereddened colour (module docstring)."""
+def draw_colour(teff, rng, feh=0.0, reddening=None) -> tuple[float, float]:
+    """One star's observed colour and its dereddened colour (module docstring); ``reddening``: the star's own
+    E(BP − RP) instead of the exponential draw."""
     sd = SCATTER if teff >= coolest_calibrated(feh) else COOL_SCATTER
     intrinsic = float(colour_of_teff(teff + sd * rng.standard_normal(), feh))
-    return intrinsic + float(rng.exponential(REDDENING_MEAN)), intrinsic
+    excess = float(rng.exponential(REDDENING_MEAN)) if reddening is None else float(reddening)
+    return intrinsic + excess, intrinsic
 
 
 def band_offsets(colour) -> tuple[float, float, float]:

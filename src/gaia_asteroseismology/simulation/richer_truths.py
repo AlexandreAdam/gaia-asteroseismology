@@ -25,7 +25,14 @@ quality, all three carried to the star,
     σ_L = A σ_L,D / σ_osc,D,      P_L = P_L,D ν_D / ν,      Q_L = Q_L,D;
 
 the rest from the strong half of the model's own prior on σ_L / A (log-uniform from the prior's geometric middle to
-its top), so that the captures the stage must flag are present.
+its top), so that the captures the stage must flag are present. With a prior's support (``lsp_support``, a
+``stars.seismic_prior.SeismicPrior``: the DR4-like survey's ``t1-dr4``) every LSP keeps its σ_L and Q_L but takes its
+period log-uniform over the support at the star's ν,
+
+    P_L ~ U_log(P_min(ν), P_max),   P_min(ν) = clip(K / ν, P_clip),
+
+K the prior's ``lsp_cycles`` and P_max its period core's top: the donors' P_L,D ν_D / ν runs ~2× longer than DR4's
+LSPs (median ~800 d against ~355 d, 42 % beyond 1000 d; the audit of 2026-12-08).
 
 ``RicherPopulation`` wraps the population model (``population_model.default_population``): everything is the base
 model's but each star's signal, drawn as the base draws it (the template, its LSP or none) and then replaced, with the
@@ -41,6 +48,7 @@ code                math        meaning
 ``dnu_donor``       Δν_D        the donor's spacing (Yu et al.) [d⁻¹]
 ``shares``          —           the shares of template, N and P stars
 ``ogle_share``      —           the share of LSP stars whose LSP comes from an OGLE donor
+``lsp_support``     P_min, P_max  if set, the prior whose support every LSP period is drawn over (log-uniform)
 ==================  ==========  ===============================================================
 
 Reference: the lab notebook (notes/lab_notebook), Chapter A49, "The full rehearsal"; design
@@ -153,19 +161,29 @@ class TruthLibrary:
 class RicherPopulation:
     """A population model whose stars' signals come from the donors (module docstring); everything else delegated."""
 
-    def __init__(self, base, library: TruthLibrary, shares=(0.2, 0.6, 0.2), ogle_share: float = 0.75):
+    def __init__(self, base, library: TruthLibrary, shares=(0.2, 0.6, 0.2), ogle_share: float = 0.75,
+                 lsp_support=None):
         if len(shares) != 3 or abs(sum(shares) - 1) > 1e-9 or min(shares) < 0:
             raise ValueError(f"shares (template, N, P) must be ≥ 0 and sum to 1, got {shares}")
         if ogle_share > 0 and not library.ogle:
             raise ValueError("an OGLE share needs the LSP donors (lsp_donors)")
         self.base, self.library, self.shares, self.ogle_share = base, library, tuple(shares), float(ogle_share)
+        self.lsp_support = lsp_support
 
     def __getattr__(self, name):
-        if name in ("base", "library", "shares", "ogle_share"):
+        if name in ("base", "library", "shares", "ogle_share", "lsp_support"):
             raise AttributeError(name)
         return getattr(self.base, name)
 
     def _lsp(self, nu: float, amp: float, rng) -> dict:
+        lsp = self._lsp_draw(nu, amp, rng)
+        if self.lsp_support is not None:                    # the period within the prior's support (module docstring)
+            s = self.lsp_support
+            lo = float(np.clip(s.lsp_cycles / nu, *s.lsp_period_clip)) if s.lsp_cycles else s.lsp_period_core[0]
+            lsp["lsp_period"] = float(np.exp(rng.uniform(np.log(lo), np.log(s.lsp_period_core[1]))))
+        return lsp
+
+    def _lsp_draw(self, nu: float, amp: float, rng) -> dict:
         if self.ogle_share > 0 and rng.random() < self.ogle_share:
             return self.library.ogle_lsp(nu, amp, rng)
         lo, hi = self.base.lsp_ratio

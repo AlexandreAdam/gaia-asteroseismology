@@ -32,8 +32,35 @@ star's noise through the same estimator, an excess white noise): A₀ 5.0 ppt at
 0.1 (``population_model.AMPLITUDES["dr4"]``); the method recovers the simulation's own relation within 0.03 dex in A₀ and
 0.05 in b. Figure lad01, numbers ``mla``.
 
-Rungs 1 and 2 are one run (``LADDER_STEP=sim``, ``SIM``, now ``ladder-sim-v1``: v0's chain with DR4's amplitude relation
-and an LSP share of 0.1): study 66 v1's chain (the rehearsal under DR4's conditions:
+**ladder-sim-v1 was cancelled before it ran** (2026-12-08): the audit of the simulation against DR4
+(``design/simulation_vs_dr4_audit.md``) found its noise per epoch 2.6× DR4's (S/N median 1.4 against 3.7), which a
+rung 0 on ŝ alone would have passed. **ladder-sim-v2** (``SURVEY``, ``INSTRUMENT``, ``FIT``; the audit's fixes A–I) makes
+the survey DR4-like in its noise and its population too:
+
+  A, F, I  the planted instrument is DR4's (``quiet_stars.DR4Instrument`` from ``dr4-quiet-refit-v2``): j₀ by G and
+           colour, the sky term η, the daily drift, the giants' floor j_g (the stars' jitter max(j₀ e^η, j_g)); the
+           reported errors σ_G(G) times a log-normal factor (median 0.24, σ_ln 0.24: DR4's giants' 0.44–0.63 ppt); the
+           quiet stars with the same errors, DR4's variable share and outliers 0.3 %; the giants' ε log-uniform 0.1–1 %;
+           the bad epochs at DR4's common dimming windows (``dr4-w1``, 5 % of rows inside dimmed by 10 ppt), which the
+           clean step drops as on DR4. The instrument fitted as DR4's was (daily drift bins, ``star_excess``, DR4's G
+           bins): on 4 000 laptop quiet stars it recovers the planted j₀ within 0.1 ppt and the drift's rms (0.18 ppt
+           against 0.16).
+  B, E     T1's population from DR4 (``population_inference/t1_dr4_table.py``, ``table``, ``dr4_table``): ℓ̂ over
+           1.8–3.6, the branch's ridge and width in T_eff, each star's G, thermometer errors and A₀ from a DR4 donor
+           (E(BP − RP) = 0.40 A₀), the large-amplitude share per bin (ŝ > 50 ppt) and their rms a power law above
+           50 ppt (index 2.08, DR4's tail); the fits in the band (``domain: "t1"``) as DR4's.
+  C        each LSP's period log-uniform over t1-dr4's support at the star's ν (``lsp_prior``), σ_L/A from the OGLE
+           donors only (``ogle_share`` 1).
+  G        the epoch library's transit loss 0.045 (DR4's n_g median 86, not 72).
+  H        each giant's blend from its physical prior and the instrumental ψ floor (``BlendPrior``, ``ScanFloor``).
+
+On the laptop (3 000 giants, 4 000 quiet stars, DR4's instrument as the fitted one) the extended rung 0 passes every
+check: noise and S/N medians within 0.06 dex of DR4's in every G bin (v0: +0.31–0.43 and −0.72–−0.87 dex), n_g within
+0.02 dex, BP − RP within 0.12 mag, the share above 50 ppt 1.4× DR4's (v0: 2.7×). Not fixed (the audit's later items): the
+slow correlated noise (κ, ℓ: it enters with the likelihood's, T1.31), the intrinsic scatter about the law (an arm once
+DR4's law gives a value), the G ≈ 11 excess.
+
+Rungs 1 and 2 are one run (``LADDER_STEP=sim``, ``SIM``, now ``ladder-sim-v2``): study 66 v1's chain (the rehearsal under DR4's conditions:
 simulated raw DR4 batches through the reader and the clean step, ψ through the scan law's join, the quiet stars'
 instrument planted and fitted, T1's population and cut, light curves richer than the template, LSPs from OGLE donors)
 at its law size (~3 000 stars drawn, ~2 000 kept), with network-dr4-v1's head (``em-dr4-v1/head/model.eqx``, the
@@ -44,9 +71,13 @@ fit; planned after rung 1 and 2 are read (autoslurm has no dependency on another
 
 **The reading, fixed before the data** (``--read``, after the fetch; numbers ``mld…``):
 
-  rung 0   the survey against DR4: the selected stars' ŝ quantiles (10, 25, 50, 75, 90 %) in bins of expected νmax
-           (``select/candidates.npz`` against the calibration's DR4 table). **Go**: medians within ±0.1 dex of DR4's in
-           every bin of 0.3–10 µHz with ≥ 20 stars; otherwise rungs 1–3 test another survey than DR4's and are not read.
+  rung 0   the survey against DR4 (``survey_check``, ``rung0 RUN``): the selected stars' ŝ quantiles (10, 25, 50, 75,
+           90 %) in bins of expected νmax (``select/candidates.npz`` against the calibration's DR4 table); the noise per
+           epoch and S/N medians in G bins 7.5–9.5–10.5–11.5–12.5–13.5, BP − RP and n_g at 5/50/95 %, the share with ŝ
+           above 50 ppt, against DR4's (``data/ladder/rung0_dr4.json``, ``rung0-reference``). **Go**: ŝ medians within
+           ±0.1 dex of DR4's in every bin of 0.3–10 µHz with ≥ 20 stars, noise, S/N and n_g within ±0.1 dex, BP − RP
+           within 0.15 mag, the share above 50 ppt within a factor 1.5; otherwise rungs 1–3 test another survey than
+           DR4's and are not read.
 
   rung 1   per star, against the truth (``truth.npz``'s ``logy``): (posterior median − truth) / posterior half-width in
            log ν_max and log Δν, by G quartile and spectrum kind (template, model N, model P); the share flagged and
@@ -58,8 +89,8 @@ fit; planned after rung 1 and 2 are read (autoslurm has no dependency on another
            fit or the selection term is wrong, and nothing above it can be judged); the stage's within ±2.
   rung 3   each round's pulls and its step from the round before, the flagged share and k̂ per round. **Go**: every
            round's pulls within ±2 and no drift across rounds beyond the errors.
-  The survey's LSPs come from OGLE donors and from t1-v1's LSP prior; ``t1-dr4`` bounds P_L below by 10/ν_c: the reading
-  counts the stars whose true LSP lies outside t1-dr4's support (their likelihood cannot represent it).
+  The survey's LSP periods lie within ``t1-dr4``'s support (fix C); their σ_L/A are the OGLE donors' (median 0.62,
+  DR4's ~0.25 from em-dr4-v2: the reading reports rung 1's pulls by σ_L/A).
 
 Resources (``gaia-seismo-jobs show RUN --resources`` prints the bundle's): ``sim``, 19 jobs, 59 tasks, worst 82
 A100-h and 113.5 CPU-h (the GPU tasks' cores included): the survey and the clean-up on genx (1 core each; the survey
@@ -73,8 +104,11 @@ Usage (Alexandre; on the laptop, offline):
 
     python studies/131_method_ladder.py calibrate                                       # the amplitude law, lad01
     python studies/131_method_ladder.py v0-figures                                      # v0's read, lad02-03
+    python studies/131_method_ladder.py table                                           # t1_dr4_table.py (B, E)
+    python studies/131_method_ladder.py rung0-reference                                 # DR4's rung-0 numbers
     LADDER_STEP=sim gaia-seismo-jobs plan studies/131_method_ladder.py --machine rusty
-    gaia-seismo-jobs submit ladder-sim-v1 --context --resources
+    gaia-seismo-jobs submit ladder-sim-v2 --context --resources
+    python studies/131_method_ladder.py rung0 ladder-sim-v2                             # rung 0, after the fetch
     LADDER_STEP=em gaia-seismo-jobs plan studies/131_method_ladder.py --machine rusty     # after sim is read
     gaia-seismo-jobs submit ladder-em-v0 --context --resources
 
@@ -92,14 +126,25 @@ import numpy as np
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 SIM_V0 = "ladder-sim-v0"                # the Kepler amplitude relation: too quiet (module docstring)
-SIM = "ladder-sim-v1"
-SURVEY = {"amplitude": "dr4", "lsp_fraction": 0.1}     # the survey's amplitudes as DR4's (``amplitude_calibration``)
+SIM_V1 = "ladder-sim-v1"                # DR4's amplitudes, the rest v0's: cancelled before it ran (noise 2.6× DR4's)
+SIM = "ladder-sim-v2"
+DR4_INSTRUMENT = "dr4-quiet-refit-v2/instrument/instrument.npz"     # planted as the survey's instrument (fixes A, F)
+SURVEY = {"amplitude": "dr4", "lsp_fraction": 0.1,      # the survey's amplitudes as DR4's (``amplitude_calibration``)
+          "instrument": DR4_INSTRUMENT,                 # DR4's noise, drift, outliers, blends, epochs (A, F, G, H, I)
+          "t1_table": "dr4",                            # DR4's luminosity function, branch, errors, A₀, LPV tail (B, E)
+          "lsp_prior": "t1-dr4", "ogle_share": 1.0}     # LSP periods within t1-dr4's support, σ_L/A the donors' (C)
+INSTRUMENT = {"drift_bin": 1.0, "star_excess": True,    # fitted as DR4's quiet stars were (dr4-quiet-refit-v2): the
+              "g_edges": "7.5,8.5,9.5,10.5,10.8,11.6,12.5,13.5",      # drift in daily bins (F), each variable
+              "iterations": 4, "no_scale_check": True}  # star's own excess, DR4's G bins
+FIT = {"domain": "t1"}                                  # the band, as DR4's fits (B)
 EM = "ladder-em-v0"
 HEAD = "em-dr4-v1/head/model.eqx"       # network-dr4-v1's latest checkpoint, as em-dr4-v1 exported it
 PRIOR = "t1-dr4"
 STAGE = {"prior": PRIOR, "head": HEAD, "null_population": True}     # rung 1: the conditioned network unguided
 CPU_ENV = {"JAX_PLATFORMS": "cpu", "OPENBLAS_NUM_THREADS": "1", "MKL_NUM_THREADS": "1", "HDF5_USE_FILE_LOCKING": "FALSE"}
 FIT_CPU = {"partition": "genx", "cpus_per_task": 1, "mem": "16G", "time": "03:00:00", "environment": CPU_ENV}
+INSTRUMENT_CPU = {"partition": "genx", "cpus_per_task": 1, "mem": "16G", "time": "02:00:00",    # 59 s, 1.2 GB on 4 000
+                  "environment": CPU_ENV}                                                     # quiet stars (laptop)
 STEPS = ("sim", "em", "ablation")
 
 
@@ -114,7 +159,8 @@ def sim_run(local: bool = False):
     """Rungs 1 and 2 (module docstring): study 66 v1's chain at its law size, network-dr4-v1 under t1-dr4."""
     s66 = _study("66", "66_rehearsal_v1.py")
     return s66.run(local=local, size="law", run_name=SIM, stage_options=STAGE, fit_resources=FIT_CPU,
-                   survey_options=SURVEY)
+                   survey_options=SURVEY, instrument_options=INSTRUMENT, instrument_resources=INSTRUMENT_CPU,
+                   fit_options=FIT)
 
 
 def em_spec() -> dict:
@@ -125,7 +171,7 @@ def em_spec() -> dict:
             "lightcurves": f"{SIM}/select/pilot.h5", "instrument": f"{SIM}/instrument/instrument.npz",
             "thermometer": thermo,
             "fit": {"truth": f"{sv}/truth.npz", "survey": f"{sv}/survey.json", "measurements": thermo,
-                    "domain": "t1-box", "hold_out": True, "hold_out_sky": "none", "max_draws": 1024,
+                    "domain": "t1", "hold_out": True, "hold_out_sky": "none", "max_draws": 1024,
                     "maxiter": 10000},                    # rung 2's fit's options (study 66 v1's), so rounds compare
             "centres": {"measurements": thermo}, "fit0": f"{SIM}/fit/fit.npz", "tasks": 20, "hours": 1.0,
             "task_minutes": 50.0, "fit_resources": FIT_CPU}
@@ -425,27 +471,191 @@ def v0_figures(write: bool = True) -> dict:
     return nums
 
 
-def survey_check(candidates, thermometer, reference=None) -> dict:
-    """Rung 0 (module docstring): a simulated survey's ŝ medians by expected νmax against DR4's (the calibration's
-    table), the go on 0.3–10 µHz."""
+DR4_TABLE_EDGES = np.round(np.arange(1.8, 3.61, 0.1), 1)
+DR4_TABLE_DONORS = 32
+DR4_LARGE_RMS = 0.05                   # a star with ŝ above 50 ppt is large-amplitude (3× the relation at ℓ 3.4)
+
+
+def dr4_table(write: bool = True, seed: int = 131) -> dict:
+    """Fix B and E (module docstring): T1's population as DR4 serves it, from the pilot selection's candidates and
+    thermometer v5, written as ``population_inference/t1_dr4_table.py``: per 0.1 dex of ℓ̂ the stars' share, the
+    branch's ridge and intrinsic width in log T_eff, 32 donors' (G, σ_ℓ̂, σ_τ̂, corr, A₀), and the large-amplitude
+    share (ŝ > 50 ppt); their rms a power law above 50 ppt, its index by maximum likelihood on DR4's ŝ > 50 ppt;
+    E(BP − RP) per A₀ by least squares."""
+    from pprint import pformat
+
+    import study_support as support
+
+    from gaia_asteroseismology.stars.colours import colour_of_teff
+    runs = support.DATA / "runs"
+    with np.load(runs / DR4_CANDIDATES) as f:
+        cand = {k: f[k] for k in ("source_id", "G", "bp_rp", "scale")}
+    with np.load(runs / DR4_THERMOMETER) as th:
+        row = {int(s): k for k, s in enumerate(th["source_id"])}
+        k = np.array([row[int(s)] for s in cand["source_id"]])
+        ell, tau, cov, a0, status = th["ell"][k], th["tau"][k], th["cov"][k], th["a0"][k], th["status"][k]
+    sl, st = np.sqrt(cov[:, 0, 0]), np.sqrt(cov[:, 1, 1])
+    corr = cov[:, 0, 1] / (sl * st)
+    ok = (status == 0) & np.isfinite(ell) & np.isfinite(tau) & np.isfinite(a0) & (sl > 0) & (st > 0)
+    excess = cand["bp_rp"] - colour_of_teff(10 ** tau)
+    warm = ok & np.isfinite(excess) & (10 ** tau > 3800.0)                 # inside the colour law's calibration
+    k_e = float(np.linalg.lstsq(np.stack([a0[warm], np.ones(warm.sum())], 1), excess[warm], rcond=None)[0][0])
+    loud = cand["scale"][ok & (cand["scale"] > DR4_LARGE_RMS)]
+    index = float(loud.size / np.sum(np.log(loud / DR4_LARGE_RMS)))        # Pareto's maximum-likelihood index
+    rng = np.random.default_rng(seed)
+    density, ridge, width, donors, large = [], [], [], [], []
+    for a, b in zip(DR4_TABLE_EDGES[:-1], DR4_TABLE_EDGES[1:], strict=True):
+        m = np.flatnonzero(ok & (ell >= a) & (ell < b))
+        density.append(m.size)
+        ridge.append(round(float(np.median(tau[m])), 4))
+        width.append(round(float(np.sqrt(max(np.var(tau[m]) - np.median(st[m]) ** 2, 1e-6))), 4))
+        large.append(round(float(np.mean(cand["scale"][m] > DR4_LARGE_RMS)), 4))
+        pick = rng.choice(m, DR4_TABLE_DONORS, replace=m.size < DR4_TABLE_DONORS)
+        donors.append([[round(float(cand["G"][j]), 3), round(float(sl[j]), 4), round(float(st[j]), 4),
+                        round(float(corr[j]), 3), round(float(a0[j]), 3)] for j in pick])
+    density = (np.array(density) / np.sum(density)).round(5).tolist()
+    out = {"edges": DR4_TABLE_EDGES.tolist(), "density": density, "ridge": ridge, "width": width, "large": large,
+           "reddening": round(k_e, 3), "index": round(index, 3), "stars": int(ok.sum())}
+    if write:
+        def fmt(x):
+            return pformat(x, width=115, compact=True)
+        path = Path(__file__).resolve().parent.parent / "src" / "gaia_asteroseismology" / "population_inference" \
+            / "t1_dr4_table.py"
+        path.write_text(DR4_TABLE_TEMPLATE.format(
+            stars=out["stars"], edges=out["edges"], density=fmt(density), ridge=fmt(ridge), width=fmt(width),
+            large=fmt(large), donors=fmt(donors), reddening=out["reddening"], index=out["index"],
+            rms_min=DR4_LARGE_RMS))
+    return out
+
+
+DR4_TABLE_TEMPLATE = '''"""T1's population as DR4 serves it (the method ladder's survey v2, fixes B and E of the audit of 2026-12-08):
+the luminosity function, the giant branch, the thermometer's errors, the extinction and the share of large-amplitude
+stars, from the pilot selection's candidates and thermometer v5 ({stars} stars). Generated by
+``studies/131_method_ladder.py table``: do not edit.
+
+Per 0.1 dex bin k of ℓ̂ = log L̂ over 1.8–3.6 (``LOG_L_EDGES``):
+
+    p(ℓ ∈ bin k) = ``DENSITY[k]``,     ℓ uniform within the bin,
+    log T_eff = ``TAU_RIDGE[k]`` + N(0, ``TAU_WIDTH[k]``²)   (the measured τ̂'s median; its spread less σ_τ̂),
+    (G, σ_ℓ̂, σ_τ̂, corr(ℓ̂, τ̂), A₀) drawn from the bin's ``DONORS[k]`` (32 DR4 stars),
+    E(BP − RP) = ``REDDENING_PER_A0`` · A₀,
+    P(large amplitude | bin k) = ``LARGE[k]``   (the share with ŝ > 50 ppt),
+    a large-amplitude star's rms A = ``LPV_RMS_MIN`` · u^(−1/α), u ~ U(0, 1), α = ``LPV_RMS_INDEX``
+    (DR4's ŝ above 50 ppt fall as a power law, N(> A) ∝ A^−α, not DR3's log-normal; no dependence on νmax).
+
+The luminosities and temperatures are measured, so ``DENSITY`` is the true function widened by their errors.
+
+Symbols
+-------
+==========================  ==========  ===============================================================
+code                        math        meaning
+==========================  ==========  ===============================================================
+``LOG_L_EDGES``             —           the bins' edges in log L/L☉
+``DENSITY``                 p           each bin's share of DR4's candidates
+``TAU_RIDGE``               —           the branch's log₁₀ T_eff per bin [log K]
+``TAU_WIDTH``               —           its intrinsic spread [dex]
+``DONORS``                  —           32 stars' (G, σ_ℓ̂, σ_τ̂, corr, A₀) per bin
+``REDDENING_PER_A0``        —           E(BP − RP) / A₀
+``LARGE``                   —           each bin's share of large-amplitude stars
+``LPV_RMS_MIN``             —           their smallest rms [relative flux]
+``LPV_RMS_INDEX``           α           the power law's index
+==========================  ==========  ===============================================================
+
+Reference: the lab notebook (notes/lab_notebook), Chapter A65, "T1's selection in the population fit"; the model and
+the code (notes/model), Chapter B5, "The population as the simulator draws it".
+"""
+LOG_L_EDGES = {edges}
+DENSITY = {density}
+TAU_RIDGE = {ridge}
+TAU_WIDTH = {width}
+LARGE = {large}
+REDDENING_PER_A0 = {reddening}
+LPV_RMS_MIN = {rms_min}
+LPV_RMS_INDEX = {index}
+DONORS = {donors}
+'''
+
+
+G_BINS = np.array([7.5, 9.5, 10.5, 11.5, 12.5, 13.5])
+RUNG0_TOLERANCE = {"dex": 0.1, "colour": 0.15, "loud_factor": 1.5}    # the go (module docstring, rung 0)
+
+
+def survey_stats(G, noise, snr, bp_rp, n_g, shat) -> dict:
+    """Rung 0's numbers of one survey: the noise per epoch and S/N medians by G (``G_BINS``), BP − RP and n_g at 5/50/95 %,
+    and the share with ŝ above 50 ppt."""
+    b = np.digitize(G, G_BINS) - 1
+    inside = (b >= 0) & (b < G_BINS.size - 1)
+    med = lambda x: [float(np.median(x[inside & (b == k)])) if np.any(inside & (b == k)) else float("nan")  # noqa: E731
+                     for k in range(G_BINS.size - 1)]
+    return {"noise": med(noise), "snr": med(snr), "bp_rp": np.percentile(bp_rp, [5, 50, 95]).tolist(),
+            "n_g": np.percentile(n_g, [5, 50, 95]).tolist(), "loud": float(np.mean(shat > DR4_LARGE_RMS)),
+            "stars": int(np.size(G))}
+
+
+def dr4_rung0_reference(write: bool = True) -> dict:
+    """DR4's rung-0 numbers (``survey_stats``) from the pilot selection's candidates, the noise re-based to the giants'
+    floor as in the calibration (the cached jitter of ``amplitude_calibration``), written to
+    ``data/ladder/rung0_dr4.json``."""
+    import json
+
+    import study_support as support
+    with np.load(support.DATA / "runs" / DR4_CANDIDATES) as f:
+        cand = {k: f[k] for k in f.files}
+    with np.load(support.DATA / "ladder" / "dr4_jitter.npz") as f:
+        idx, j_old, j_new = f["idx"], f["j_old"], f["j_new"]
+    g = cand["G"][idx]
+    v_old = _noise_variance(cand["scale"][idx], cand["snr"][idx], g)
+    v = v_old - j_old ** 2 + j_new ** 2
+    shat = np.sqrt(np.clip(cand["scale"][idx] ** 2 + v_old - v, 0.0, None))
+    out = survey_stats(g, np.sqrt(v), shat / np.sqrt(v), cand["bp_rp"][idx], cand["n_g"][idx], shat)
+    if write:
+        (support.DATA / "ladder" / "rung0_dr4.json").write_text(json.dumps(out, indent=1))
+    return out
+
+
+def survey_check(candidates, thermometer, reference=None, rung0=None) -> dict:
+    """Rung 0 (module docstring): a simulated survey against DR4. ŝ medians by expected νmax against the calibration's
+    table (0.3–10 µHz), noise and S/N medians by G (``survey_stats``) within ``RUNG0_TOLERANCE["dex"]``; BP − RP's
+    quantiles within ``["colour"]`` mag, n_g's within the dex tolerance, the share above 50 ppt within a factor
+    ``["loud_factor"]``. The go: all of them."""
     import json
 
     import study_support as support
     with np.load(candidates) as f:
-        sid, scale = f["source_id"], f["scale"]
-    ell, tau = _thermometer(thermometer, sid)
-    q = quantile_table(expected_numax(ell, tau), scale)
+        c = {k: f[k] for k in f.files}
+    ell, tau = _thermometer(thermometer, c["source_id"])
+    q = quantile_table(expected_numax(ell, tau), c["scale"])
     ref = np.asarray(json.loads(Path(reference or support.DATA / "ladder" / "amplitude_dr4.json").read_text())
                      ["observed"])
+    dr4 = json.loads(Path(rung0 or support.DATA / "ladder" / "rung0_dr4.json").read_text())
     centres = np.sqrt(NU_BINS[:-1] * NU_BINS[1:])
     judged = (centres > 0.3) & (centres < 10) & np.isfinite(q[:, 2])
     diff = _log(q[:, 2]) - _log(ref[:, 2])
-    return {"median_dex": diff.tolist(), "go": bool(np.all(np.abs(diff[judged]) <= 0.1)), "quantiles": q.tolist()}
+    v = _noise_variance(c["scale"], c["snr"], c["G"])
+    sim = survey_stats(c["G"], np.sqrt(v), c["scale"] / np.sqrt(v), c["bp_rp"], c["n_g"], c["scale"])
+    tol = RUNG0_TOLERANCE
+    dex = {k: (np.log10(sim[k]) - np.log10(dr4[k])).tolist() for k in ("noise", "snr", "n_g")}
+    colour = (np.asarray(sim["bp_rp"]) - np.asarray(dr4["bp_rp"])).tolist()
+    loud = sim["loud"] / dr4["loud"]
+    checks = {"shat": bool(np.all(np.abs(diff[judged]) <= tol["dex"])),
+              **{k: bool(np.all(np.abs(np.nan_to_num(dex[k], nan=0.0)) <= tol["dex"])) for k in dex},
+              "bp_rp": bool(np.all(np.abs(colour) <= tol["colour"])),
+              "loud": bool(1 / tol["loud_factor"] <= loud <= tol["loud_factor"])}
+    return {"median_dex": diff.tolist(), "quantiles": q.tolist(), "dex": dex, "colour_mag": colour,
+            "loud_ratio": loud, "sim": sim, "dr4": dr4, "checks": checks, "go": all(checks.values())}
 
 
 if __name__ == "__main__":
     if sys.argv[1:2] == ["calibrate"]:
         print({k: v for k, v in amplitude_calibration()["fits"].items()})
+    elif sys.argv[1:2] == ["rung0-reference"]:
+        print(dr4_rung0_reference())
+    elif sys.argv[1:2] == ["rung0"]:                    # rung0 RUN: a simulated survey's select stage against DR4
+        r = Path(__file__).resolve().parent.parent / "data" / "runs" / sys.argv[2]
+        res = survey_check(r / "select" / "candidates.npz", r / "survey" / "thermometer.npz")
+        print({k: res[k] for k in ("checks", "go", "dex", "colour_mag", "loud_ratio")})
+    elif sys.argv[1:2] == ["table"]:
+        print({k: v for k, v in dr4_table().items()})
     elif sys.argv[1:2] == ["v0-figures"]:
         print(v0_figures())
     else:

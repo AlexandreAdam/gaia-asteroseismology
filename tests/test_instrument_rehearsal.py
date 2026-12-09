@@ -105,3 +105,34 @@ def test_the_star_level_mixture_removes_the_contamination():
     err_mixed = np.abs(np.log(mixed.j0[:, 0] / j_true))
     assert np.all(err_mixed < err_plain) and np.all(err_mixed < 0.1)
     assert 0.02 < np.nanmedian(mixed.variable) < 0.3
+
+
+def _dr4_instrument(**kw):
+    from gaia_asteroseismology.simulation.quiet_stars import DR4Instrument
+    return DR4Instrument(g_edges=np.array([7.5, 10.5, 13.5]), colour_edges=np.array([-np.inf, 1.0, np.inf]),
+                         j0=np.array([[1e-3, 2e-3], [5e-4, np.nan]]), eta=np.zeros(12 * 4**4),
+                         drift_edges=np.array([1700.0, 1701.0, 1702.0]), drift=np.array([3e-4, -3e-4]),
+                         variable=np.full((2, 2), 0.5), giant_g_edges=np.array([7.5, 13.5]),
+                         giant_colour_edges=np.array([1.0, 2.5, 6.0]), giant_j0=np.array([[0.0, 4e-3]]), **kw)
+
+
+def test_dr4_s_instrument_plants_its_bins_drift_floor_and_errors():
+    from gaia_asteroseismology.simulation.photometric_noise import per_transit_error
+    from gaia_asteroseismology.simulation.star_data import relative_error
+    inst = _dr4_instrument()
+    u = np.tile([1.0, 0.0, 0.0], (4, 1))
+    j = inst.jitter(u, np.array([8.0, 8.0, 12.0, 12.0]), np.array([0.8, 1.5, 0.8, 1.5]))
+    np.testing.assert_allclose(j, [1e-3, 2e-3, 5e-4, 5e-4])            # a missing bin takes its G row's median
+    np.testing.assert_allclose(inst.drift_at([1699.0, 1700.5, 1701.5, 1703.0]), [0.0, 3e-4, -3e-4, 0.0])
+    np.testing.assert_allclose(inst.giant_floor(np.array([9.0, 9.0]), np.array([1.5, 3.0])), [0.0, 4e-3])
+    arrays, _ = draw_quiet_stars(400, library(), inst, np.random.default_rng(2))
+    factor = arrays["sigma"][:, 0] / relative_error(per_transit_error(arrays["G"]))
+    assert abs(np.median(factor) - 0.24) < 0.02 and abs(np.std(np.log(factor)) - 0.24) < 0.03
+
+
+def test_the_dr4_survey_s_bad_epochs_sit_at_dr4_s_windows():
+    from gaia_asteroseismology.observations.common_dimming import in_common_dimming
+    from gaia_asteroseismology.tasks.rehearsal import dr4_bad_epoch_windows
+    w = dr4_bad_epoch_windows()
+    centres = np.concatenate([np.arange(lo + 0.5, hi, 1.0) for lo, hi in w])
+    assert len(w) == 5 and in_common_dimming(centres).all()          # the simulator's time, inside DR4's windows

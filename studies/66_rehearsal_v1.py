@@ -129,12 +129,15 @@ def name(size: str = SIZE) -> str:
 
 
 def run(local: bool = False, root: str = "", size: str = SIZE, run_name: str = "", stage_options: dict | None = None,
-        fit_resources: dict | None = None, survey_options: dict | None = None):
+        fit_resources: dict | None = None, survey_options: dict | None = None, instrument_options: dict | None = None,
+        instrument_resources: dict | None = None, fit_options: dict | None = None):
     """The chain (module docstring) at ``size``. ``local``: a few stars, tiny budgets, no resources (the tests;
     ``root`` the local project folder so the stages find each other's files). Another study's variant of the chain
     (study 131's method ladder): ``run_name`` in place of ``name(size)``, ``stage_options`` laid over both NPE-IS stages'
     options (the head, the prior, ``null_population``), ``fit_resources`` in place of the fits' A100, ``survey_options``
-    laid over the survey's (ladder-sim-v1: DR4's amplitude relation and LSP share)."""
+    laid over the survey's (ladder-sim-v1: DR4's amplitude relation and LSP share), ``instrument_options`` and
+    ``instrument_resources`` over the instrument fit's (ladder-sim-v2: the drift in daily bins), ``fit_options`` over the
+    population fits' (ladder-sim-v2: the domain ``t1``)."""
     from gaia_asteroseismology.tasks import Run, Stage
     sz = dict(SIZES[size])
     n = run_name or name(size)
@@ -159,7 +162,7 @@ def run(local: bool = False, root: str = "", size: str = SIZE, run_name: str = "
     thermo = f"{sv}/thermometer.npz"               # the measurements, in the thermometer's format (its stand-in)
     fit = {"truth": f"{sv}/truth.npz", "survey": f"{sv}/survey.json", "measurements": thermo, "domain": "t1-box",
            "hold_out": True, "hold_out_sky": "none",      # the truth's held_out, the whole simulated sky (T1.28 R1)
-           **fit_extra}
+           **fit_extra, **(fit_options or {})}
     stars, over = f"{base}/merge/stars.h5", f"{base}/merge1/stars.h5"
     predictive = {"stars": over, "truth": f"{sv}/truth.npz", "measurements": thermo, "max_draws": fit_extra["max_draws"],
                   "n_theta": 8 if local else 64}
@@ -180,9 +183,10 @@ def run(local: bool = False, root: str = "", size: str = SIZE, run_name: str = "
         Stage("quiet", "quiet-epochs", {"clean": f"{base}/clean-quiet", "batches": quiet_batches},
               resources=res(genx("8G", "00:30:00")), depends_on=("clean-quiet",)),
         Stage("instrument", "instrument-fit", {"epochs": f"{base}/quiet/epochs.npz",
+                                               **(instrument_options or {}),
                                                **({"min_stars": 5, "iterations": 2, "no_scale_check": True}
                                                   if local else {})},
-              resources=res(genx("16G", "02:00:00")), depends_on=("quiet",)),
+              resources=res(instrument_resources or genx("16G", "02:00:00")), depends_on=("quiet",)),
         Stage("select", "pilot-select", {"clean": f"{base}/clean-list", "batches": list_batches,
                                          "instrument": instrument, "hold_out_sky": "none", **ONE_CELL},
               resources=res(genx("8G", "01:00:00")), depends_on=("clean-list", "instrument")),

@@ -64,6 +64,9 @@ code                   math        meaning
 ``error_factor_lognormal`` (m, s_ln)  if set, each star's σ_G(G) scaled by a log-normal factor, the scaled error
                                    truncated to ``noise_bounds`` (replaces ``error_factor_range``; v4)
 ``noise_bounds``       —           the truncation of the two log-normal draws [relative flux]
+``bad_epoch_windows``  —           if set, the bad epochs at these (start, end) windows [d] instead of ``n_bad_epochs``
+                                   random ones: every day inside a window is a cluster hitting a share
+                                   ``bad_epoch_hit`` of the rows by ``bad_epoch_shift`` (DR4's common dimming)
 ``blend_prior``        p(q, ρ)     if set, each star's blend drawn from its physical prior (``simulation.blend_prior``:
                                    bound companions by the giant's L, chance alignments by G and latitude), replacing
                                    ``blend_fraction``, ``blend_separation`` and ``blend_flux_ratio``
@@ -159,6 +162,9 @@ class ChallengeConfig:
     jitter_lognormal: tuple | None = None     # (median, σ_ln): each star's true jitter (v4; replaces jitter_range)
     error_factor_lognormal: tuple | None = None   # (median, σ_ln): each star's σ_G(G) factor (v4)
     noise_bounds: tuple = (1e-4, 3e-2)    # the log-normal draws truncated to 0.1–30 ppt
+    bad_epoch_windows: tuple | None = None    # ((start, end), ...) [d]: the bad epochs at DR4's windows
+    bad_epoch_hit: float = 0.05           # the share of rows inside a window that are hit
+    bad_epoch_shift: float = -0.01        # their shift [relative flux]: a dimming of 10 ppt
 
     def __post_init__(self):
         if self.mode_prior not in ("broad", "jeffreys"):
@@ -270,8 +276,13 @@ def draw_challenge(config: ChallengeConfig, rng) -> Challenge:
         drift_rms, step_rms = config.drift_residual, step_rms * scale
     drift = SharedDrift.draw(rng, rms=drift_rms, timescale=config.drift_timescale, step_rms=step_rms,
                              step_epochs=calibration_step_epochs()) if drift_rms or step_rms else None
-    clusters = EpochClusters.draw(rng, config.n_bad_epochs, T_EPSL_START, T_DR4_END) \
-        if config.n_bad_epochs else None
+    if config.bad_epoch_windows is not None:            # DR4's common dimming: one cluster per day of each window
+        centres = np.concatenate([np.arange(lo + 0.5, hi, 1.0) for lo, hi in config.bad_epoch_windows])
+        clusters = EpochClusters(centres, 0.5, np.full((centres.size, 3), config.bad_epoch_shift),
+                                 config.bad_epoch_hit)
+    else:
+        clusters = EpochClusters.draw(rng, config.n_bad_epochs, T_EPSL_START, T_DR4_END) \
+            if config.n_bad_epochs else None
     row_outliers = [RowOutliers(config.outlier_rate)] if config.outlier_rate else []
     if clusters is not None:
         row_outliers.append(clusters)
@@ -290,7 +301,7 @@ def draw_challenge(config: ChallengeConfig, rng) -> Challenge:
         star = {k: v[j] for k, v in stars.items()}
         offsets = config.band_offset
         if config.colour == "teff":                     # the colour follows the true temperature (A30)
-            bp_rp, _ = draw_colour(10 ** star["tau"] * 5777.0, rng)
+            bp_rp, _ = draw_colour(10 ** star["tau"] * 5777.0, rng, reddening=star.get("reddening"))
             offsets = band_offsets(bp_rp)
         src = Source.from_ecliptic(int(ids[j]), lon[j], lat[j], G=g_mag[j],
                                    bp_rp=offsets[1] - offsets[2],
