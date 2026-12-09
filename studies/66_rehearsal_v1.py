@@ -23,13 +23,15 @@ runs (study 83's tasks, the same options), so that it is also the drill:
   clean-quiet  the same for the quiet stars.
   quiet        ``quiet-epochs``; instrument ``instrument-fit``: the jitter, outliers and drift **fitted**, as on DR4.
   select       ``pilot-select`` with one cell taking every star: T1's cut on G, the G rows and ŝ_G with the fitted
-               instrument (the cut on (ℓ̂, τ̂) is the fit's, ``--domain t1``).
+               instrument, and on (ℓ̂, τ̂) with the survey's thermometer (``--thermometer``, ``--domain``), as DR4's
+               chain cuts. The selection follows the survey's T1 table (``SELECTION``: the December list's covers the
+               box, ``t1-box``; DR4's the band, ``t1``), checked at plan time to cover the cut (``require_covered``).
   stars        ``star-stage --method npe-is``: study 62's head proposing, importance sampling under the exact likelihood
                (the LSP in), the fitted instrument, k̂ flagging; every draw stored.
   merge        ``star-merge``, with each star's LSP-capture flag (A61's |log ν_c − log ν_L| < 0.6 dex, as a probability).
   rung1        ``star-stage --fallback-from``: the flagged and failed stars at 16 384 draws (the ladder's rung 1).
   merge1       ``star-merge --over-stage merge``: the rung over the stage.
-  fit          ``population-fit --domain t1 --hold-out``: the law from the stage's draws, held-out stars left out,
+  fit          ``population-fit --domain D --hold-out``: the law from the stage's draws, held-out stars left out,
                beside the same fit on the true (log νmax, log Δν) (what the per-star stage costs).
   fit-nosel    the same without the selection term (an arm: what ignoring the cut costs).
   fit-contam   the same with the contamination component (``baseline+contamination``).
@@ -103,6 +105,7 @@ BLEND_PRIOR = "fixed"               # stated as study 83 states it (runbook D2, 
 NPE = {"prior": "t1-v1", "method": "npe-is", "head": HEAD, "head_draws": 512, "is_draws": 4096, "batch": 64, "blend_prior": BLEND_PRIOR}
 RUNG1 = {"prior": "t1-v1", "method": "npe-is", "head": HEAD, "head_draws": 512, "is_draws": 16384, "batch": 16,
          "blend_prior": BLEND_PRIOR}
+SELECTION = {"dr3": "t1-box", "dr4": "t1"}   # the cut each T1 table covers (December list ℓ 2.2–4.0; DR4's 1.8–3.6)
 ONE_CELL = {"strata": "0,1e9", "epoch_strata": "0,1e9", "cell_counts": "100000000"}
 
 CPU_ENV = {"JAX_PLATFORMS": "cpu", "OPENBLAS_NUM_THREADS": "1", "MKL_NUM_THREADS": "1",
@@ -122,6 +125,17 @@ def gpu(hours: float, mem: str = "32G") -> dict:
 RERUN = ""            # the law size runs under its own name (rehearsal-v1-law); "r2" was the pilot's rerun:
                       # the pilot of 2026-11-30 (rehearsal-v1-pilot) held no star out and named its giants by the
                       # simulator's ids; its rerun, with both fixed, writes to its own folder (its done markers stay)
+
+
+def selection_for(t1_table: str, named: str = "") -> str:
+    """The selection of a survey drawn from ``t1_table`` (``SELECTION``, or ``named`` when given), refused at plan time
+    if the table's luminosities do not cover its cut (``stars.selection.require_covered``)."""
+    from gaia_asteroseismology.population_inference import t1_dr4_table, t1_list_table
+    from gaia_asteroseismology.stars.selection import domain, require_covered
+    name_ = named or SELECTION[t1_table]
+    edges = (t1_dr4_table if t1_table == "dr4" else t1_list_table).LOG_L_EDGES
+    require_covered(domain(name_), (edges[0], edges[-1]), f"the survey's T1 table {t1_table!r}")
+    return name_
 
 
 def name(size: str = SIZE) -> str:
@@ -160,11 +174,13 @@ def run(local: bool = False, root: str = "", size: str = SIZE, run_name: str = "
     sv = f"{base}/survey"
     instrument = f"{base}/instrument/instrument.npz"
     thermo = f"{sv}/thermometer.npz"               # the measurements, in the thermometer's format (its stand-in)
-    fit = {"truth": f"{sv}/truth.npz", "survey": f"{sv}/survey.json", "measurements": thermo, "domain": "t1-box",
+    selection = selection_for(survey.get("t1_table", "dr3"), (fit_options or {}).get("domain", ""))
+    fit = {"truth": f"{sv}/truth.npz", "survey": f"{sv}/survey.json", "measurements": thermo, "domain": selection,
            "hold_out": True, "hold_out_sky": "none",      # the truth's held_out, the whole simulated sky (T1.28 R1)
            **fit_extra, **(fit_options or {})}
     stars, over = f"{base}/merge/stars.h5", f"{base}/merge1/stars.h5"
-    predictive = {"stars": over, "truth": f"{sv}/truth.npz", "measurements": thermo, "max_draws": fit_extra["max_draws"],
+    predictive = {"stars": over, "truth": f"{sv}/truth.npz", "measurements": thermo, "domain": selection,
+                  "max_draws": fit_extra["max_draws"],
                   "n_theta": 8 if local else 64}
     tasks = sz["tasks"] if not local else 2
     clean = lambda k, kind: math.ceil(k / PER_TASK)   # noqa: E731
@@ -188,7 +204,9 @@ def run(local: bool = False, root: str = "", size: str = SIZE, run_name: str = "
                                                   if local else {})},
               resources=res(instrument_resources or genx("16G", "02:00:00")), depends_on=("quiet",)),
         Stage("select", "pilot-select", {"clean": f"{base}/clean-list", "batches": list_batches,
-                                         "instrument": instrument, "hold_out_sky": "none", **ONE_CELL},
+                                         "instrument": instrument, "hold_out_sky": "none", "thermometer": thermo,
+                                         "domain": "none" if local else selection,     # the tests' few stars
+                                         **ONE_CELL},
               resources=res(genx("8G", "01:00:00")), depends_on=("clean-list", "instrument")),
         Stage("stars", "star-stage", {**npe, "lightcurves": f"{base}/select/pilot.h5", "instrument": instrument,
                                        "thermometer": thermo},
@@ -202,13 +220,13 @@ def run(local: bool = False, root: str = "", size: str = SIZE, run_name: str = "
               resources=res(genx("16G", "00:30:00")), depends_on=("rung1",)),
         Stage("fit", "population-fit", {**fit, "stars": over}, resources=res(fit_res),
               depends_on=("merge1",)),
-        Stage("fit-nosel", "population-fit", {**fit, "stars": over, "domain": "", "no_truth_fit": True},
+        Stage("fit-nosel", "population-fit", {**fit, "stars": over, "domain": "none", "no_truth_fit": True},
               resources=res(fit_res), depends_on=("merge1",)),
         Stage("fit-contam", "population-fit", {**fit, "stars": over, "model": "baseline+contamination",
                                                "no_truth_fit": True},
               resources=res(fit_res), depends_on=("merge1",)),
         *(Stage(f"fit-g{k}", "population-fit", {**fit, "stars": over, "g_bin": f"{k}/{sz['g_bins']}",
-                                                 **({"domain": ""} if local else {})},     # the tests' few stars
+                                                 **({"domain": "none"} if local else {})},     # the tests' few stars
                 resources=res(fit_res), depends_on=("merge1",))
           for k in range(1, sz["g_bins"] + 1)),
         Stage("predictive", "population-predictive", {**predictive, "fit": f"{base}/fit/fit.npz"},

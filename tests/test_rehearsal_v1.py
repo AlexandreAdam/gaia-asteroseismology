@@ -235,3 +235,15 @@ def test_lsp_periods_drawn_within_the_prior_s_support():
     assert np.all(period >= lo * (1 - 1e-9)) and np.all(period <= T1_DR4.lsp_period_core[1])
     donors = RicherPopulation(survey_population(1.0, True), lib, ogle_share=1.0)
     assert np.median(period) < np.median([donors._lsp(float(v), 1e-3, rng)["lsp_period"] for v in nu])
+
+
+def test_the_chain_cuts_where_its_table_covers_and_says_so():
+    s = _study("66_rehearsal_v1")
+    stages = {st.name: st.config for st in s.run(size="pilot").stages}
+    assert stages["select"]["domain"] == stages["fit"]["domain"] == stages["predictive"]["domain"] == "t1-box"
+    assert stages["select"]["thermometer"].endswith("survey/thermometer.npz")    # the (ℓ̂, τ̂) cut at selection
+    assert stages["fit-nosel"]["domain"] == "none"
+    dr4 = {st.name: st.config for st in s.run(size="pilot", survey_options={"t1_table": "dr4"}).stages}
+    assert dr4["select"]["domain"] == dr4["fit"]["domain"] == "t1"
+    with pytest.raises(ValueError, match="does not cover"):          # the December list's table stops at ℓ 2.2
+        s.run(size="pilot", fit_options={"domain": "t1"})

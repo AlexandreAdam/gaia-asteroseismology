@@ -108,7 +108,7 @@ def test_population_fit_reads_a_stage_file_of_draws_and_cells(tmp_path):
                      "u_hi": np.array([u + 0.02]), "log_mass": np.zeros(1), "u_profile": np.full((1, 10), np.nan)}
             ss.append(shard, ss.StarResult(int(s), "ok", {"log_z": 0.0, "u_edges": np.linspace(0, 1.1, 11)}, cells))
     execute("population-fit", run="r", stage="fit", index=0, count=1, output_root=tmp_path / "run",
-            options={"stars": str(shard), "truth": str(tmp_path / "run" / "survey" / "truth.npz"), "maxiter": 200,
+            options={"domain": "none", "stars": str(shard), "truth": str(tmp_path / "run" / "survey" / "truth.npz"), "maxiter": 200,
                      "max_draws": 256})
     out = json.loads((tmp_path / "run" / "fit" / "fit.json").read_text())
     assert out["forms"] == {"cells": 15, "draws": 14} and out["left_out"] == {"stage_flagged": 1, "held_out": 0}

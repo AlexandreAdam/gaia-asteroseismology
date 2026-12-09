@@ -76,3 +76,22 @@ def test_the_band_is_the_population_fits_selection():
     x = np.random.default_rng(0).multivariate_normal(m[0], V[0], 400_000)
     mc = np.mean(T1.inside(x[:, 0], 10 ** (x[:, 1] + LOG_TEFF_SUN)))
     assert abs(np.exp(log_p) - mc) < 3e-3
+
+
+def test_a_selection_is_named_and_none_is_explicit():
+    from gaia_asteroseismology.stars.selection import DEFAULT, T1_BOX, domain
+    assert DEFAULT == "t1" and domain("t1") is T1 and domain("t1-box") is T1_BOX
+    assert domain("none") is None
+    with pytest.raises(ValueError, match="name the selection"):
+        domain("")
+    with pytest.raises(ValueError, match="one of"):
+        domain("t2")
+
+
+def test_a_simulated_population_must_cover_the_cut():
+    from gaia_asteroseismology.stars.selection import T1_BOX, require_covered
+    require_covered(T1, (1.8, 3.6), "DR4's table")                 # covers the band
+    require_covered(T1_BOX, (2.2, 4.0), "the December list")      # covers the box
+    require_covered(None, (3.0, 3.1), "anything")                 # no cut, nothing to cover
+    with pytest.raises(ValueError, match="does not cover"):
+        require_covered(T1, (2.2, 4.0), "the December list")      # the band reaches ℓ 2.0

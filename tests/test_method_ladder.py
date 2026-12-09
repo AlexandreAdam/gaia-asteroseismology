@@ -34,7 +34,7 @@ def test_rungs_1_and_2_are_study_66_s_chain_with_the_dr4_network():
                            "star_excess": True, "g_edges": "7.5,8.5,9.5,10.5,10.8,11.6,12.5,13.5", "iterations": 4,
                            "no_scale_check": True}                     # fitted as DR4's quiet stars were
     assert inst.resources["partition"] == "genx" and inst.resources["cpus_per_task"] == 1
-    assert st["fit"].config["domain"] == "t1" and st["fit-nosel"].config["domain"] == ""     # the band, as DR4's
+    assert st["fit"].config["domain"] == "t1" and st["fit-nosel"].config["domain"] == "none"  # the band, as DR4's
     for name in ("fit", "fit-nosel", "fit-g1"):
         assert st[name].resources["partition"] == "genx" and st[name].config["stars"] == "ladder-sim-v2/merge1/stars.h5"
         drop = ("stars", "domain")

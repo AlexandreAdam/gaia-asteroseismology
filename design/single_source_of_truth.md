@@ -163,6 +163,10 @@ The project's rules (CLAUDE.md) apply:
    - The rewrite (results change): the fits' domain names a version, default `"t1"`; no cut is `"none"`; an empty
      name raises (as R4's decision 3 for the prior). A simulated survey whose luminosity table does not cover the
      cut's ℓ range is refused (`require_covered`).
+   - Done 2026-12-08: the move (`1a4223a`), then the rewrite: `population-fit`, `population-predictive` and
+     `pilot-select` resolve `--domain` through `domain(name)`; study 66 v1's selection follows its T1 table and its
+     `select` cuts with the thermometer, as DR4's chain. The training tasks (`training`, `posterior-training`: `""`
+     meaning every star) are left as they are: their domain is the network's training range, not the law's cut.
 
 **Split** (agreed with the other session, 2026-12-05):
 - The other session does R2 for its studies (83, 84, 106, 115, 124, 125), after R1 lands.
