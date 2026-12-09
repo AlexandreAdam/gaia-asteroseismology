@@ -2802,6 +2802,167 @@ not helped by this run, which finds the transits' errors governed by brightness 
 (a gate's or a window's boundary on board, saturation in some CCDs) the per-CCD sample will say, once ESA's archive serves
 it (Section~\ref{sec:drb_ccd_pilot}, \texttt{ccd-sample-fetch}).
 
+\section{Where the slow term comes from (study 124, 2026-12-09)}\label{sec:drb_slow_origin}
+\paragraph{Why there is a slow term at all.} Take two epochs of a quiet star and ask how much they differ, as a function
+of the time between them. If the noise beyond Gaia's errors were white (each epoch's own, independent of every other),
+the spread would be the same at every lag. It is not: epochs years apart differ more than epochs hours apart. The noise
+refit tested this on held-out stars (Section~\ref{sec:drb_noise_refit}): with the white part alone, the variance of the
+normalised differences is \nrfWhiteShortLo--\nrfWhiteShortHi{} at 1.8\,h, right, but \nrfWhiteLongLo--\nrfWhiteLongHi{}
+at years, too large; with the slow term it is near 1 at both. So something adds to each star's measured flux an offset
+of about half a ppt that changes over weeks to months: epochs within a few days share it and it cancels in their
+difference, epochs months apart do not and it adds. The slow term is not an assumption; the data ask for it.
+
+\paragraph{Why anything would remember itself for weeks.} The star's true brightness need not change. Two kinds of
+cause fit:
+\begin{enumerate}
+\item \textbf{Gaia's scanning and calibration.} Gaia sees a star in groups of visits weeks apart. Within a group the
+visits nearly repeat: the same scan direction, the same path across the focal plane (CCD rows, gate, window), calibration
+units solved over neighbouring days. The next group sees the star differently. Any calibration error tied to that
+geometry is then shared within a group and changes between groups, which is a slow term whose memory is set by the
+spacing of the visit groups. Several things in the instrument also change over weeks: charge-transfer damage between
+charge injections (not corrected per observation), the PSF smoothed over about 10 days, the small-scale calibration's six
+time scopes (the literature review's draft, \texttt{literature\_calibration.tex}, \S\,``The step near $G\approx12.5$--13''). That the daily drift did not remove it (Section~\ref{sec:drb_noise_refit})
+fits: the offset is each star's own path through the instrument, not a mode common to all stars.
+\item \textbf{The stars.} Spots on K dwarfs, rotating in 10--40 days, give sub-ppt changes over just these times. The
+colour trend at faint $G$ ($\kappa$ \nrfBlueKappaC, \nrfMidKappaC{} and \nrfRedKappaC\,ppt from blue to red) fits
+activity, but also the colour terms of the calibration, strongest for the 2D windows used at $G\le13$.
+\end{enumerate}
+Which one matters for the giants: an instrument term depends on $G$ and the window and carries over to them at their
+$G$; dwarf activity does not carry over at all.
+
+\paragraph{Why $\ell$ is poorly recovered.} Only 2.3\,\% of the pairs fall at lags of 3--30 days, where the term rises,
+and where $\kappa$ is small next to the white part, $\kappa$ and $\ell$ trade off. The new measurement below adds a
+third reason: the excess is not one exponential.
+
+\paragraph{What the transit flags say} (Section~\ref{sec:drb_transit_flags}). The large-error transits at $G$ 11--11.5
+are the instrument's, unflagged and unbiased: they cannot be cut, and need no mean shift, only variance, which the white
+part's free dependence on $\sigma$ (MW) gives them. They barely run (\tflQuietPeakRunLarge{} against
+\tflQuietPeakRunNormal\,\%), so the day-scale bump is mostly transits bad on their own; in the refit the $G$ 11--11.25
+bin's slow term ($\ell$ at its bound) was that bump taken for a slow term, and $\kappa$ is interpolated across it. The
+flags run measures how often errors are large, not offsets shared between epochs: it says nothing of the
+\nrfKappaLo\,ppt slow term's cause.
+
+\paragraph{Two boundaries in how Gaia reads a star.} $G\approx11$--11.5: the gates (shorter integrations) and the split
+of the 2D windows into classes 0A and 0B at 11.5, which make the bump. $G=13$: 2D windows (the whole image) below, 1D
+windows (the image summed across the scan into a line) above. The window is chosen at each transit from the Sky Mapper's
+magnitude, and each kind is calibrated apart, with different flux losses (a 2\,mmag step in the means in earlier
+releases). Near 13 a star is sometimes read in a 1D window, and those transits are large-error three times more often
+than normal ones (\tflQuietFaintWindowL{} against \tflQuietFaintWindowN\,\% at $G$ 12--13; the literature expects stars
+there hardly to mix the two).
+
+\paragraph{What we measured: the slow term steps at the window boundary.} From the quiet stars' pairs directly, without
+fitting the model (study 124, \texttt{slow-term-tests}; \sttStarsPerBin{} unflagged stars per bin, $BP-RP<1.8$,
+\sttPairsM{} million pairs): for every pair of a star's well-measured epochs (reported error at most 1.5 times the star's
+median) the excess beyond the errors,
+\begin{equation}
+e_{ij}=(y_i-y_j)^2-\sigma_i^2-\sigma_j^2 ,
+\end{equation}
+averaged by lag with weights $(\sigma_i^2+\sigma_j^2+1\,\mathrm{ppt}^2)^{-2}$ (so that the few noisy pairs do not
+dominate), outliers past four times the expected spread left out, errors by jackknife over 16 sets of stars. Without a
+slow term $\langle e\rangle$ is flat in lag; a slow term raises it by $2\kappa^2$ from hours to years. On simulated stars
+the estimate recovers a slow term of $\kappa=0.6$\,ppt to 10\,\%, and none where there is none.
+\begin{itemize}
+\item \textbf{The slow term is flat at $\kappa\approx$ \sttKappaB\,ppt from $G$ 11.5 to 12.75 and steps up to
+\sttKappaI\,ppt between 12.75 and 13.1} (stt02), half the step inside 12.9--13.0, where the window class changes. A
+star population changes smoothly with $G$; a step over 0.3\,mag is the instrument's. The faint-end rise of the refit
+(\nrfKappaFaint\,ppt at $G$ 13--13.5) is this step.
+\item \textbf{The excess is not one exponential} (stt01). Below the step it creeps up in every decade of lag, from
+\sttEBrightD\,ppt$^2$ at 1--3\,d to \sttEBrightI{} at 300--1000\,d and \sttEBrightJ{} beyond, with no plateau. Above the step
+a term with a memory of a few weeks is added: the excess jumps from \sttEFaintF{} at 10--30\,d to \sttEFaintG\,ppt$^2$ at
+30--100\,d, then stays nearly flat to 1000\,d, and creeps like the brighter stars' beyond. So the slow part is at least two
+things: a weeks-long term that switches on with the 1D windows, and a creep over all lags present at every $G$. One
+exponential fitted to their sum puts $\ell$ wherever the mix of the two leads it, which is why $\ell$ wanders with $G$
+(\nrfEllLo--\nrfEllHi\,d) and is sharp only at the faint end, where the weeks term dominates (Section~\ref{sec:drb_noise_refit}).
+Part of the creep beyond 1000\,d may be the instrument's drift, which these epochs keep.
+\end{itemize}
+
+\begin{figure}[htbp]
+\centering
+\drbFigure{0.62}{stt01_excess_by_lag}
+\caption{stt01, the quiet stars' excess beyond the reported errors against the time between two epochs, in two $G$ bins
+below the window boundary and two above. A white noise would be flat.}\label{fig:stt01}
+\end{figure}
+
+\begin{figure}[htbp]
+\centering
+\drbFigure{0.62}{stt02_window_step}
+\caption{stt02, the slow term $\kappa=\sqrt{\Delta/2}$, from the rise $\Delta$ of the excess between hours and years, in
+narrow bins of $G$ across the 2D/1D window boundary at $G=13$ (dotted).}\label{fig:stt02}
+\end{figure}
+
+\paragraph{Test 1: geometry or time} (stt03). At the same lag, pairs whose scan angles match ($\Delta\psi<20^\circ$)
+against pairs at $\Delta\psi>90^\circ$, from DR4's commanded scan law. A calibration error tied to the star's path is
+shared by matched pairs and cancels in their difference; a change of the star's own flux does not care about $\psi$.
+Matched pairs differ a little less: below the window boundary by \sttGeoBrightDiffYears$\pm$\sttGeoBrightDiffYearsErr\,ppt$^2$
+at 300--1000\,d and \sttGeoBrightDiffHundred$\pm$\sttGeoBrightDiffHundredErr{} at 30--100\,d, against a rise of about
+0.6; above it by \sttGeoFaintDiffYears$\pm$\sttGeoFaintDiffYearsErr{} at 300--1000\,d (but
+\sttGeoFaintDiffYear$\pm$\sttGeoFaintDiffYearErr{} at 100--300\,d), against a rise of about 1.3. \textbf{A tenth to a fifth of
+the slow term follows the scan angle; most of it does not.}
+
+\begin{figure}[htbp]
+\centering
+\drbFigure{1}{stt03_scan_angle}
+\caption{stt03, test 1: the excess against lag for pairs whose scan angles differ by less than $20^\circ$ (blue),
+$20$--$90^\circ$ (grey) and more than $90^\circ$ (red), below and above the window boundary. Gaia's scanning gives
+differing angles only at lags of days and more.}\label{fig:stt03}
+\end{figure}
+
+\paragraph{Test 2: dwarfs against subgiants} (stt04). At fixed $G$ and $BP-RP$, the stars with $\varpi/\sigma_\varpi>10$
+split by absolute magnitude into thirds; the brightest third (subgiants, median $M_G$ 2.2--3.2) against the faintest
+(dwarfs, $M_G$ 4--6). \textbf{The subgiants' slow term does not depend on colour}: \sttClassBASubgiant,
+\sttClassBBSubgiant, \sttClassBCSubgiant{} and \sttClassBDSubgiant\,ppt from $BP-RP$ 0.6 to 1.8 below the boundary,
+\sttClassFASubgiant--\sttClassFCSubgiant{} above it. \textbf{The dwarfs' grows with colour}, from \sttClassBADwarf{} to
+\sttClassBDDwarf\,ppt below and from \sttClassFADwarf{} to \sttClassFDDwarf\,ppt above: the redder the dwarf, the more slow
+noise. That is the signature of activity: spots on G and K dwarfs, which subgiants of the same colour do not share. So the
+slow term has two owners: the instrument, the same for every star of a $G$ (the subgiants' level, stepping at 13), and
+the dwarfs' activity on top, growing with colour. \textbf{The refit's colour term is the dwarfs' activity.}
+
+\begin{figure}[htbp]
+\centering
+\drbFigure{1}{stt04_dwarfs_subgiants}
+\caption{stt04, test 2: the slow term $\kappa$ of dwarfs (red) and subgiants (blue) of the same $G$ and colour, below
+and above the window boundary.}\label{fig:stt04}
+\end{figure}
+
+\paragraph{Its memory, by $G$ and colour} (stt05). One exponential does not fit the excess anywhere ($\chi^2$ of 100 to
+800 for 7 degrees of freedom), so a fitted $\ell$ is not a property of the data; we use instead the \emph{half-rise lag},
+at which the excess has risen half way from hours to beyond 1000\,d, which assumes no shape. It falls into three groups:
+\begin{itemize}
+\item \textbf{subgiants below the window boundary: hundreds of days} (\sttClassBASubgiantHalf--\sttClassBDSubgiantHalf\,d,
+one cell at \sttClassBCSubgiantHalf): the instrument's creep over years;
+\item \textbf{every star above the boundary: three to four weeks} (\sttClassFASubgiantHalf--\sttClassFDSubgiantHalf\,d for
+subgiants, \sttClassFCDwarfHalf--\sttClassFDDwarfHalf\,d for dwarfs): the 1D windows' term, the same in every colour and
+class;
+\item \textbf{dwarfs below the boundary: weeks to months} (\sttClassBBDwarfHalf--\sttClassBDDwarfHalf\,d), activity:
+spot lifetimes and rotation of weeks, cycles of years on top for the reddest.
+\end{itemize}
+The narrow $G$ bins of all quiet stars mix the three in proportions that change with $G$ (half-rise lag
+\sttHalfA--\sttHalfE\,d below 12.9, \sttHalfF--\sttHalfI\,d above): that is why $\ell$ looked erratic.
+
+\begin{figure}[htbp]
+\centering
+\drbFigure{1}{stt05_memory}
+\caption{stt05, the half-rise lag: for all quiet stars by $G$ (left), and for dwarfs and subgiants by colour (right;
+solid, $G$ 11.5--12.75; dashed, 13--13.5).}\label{fig:stt05}
+\end{figure}
+
+\paragraph{What it means for the noise model.}
+\begin{itemize}
+\item \textbf{Keep a slow part}: the held-out test asks for it at every $G$.
+\item \textbf{Three terms, not one}: the instrument's creep over hundreds of days at every $G$; the 1D windows' term of
+about 3--4 weeks, from $G\approx12.9$; the dwarfs' activity, of weeks, growing with colour. Bins must not straddle $G=13$.
+\item \textbf{The colour term belongs to the dwarfs}: fit the quiet stars with an activity term that depends on colour and
+absolute magnitude, and carry to the giants only the instrument's terms, the subgiants' level at the giants' $G$.
+\item \textbf{The scan angle}: a tenth to a fifth of the slow term; a factor in $\Delta\psi$ in the instrument's kernel
+is a refinement, not the first need. A $\kappa$ per patch of sky is not needed.
+\item \textbf{The $G\approx11$ feature} needs its own term: a correlated part switched on by the transit's error,
+$c_i=g(\sigma_i)\,h_F(t_i)$, with a memory of days and per field of view (Section~\ref{sec:drb_day_scale}); it is
+neither the slow term nor white.
+\item \textbf{For the giants}: the instrument's slow part is red noise. At a memory of hundreds of days below $G=13$ its
+power sits below about 0.01\,$\mu$Hz; above 13, at 3--4 weeks, below about 0.05\,$\mu$Hz: under the low-frequency end of
+the giants' spectrum, where it would otherwise be read as granulation.
+\end{itemize}
+
 \section{What DR4 itself says of the stars that are not quiet (study 111)}\label{sec:drb_dr4_flags}
 Study 108 found \drbCatStars{} of the quiet stars not quiet; study 111 looked each of them up in DR4's own tables on the
 mirror: the variability tables (its summary, classifier, eclipsing-binary models and the others), the non-single-star

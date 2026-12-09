@@ -17,6 +17,7 @@ gaia_archive          the Gaia archive: sliced, counted, resumable queries; batc
 gaia_epochs           Gaia's epoch photometry (DR4, and DR3) into exchange light-curve files: the DR4 reader
 scan_law              each transit's scan angle from DR4's commanded_scan_law (the reader's join)
 infrared              AllWISE (with 2MASS) cut to bright stars, and the cross-match with Gaia's stars (T1.7)
+slow_excess           the excess beyond the reported errors by lag between epochs: the slow term without a model
 
 The file contract (M3: the last four modules) imports nothing from the star models, simulation
 or inference code; ``file_schema`` imports only the standard library.

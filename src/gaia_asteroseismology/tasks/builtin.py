@@ -53,6 +53,8 @@
   pipeline (M10.3).
 * ``transit-flags``, ``transit-flags-merge`` (``transit_flags``): DR4's per-transit flags against the large-error
   epochs, over the quiet stars' raw batches (study 124).
+* ``slow-excess``, ``slow-excess-merge`` (``slow_excess``): the excess beyond the reported errors by lag, over the
+  pre-cut giants' raw batches, by G, colour and luminosity: the slow term from the low-luminosity giants (study 124).
 
 Symbols
 -------
@@ -140,6 +142,7 @@ from . import (  # noqa: E402,F401  (registers their tasks)
     rehearsal,
     scaling,
     short_lag,
+    slow_excess,
     star_checks,
     star_list,
     star_stage,

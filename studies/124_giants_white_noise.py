@@ -52,9 +52,12 @@ Usage:
     gaia-seismo-jobs submit dr4-noise-refit-v1 --context --resources
     STUDY124_RUN=transit-flags gaia-seismo-jobs plan studies/124_giants_white_noise.py --machine rusty  # flags
     gaia-seismo-jobs submit dr4-transit-flags-v0 --context --resources
+    STUDY124_RUN=slow-excess gaia-seismo-jobs plan studies/124_giants_white_noise.py --machine rusty  # giants' slow term
+    gaia-seismo-jobs submit dr4-slow-excess-v0 --context --resources
     GAIA_SEISMO_ROOT=~/ceph/gaia-seismo python studies/124_giants_white_noise.py ccd-sample-fetch --part 0 --parts 2
                                                        # login node, tmux; and part 1 (inputs: the runs on ceph)
     python studies/124_giants_white_noise.py transit-flags-figures    # tfl01-tfl03 from dr4-transit-flags-v0
+    python studies/124_giants_white_noise.py slow-term-tests          # stt01-stt04: the slow term's origin
     python studies/124_giants_white_noise.py noise-scale-figures      # nsc01, nsc02 from dr4-noise-scale-v0
     python studies/124_giants_white_noise.py noise-model-figures      # nsc04, nsc05: the forms compared
     python studies/124_giants_white_noise.py six-hour                 # nsc06: each field's scale from the 6 h pairs
@@ -99,6 +102,7 @@ from pathlib import Path
 import numpy as np
 
 from gaia_asteroseismology.observations import gaia_renormalisation as renorm
+from gaia_asteroseismology.observations import slow_excess as slow
 
 sys.path.insert(0, str(Path(__file__).parent))
 import dr4_inputs  # noqa: E402
@@ -152,6 +156,8 @@ def run(local: bool = False):
         return quiet_refit_run(local)
     if os.environ.get("STUDY124_RUN") == "transit-flags":
         return transit_flags_run(local)
+    if os.environ.get("STUDY124_RUN") == "slow-excess":
+        return slow_excess_run(local)
     if os.environ.get("STUDY124_RUN") == "noise-refit":
         return noise_refit_run(local)
     if os.environ.get("STUDY124_RUN") == "noise-parts-quiet":
@@ -1408,6 +1414,279 @@ def transit_flags_figures(write: bool = True, root=None) -> dict:
     if write:
         support.save_numbers(nums)
     return nums
+
+
+QUIET_EPOCHS = "runs/dr4-campaign-v0/quiet/epochs.npz"      # the campaign's quiet stars (under data/)
+SLOW_LAGS = slow.LAG_EDGES                                          # pair lags [d] (observations.slow_excess)
+SLOW_LONG = slow.LONG
+SLOW_DPSI = slow.DPSI_EDGES
+
+
+def slow_pairs(t, y, s, mask, group, n_groups, psi=None, seed: int = 0) -> dict:
+    """``observations.slow_excess.pair_sums`` over these stars, each in a random star subset (``seed``)."""
+    acc = slow.empty(n_groups, 1 if psi is None else len(slow.DPSI_EDGES) - 1)
+    sub = np.random.default_rng(seed).integers(0, slow.SUBSETS, len(group))
+    slow.pair_sums(acc, t, y, s, mask, group, sub, psi)
+    return acc
+
+
+SLOW_G_EDGES = np.array([11.5, 12.0, 12.25, 12.5, 12.75, 12.9, 13.0, 13.1, 13.25, 13.5])  # test 3: around G = 13
+SLOW_COLOURS = np.array([0.6, 0.8, 1.0, 1.3, 1.8])                 # test 2: BP − RP bins
+SLOW_G_CLASS = ((11.5, 12.75), (13.0, 13.5))                       # test 2: G either side of the window step
+SLOW_PER_BIN = 5000                                                # stars drawn per group
+
+
+def slow_term_inputs(root=None) -> dict:
+    """The quiet stars for the slow-term tests: the campaign's epochs (``QUIET_EPOCHS``), unflagged (RUWE < 1.4, not a
+    non-single star, ``ipd_frac_multi_peak`` ≤ 2, from ``dr4-quiet-flags-v0``), BP − RP < 1.8; with
+    ``dr4-mirror-quiet-v0/merge/quiet_sources.npz`` (ra, dec, parallax), if fetched, matched by source_id."""
+    data = Path(root) if root else support.DATA
+    e = dict(np.load(data / QUIET_EPOCHS))
+    a = np.load(data / "runs" / "dr4-quiet-flags-v0" / "merge" / "AllSourceAstrometry.npz")
+    f = np.load(data / "runs" / "dr4-quiet-flags-v0" / "merge" / "AllSourceFlags.npz")
+    ia = {x: i for i, x in enumerate(a["source_id"])}
+    k = np.array([ia.get(x, -1) for x in e["source_id"]])
+    clean = (k >= 0) & (e["bp_rp"] < 1.8)
+    kk = np.where(k >= 0, k, 0)
+    clean &= (a["ruwe"][kk] < 1.4) & (a["ipd_frac_multi_peak"][kk] <= 2) & (f["non_single_star"][kk] == 0)
+    e["clean"] = clean
+    src = data / "runs" / "dr4-mirror-quiet-v0" / "merge" / "quiet_sources.npz"
+    if src.exists():
+        q = np.load(src)
+        iq = {x: i for i, x in enumerate(q["source_id"])}
+        j = np.array([iq.get(x, -1) for x in e["source_id"]])
+        for c in ("ra", "dec", "parallax", "parallax_error"):
+            e[c] = np.where(j >= 0, np.asarray(q[c], float)[np.where(j >= 0, j, 0)], np.nan)
+    return e
+
+
+def slow_term_tests(write: bool = True, root=None, per_bin: int = SLOW_PER_BIN, seed: int = 0) -> dict:
+    """Three tests of the slow term's origin, on the quiet stars' pairs (``slow_pairs``; the rise Δ = 2κ² from hours to
+    years; DR4 book, "Where the slow term comes from"):
+
+    1. **Geometry or time.** At the same lag, pairs whose scan angles ψ match (Δψ < 20°) against pairs at Δψ > 90°. A
+       calibration error tied to the star's path through the focal plane is shared by matched pairs and cancels in
+       their difference; a change of the star's own flux does not care about ψ. ψ from DR4's commanded scan law.
+    2. **Dwarfs against subgiants.** At fixed G and BP − RP, the stars split by absolute magnitude M_G = G + 5 log₁₀(ϖ/100
+       mas) into thirds (ϖ/σ_ϖ > 10): spots and activity belong to the dwarfs (the faintest third), the instrument does not
+       know luminosity class.
+    3. **The window step.** Δ in narrow G bins across G = 13, the 2D/1D window boundary (``SLOW_G_EDGES``): a step there
+       is the instrument's; the stars' populations change smoothly with G.
+
+    Tests 1 and 2 need ``quiet_sources.npz`` (``slow_term_inputs``) and are skipped without it. Figures stt01–stt03,
+    numbers ``stt``."""
+    e = slow_term_inputs(root)
+    rng = np.random.default_rng(seed)
+    G, c, ok = e["G"], e["bp_rp"], e["clean"]
+    res = {}
+
+    def draw(cells):
+        grp = np.full(len(G), -1)
+        for i, m in enumerate(cells):
+            k = np.flatnonzero(m & ok)
+            grp[rng.choice(k, min(per_bin, k.size), replace=False)] = i
+        return grp
+
+    def run(grp, n, psi=None):
+        sel = np.flatnonzero(grp >= 0)
+        acc = slow_pairs(e["t"][sel], e["y"][sel], e["sigma"][sel], e["mask"][sel], grp[sel], n,
+                         None if psi is None else psi[sel])
+        return slow.excess(acc)
+
+    ge = SLOW_G_EDGES
+    res["window"] = run(draw([(G >= ge[i]) & (G < ge[i + 1]) for i in range(len(ge) - 1)]), len(ge) - 1)
+    if "parallax" in e:
+        from gaia_asteroseismology.coordinates import radec_to_ecliptic_unit_vector
+        from gaia_asteroseismology.observations.scan_law import ScanLaw
+        law = ScanLaw.read(support.DATA / "runs" / "dr4-mirror-late-v0" / "scan-law" / "scan_law.npz")
+        grp = draw([(G >= lo) & (G < hi) for lo, hi in SLOW_G_CLASS])
+        sel = np.flatnonzero(grp >= 0)
+        psi = np.full(e["t"].shape, np.nan)
+        u = radec_to_ecliptic_unit_vector(e["ra"][sel], e["dec"][sel])
+        tt, mm = e["t"][sel], e["mask"][sel]
+        good = mm & law.covers(np.where(mm, tt, law.time[0][0]), np.ones(tt.shape, int))
+        rows, cols = np.nonzero(good)
+        psi_sel = np.full(tt.shape, np.nan)
+        psi_sel[rows, cols] = law.scan_angles(tt[rows, cols], np.ones(rows.size, int), u[rows])
+        psi[sel] = psi_sel
+        res["geometry"] = run(grp, len(SLOW_G_CLASS), psi)
+        mg = G + 5 * np.log10(np.clip(e["parallax"], 1e-3, None) / 100)
+        sure = e["parallax"] / e["parallax_error"] > 10
+        cells, names = [], []
+        for gi, (lo, hi) in enumerate(SLOW_G_CLASS):
+            for ci in range(len(SLOW_COLOURS) - 1):
+                cell = (G >= lo) & (G < hi) & (c >= SLOW_COLOURS[ci]) & (c < SLOW_COLOURS[ci + 1]) & sure & ok
+                if cell.sum() < 300:
+                    continue
+                q1, q2 = np.quantile(mg[cell], [1 / 3, 2 / 3])
+                cells += [cell & (mg < q1), cell & (mg > q2)]
+                names += [(gi, ci, "subgiant"), (gi, ci, "dwarf")]
+        res["class"] = run(draw(cells), len(cells))
+        res["class_cells"] = names
+        res["class_mg"] = [float(np.median(mg[m & ok])) for m in cells]
+    return res
+
+
+def slow_term_figures(write: bool = True, res: dict | None = None) -> dict:
+    """The slow-term tests read (``slow_term_tests``; DR4 book, "Where the slow term comes from"). stt01: the excess
+    beyond the reported errors against lag, for G bins either side of 13; stt02: the rise κ = √(Δ/2) by narrow G bin
+    across the window step. With ``quiet_sources.npz``, stt03: test 1 (Δψ) and stt04: test 2 (dwarfs, subgiants).
+    Numbers ``stt``."""
+    import matplotlib.pyplot as plt
+    res = res or slow_term_tests(write=False)
+    w, ge = res["window"], SLOW_G_EDGES
+    lag = np.sqrt(SLOW_LAGS[1:] * SLOW_LAGS[:-1])
+    nums = {}
+    with ps.style():
+        fig, ax = plt.subplots(figsize=(0.62 * ps.WIDTH, 3.2))
+        for i, c in ((1, ps.COLOURS[0]), (3, ps.COLOURS[1]), (6, ps.COLOURS[3]), (8, ps.COLOURS[2])):
+            ax.errorbar(lag, w["e"][i, 0], w["e_err"][i, 0], fmt="o-", ms=3, color=c,
+                        label=f"$G$ {ge[i]:.2f}--{ge[i + 1]:.2f}")
+        ax.set_xscale("log")
+        ax.set_xlabel("Time between the two epochs [d]")
+        ax.set_ylabel("Excess beyond the errors [ppt$^2$]")
+        ax.legend(frameon=False, fontsize=8)
+        ps.save(fig, "stt01_excess_by_lag.pdf", write)
+        fig, ax = plt.subplots(figsize=(0.62 * ps.WIDTH, 3.0))
+        gm = 0.5 * (ge[1:] + ge[:-1])
+        kap = np.sqrt(np.clip(w["rise"][:, 0], 0, None) / 2)
+        kerr = w["rise_err"][:, 0] / (4 * np.maximum(kap, 1e-3))
+        ax.errorbar(gm, kap, kerr, xerr=0.5 * np.diff(ge), fmt="o", ms=4, color=ps.COLOURS[0])
+        ax.axvline(13.0, color="k", lw=0.8, ls=":")
+        ax.text(13.02, 0.5, "2D | 1D windows", fontsize=8, rotation=90, va="bottom")
+        ax.set_xlabel("$G$ [mag]")
+        ax.set_ylabel("Slow term $\\kappa$ [ppt]")
+        ax.set_ylim(0.4, 1.0)
+        ps.save(fig, "stt02_window_step.pdf", write)
+        if "geometry" in res:
+            gmt = res["geometry"]
+            fig, axes = plt.subplots(1, 2, figsize=(ps.WIDTH, 3.0), sharey=True)
+            labs = ("$\\Delta\\psi<20^\\circ$", "$20$--$90^\\circ$", "$>90^\\circ$")
+            for ax, (gi, (lo, hi)) in zip(axes, enumerate(SLOW_G_CLASS), strict=True):
+                for pb, (lab, c) in enumerate(zip(labs, (ps.COLOURS[0], ps.COLOURS[6], ps.COLOURS[3]), strict=True)):
+                    k = gmt["pairs"][gi, pb] >= 20000                 # lag bins with enough pairs
+                    ax.errorbar(lag[k], gmt["e"][gi, pb][k], gmt["e_err"][gi, pb][k], fmt="o-", ms=3, color=c,
+                                label=lab)
+                ax.set_xscale("log")
+                ax.set_title(f"$G$ {lo}--{hi}", fontsize=10)
+                ax.set_xlabel("Time between the two epochs [d]")
+            axes[0].set_ylabel("Excess beyond the errors [ppt$^2$]")
+            axes[0].legend(frameon=False, fontsize=8, title="scan angles differ by", title_fontsize=8)
+            ps.save(fig, "stt03_scan_angle.pdf", write)
+        if "class" in res:
+            cl, names = res["class"], res["class_cells"]
+            fig, axes = plt.subplots(1, 2, figsize=(ps.WIDTH, 3.0), sharey=True)
+            cm = 0.5 * (SLOW_COLOURS[1:] + SLOW_COLOURS[:-1])
+            for gi, ax in enumerate(axes):
+                for kind, c, off in (("dwarf", ps.COLOURS[3], 0.015), ("subgiant", ps.COLOURS[0], -0.015)):
+                    idx = [k for k, (g, _, t) in enumerate(names) if g == gi and t == kind]
+                    ci = [names[k][1] for k in idx]
+                    kp = np.sqrt(np.clip(cl["rise"][idx, 0], 0, None) / 2)
+                    ke = cl["rise_err"][idx, 0] / (4 * np.maximum(kp, 1e-3))
+                    ax.errorbar(cm[ci] + off, kp, ke, fmt="o", ms=4, color=c, label=kind + "s")
+                lo, hi = SLOW_G_CLASS[gi]
+                ax.set_title(f"$G$ {lo}--{hi}", fontsize=10)
+                ax.set_xlabel("$BP-RP$ [mag]")
+            axes[0].set_ylabel("Slow term $\\kappa$ [ppt]")
+            axes[0].legend(frameon=False)
+            ps.save(fig, "stt04_dwarfs_subgiants.pdf", write)
+            fig, axes = plt.subplots(1, 2, figsize=(ps.WIDTH, 3.0), sharey=True)
+            gm = 0.5 * (ge[1:] + ge[:-1])
+            axes[0].plot(gm, [slow.half_lag(w["e"][i, 0]) for i in range(len(gm))], "o-", ms=4, color=ps.COLOURS[0])
+            axes[0].axvline(13.0, color="k", lw=0.8, ls=":")
+            axes[0].set_xlabel("$G$ [mag]")
+            axes[0].set_ylabel("Half-rise lag [d]")
+            axes[0].set_title("All quiet stars", fontsize=10)
+            for gi, mk in enumerate(("o", "s")):
+                lo, hi = SLOW_G_CLASS[gi]
+                for kind, c in (("dwarf", ps.COLOURS[3]), ("subgiant", ps.COLOURS[0])):
+                    idx = [k for k, (g, _, t) in enumerate(names) if g == gi and t == kind]
+                    axes[1].plot(cm[[names[k][1] for k in idx]], [slow.half_lag(cl["e"][k, 0]) for k in idx],
+                                 mk + ("-" if gi == 0 else "--"), ms=4, color=c, label=f"{kind}s, $G$ {lo}--{hi}")
+            axes[1].set_xlabel("$BP-RP$ [mag]")
+            axes[1].legend(frameon=False, fontsize=7, loc="upper center", ncol=2, bbox_to_anchor=(0.5, 1.25))
+            axes[0].set_yscale("log")
+            ps.save(fig, "stt05_memory.pdf", write)
+    letters = "ABCDEFGHI"
+    for i in range(len(ge) - 1):
+        nums[f"sttG{letters[i]}"] = f"{ge[i]:.2f}--{ge[i + 1]:.2f}"
+        nums[f"sttKappa{letters[i]}"] = f"{np.sqrt(max(w['rise'][i, 0], 0) / 2):.2f}"
+        nums[f"sttRise{letters[i]}"] = f"{w['rise'][i, 0]:.2f}"
+        nums[f"sttRiseErr{letters[i]}"] = f"{w['rise_err'][i, 0]:.2f}"
+    for i, name in ((1, "Bright"), (8, "Faint")):
+        for j, lab in enumerate(("A", "B", "C", "D", "E", "F", "G", "H", "I", "J")):
+            nums[f"sttE{name}{lab}"] = f"{w['e'][i, 0, j]:.2f}"
+    nums["sttStarsPerBin"] = str(SLOW_PER_BIN)
+    nums["sttPairsM"] = f"{w['pairs'].sum() / 1e6:.0f}"
+    if "geometry" in res:
+        g = res["geometry"]
+        for gi, nm in enumerate(("Bright", "Faint")):
+            for pb, pn in enumerate(("Match", "Mid", "Opposite")):
+                nums[f"sttGeo{nm}{pn}"] = f"{g['rise'][gi, pb]:.2f}"
+                nums[f"sttGeo{nm}{pn}Err"] = f"{g['rise_err'][gi, pb]:.2f}"
+            d = g["e"][gi, 0] - g["e"][gi, 2]
+            de = np.hypot(g["e_err"][gi, 0], g["e_err"][gi, 2])
+            for j, lab in ((6, "Hundred"), (7, "Year"), (8, "Years"), (9, "Long")):
+                nums[f"sttGeo{nm}Diff{lab}"] = f"{d[j]:+.2f}"
+                nums[f"sttGeo{nm}Diff{lab}Err"] = f"{de[j]:.2f}"
+    if "class" in res:
+        cl, names = res["class"], res["class_cells"]
+        for k, (gi, ci, kind) in enumerate(names):
+            key = f"sttClass{'BF'[gi]}{'ABCD'[ci]}{kind.capitalize()}"
+            nums[key] = f"{np.sqrt(max(cl['rise'][k, 0], 0) / 2):.2f}"
+            nums[key + "Mg"] = f"{res['class_mg'][k]:.1f}"
+            nums[key + "Half"] = f"{slow.half_lag(cl['e'][k, 0]):.0f}"
+        for i in range(len(ge) - 1):
+            nums[f"sttHalf{letters[i]}"] = f"{slow.half_lag(w['e'][i, 0]):.0f}"
+    if write:
+        support.save_numbers(nums)
+    return nums
+
+
+SLOW_EXCESS = "dr4-slow-excess-v0"     # the slow term in the pre-cut giants by luminosity (2026-12-09)
+SCAN_LAW = "dr4-mirror-late-v0/scan-law/scan_law.npz"
+SLOW_EXCESS_TASKS = 32                  # 32 tasks of 8 list batches
+SLOW_EXCESS_MEM, SLOW_EXCESS_TIME = "4G", "00:45:00"     # laptop: a list batch in 12 s, 1.6 GB peak
+
+
+def slow_excess_run(local: bool = False):
+    """The slow term measured in the pre-cut giants (``SLOW_EXCESS``; ``STUDY124_RUN=slow-excess``; Alexandre,
+    2026-12-09: "Can we measure the slow term from the giants", then "Yes, build it"; ``tasks.slow_excess``; DR4 book,
+    "Where the slow term comes from"). The luminous T1 giants' own signal swamps the slow term, but a red-clump or
+    lower-RGB giant varies over hours by tens of ppm: past a few days it is quiet, at the giants' colours (BP − RP
+    1–2 and beyond, where the evolved quiet stars give fewer than 350 stars per bin) and in the giants' class. The
+    excess beyond the reported errors by lag, over every pre-cut star of the list's raw batches, by G (14 bins, none
+    straddling 13), BP − RP (9 bins) and FLAME's luminosity (8 bins and one for no FLAME), with the scan-angle
+    difference kept (ψ from DR4's commanded scan law):
+
+    ==============  ===================  ==================================================================
+    stage           task                 what it does
+    ==============  ===================  ==================================================================
+    giants          slow-excess          the list's 256 raw batches, the pre-cut stars only, 32 tasks of 8
+    giants-merge    slow-excess-merge    the sums added; the excess, rise and jackknife errors by cell
+    ==============  ===================  ==================================================================
+
+    2 genx jobs, 33 tasks of 1 core. Measured on the laptop: a list-sized batch (1.1 × 10⁶ transits, 8 000 stars,
+    8.6 × 10⁷ pairs) in 12 s at 1.6 GB peak; a task's 8 batches ~2 min of work plus reading 8 × ~0.5 GB from ceph. 4 GB
+    and 45 min a task, worst 24 core-hours; expected minutes. Writes 32 sums files (~13 MB each) and the merge's two
+    (~30 MB): ~0.45 GB on ceph, 36 files.
+
+    Reading: by luminosity, where the stars' own signal takes over (the excess at 1–10 d above the white level); below
+    it, κ by G and colour from the giants themselves, against the evolved quiet stars'; the step at G = 13; the part
+    tied to the scan angle."""
+    from gaia_asteroseismology.tasks import Run, Stage
+    n = 1 if local else SLOW_EXCESS_TASKS
+    per = -(-TRANSIT_FLAG_BATCHES // n) if not local else 1
+    res = {} if local else {"partition": "genx", "cpus_per_task": 1, "mem": SLOW_EXCESS_MEM,
+                            "time": SLOW_EXCESS_TIME, "environment": CPU_ENV}
+    small = {} if local else {**res, "mem": "4G", "time": "00:15:00"}
+    cfg = {"batches": TRANSIT_BATCHES["list"], "n_batches": 1 if local else TRANSIT_FLAG_BATCHES, "per_task": per,
+           "sources": PRECUT_IDS, "scan_law": SCAN_LAW}
+    return Run(SLOW_EXCESS, (
+        Stage("giants", "slow-excess", cfg, count=n, resources=res),
+        Stage("giants-merge", "slow-excess-merge", {"from_stage": "giants", "from_count": n}, resources=small,
+              depends_on=("giants",)),
+    ), description="Study 124: the slow term in the pre-cut giants, by G, colour and luminosity")
 
 
 def transit_flags_run(local: bool = False):
@@ -4167,6 +4446,8 @@ if __name__ == "__main__":
         print(json.dumps(ccd_pilot_figures(), indent=1))
     elif sys.argv[1:2] == ["transit-flags-figures"]:    # tfl01–03: the flags over every star
         transit_flags_figures()
+    elif sys.argv[1:2] == ["slow-term-tests"]:          # stt01–04: where the slow term comes from
+        slow_term_figures()
     elif sys.argv[1:2] == ["noise-refit-figures"]:     # nrf01–06: the noise model refitted in full, read
         print(json.dumps(noise_refit_figures(), indent=1))
     elif sys.argv[1:2] == ["noise-model-figures"]:

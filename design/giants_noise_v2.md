@@ -290,6 +290,69 @@ quiet stars' flags** (`dr4-quiet-flags-check`, then `-v0`, study 124, planned 20
 refitted without binaries and blends, as the giants' were. Blend columns on the quiet stars would not do it: study
 109 found they take 5–9 % of the jitter evenly over the sky and leave the dense fields' 15–20 % excess.
 
+## The refit v3: three slow terms, the G ≈ 11 term, evolved stars (proposed 2026-12-09)
+
+What changed since `dr4-noise-refit-v1` (DR4 book, "Where the slow term comes from" and "The transit flags over every
+star"; Alexandre, 2026-12-09: "plan the refit, with all the added things we mentioned"):
+
+1. **The slow part has two owners.** Subgiants' κ is flat in colour (0.52–0.58 ppt below G 12.75, 0.78–0.88 above);
+   dwarfs' grows with colour (0.45 → 1.04, 0.84 → 1.24). The colour term v1 found is dwarf activity, which the giants
+   do not share.
+2. **The instrument's slow part is two terms.** A creep over hundreds of days at every G (subgiants' half-rise lag
+   200–280 d) and a term of three to four weeks that switches on with the 1D windows (half-rise 20–37 d at G ≥ 12.9 in
+   every colour and class; κ steps from 0.55 to 0.87 ppt across G 12.75–13.1). One exponential fits nowhere.
+3. **The scan angle carries a tenth to a fifth** of the slow term: a refinement, not in v3.
+4. **The G ≈ 11 feature** (large-error transits peaking at G 11–11.5, unflagged, unbiased, weakly in runs) is neither
+   slow nor white: its own term.
+
+### The model of a quiet star's pair (v3)
+
+    Var(y_j − y_i) = s(σ_i² + σ_j²) + 2j² + 2τ_o² p_×                                   white, fields
+                   + 2κ_L²(1 − e^{−τ/ℓ_L}) + 2κ_W²(1 − e^{−τ/ℓ_W})                      instrument, two slow terms
+                   + g_i² + g_j² − 2 g_i g_j ρ_r(τ) [F(i) = F(j)]                         the G ≈ 11 term
+
+* **κ_L, ℓ_L**: the creep, ℓ_L in 100–3000 d. **κ_W, ℓ_W**: the weeks term, ℓ_W in 3–60 d (fitted where the half-rise
+  lag says it is there, G ≥ 12.75; fixed at κ_W = 0 below, then tested by freeing it). The disjoint ranges stop the two
+  from trading places, which made v0's second term degenerate in every bin.
+* **g_i = κ_r [σ_i > 2 median σ of the star]**, ρ_r(τ) = e^{−τ/ℓ_r}, ℓ_r in 0.3–30 d, within one field of view: a
+  correlated part carried by the large-error epochs only (the day-scale section's "c_i = g(σ_i) h(t_i)", per field).
+  Fitted in the bins G 10.8–11.0, 11.0–11.25, 11.25–11.6 and tested (κ_r → 0) elsewhere. Needs each pair's two σ (the
+  pair table keeps only σ_i² + σ_j² now) and the two fields (``fields``).
+* **MW's free form in σ** stays for the white part on the giants' side; on the quiet side s and j as before.
+
+### What is fitted on what
+
+| part | stars | why |
+|---|---|---|
+| white, MW in σ | giants' 1.8 h pairs (as v1) | the giants' own colours and G; their signal cancels at 1.8 h |
+| fields' offset τ_o | both, compared | v1 found them consistent |
+| κ_L, ℓ_L, κ_W, ℓ_W | **evolved quiet stars** (> 1 mag above a rough main sequence, ϖ/σ_ϖ > 5): 130 137 stars, half of every G bin | no activity; flat in colour |
+| G ≈ 11 term | evolved quiet stars at G 10.8–11.6 | the feature is the instrument's |
+| (if `dr4-slow-excess-v0` says so) κ_L, κ_W | low-luminosity pre-cut giants (red clump, lower RGB) | the giants' colours, BP − RP 1–2 and beyond |
+| dwarf activity | not fitted | reported in the book only |
+
+**G bins** (no bin straddles 13 or the feature): 9.5–10.8, 10.8–11.0, 11.0–11.25, 11.25–11.6, 11.6–12.0, 12.0–12.5,
+12.5–12.9, 12.9–13.0, 13.0–13.25, 13.25–13.5. No colour split on the slow terms; a colour check (three bins, as v1)
+judges it.
+
+### Checks (the go)
+
+1. Held-out z by lag, 11 lag bins, within 0.9–1.1 in every G bin, for the full model; the one-exponential model of v1
+   as the comparison.
+2. ℓ_W is stable across G ≥ 12.9 within two bootstrap errors; ℓ_L across all bins within two.
+3. κ_r is consistent with 0 outside G 10.8–11.6, and the G 11–11.25 bin is determined (v1's was not).
+4. The colour check passes on evolved stars: κ_L, κ_W agree across the three colour bins within two errors.
+5. Injections: two per bin from a known v3 truth, recovered within two errors.
+6. With the slow-excess run: κ_L, κ_W from the low-luminosity giants agree with the evolved quiet stars' at the same G.
+
+### Code (to build after `dr4-slow-excess-v0` is read)
+
+* `star_inference.noise_parts`: the two slow terms with their own ℓ ranges; the G ≈ 11 term (pairs keep σ_i, σ_j and
+  the two fields); ``variance`` and ``z_by_lag`` extended; the simulator for injections.
+* `tasks.quiet_noise`: ``--evolved-margin`` (with ``--sources``: the quiet sources' parallaxes), the v3 parts per bin.
+* Study 124: ``noise_refit_v3_run`` (``dr4-noise-refit-v2``), stages giants (unchanged from v1), giants-inject, quiet
+  (10 G bins), quiet-colour (3), quiet-inject; genx, 1 core; sized from a laptop timing of one bin.
+
 ## Open questions
 
 - **ψ in DR4's epoch photometry**: which convention (position angle of the scan direction, ICRS, east of north?).
