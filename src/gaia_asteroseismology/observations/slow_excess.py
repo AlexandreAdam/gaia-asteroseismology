@@ -18,7 +18,13 @@ the inverse of e's variance for Gaussian noise up to a factor, so that the few n
 star's own signal variance where it has one (a giant's: from its median absolute deviation; 0 for a quiet star), so
 that the clip and the weights do not cut a variable star's signal. The sums are kept by star subset (for jackknife
 errors), by cell (any grouping of the stars: G, colour, luminosity), by scan-angle difference Δψ (pairs whose scan
-angles match share a calibration tied to the star's path through the focal plane) and by lag.
+angles match share a calibration tied to the star's path through the focal plane) and by lag. ``stars_excess`` runs
+the whole estimator on a set of quiet stars at once.
+
+**It reads low** (2026-12-09; DR4 book, "Which estimator of the slow term is right"): on stars drawn with Gaussian
+noise under a known slow term it reads about 80 % of the rise, and on the real quiet stars 40–60 % of the pair
+likelihood's, whose amplitude held-out stars support. Its short-lag baseline is mostly pairs in different fields of
+view (2τ_o² against τ_o² at long lags), and its clip and weights treat a heavy-tailed spread unlike a Gaussian one.
 
 Symbols
 -------
@@ -125,6 +131,30 @@ def excess(acc: dict) -> dict:
 
     return {"e": e, "e_err": err([j[0] for j in jk]), "rise": rise, "rise_err": err([j[1] for j in jk]),
             "pairs": acc["pairs"].sum(0), "lag_edges": LAG_EDGES}
+
+
+def stars_excess(t, y, s, mask, subset, block: int = 2000) -> dict:
+    """``excess`` over every pair of a set of quiet stars, all in one cell: ``t``, ``y``, ``s``, ``mask`` (stars,
+    epochs), y each star's flux relative to its median after anything common has been removed; each star's own
+    variance s² from the median absolute deviation, as the quiet excess task (``tasks.noise_v3``) takes it;
+    ``subset`` the stars' jackknife subsets (``tasks.slow_excess.subsets``)."""
+    t, y, s = (np.asarray(a, float) for a in (t, y, s))
+    mask, subset = np.asarray(mask, bool), np.asarray(subset)
+    acc = empty(1)
+    yy = y - np.nanmedian(np.where(mask, y, np.nan), 1)[:, None]
+    mad = 1.4826 * np.nanmedian(np.abs(np.where(mask, yy, np.nan)), 1)
+    sig = np.maximum(0.0, mad ** 2 - np.nanmedian(np.where(mask, s, np.nan), 1) ** 2)
+    order = np.argsort(mask.sum(1))
+    for a in range(0, order.size, block):
+        blk = order[a:a + block]
+        width = max(int(mask[blk].sum(1).max()), 2)
+        T, Y, S = (np.zeros((blk.size, width)) for _ in range(3))
+        M = np.zeros((blk.size, width), bool)
+        for r, k in enumerate(blk):
+            n = int(mask[k].sum())
+            T[r, :n], Y[r, :n], S[r, :n], M[r, :n] = t[k][mask[k]], yy[k][mask[k]], s[k][mask[k]], True
+        pair_sums(acc, T, Y, S, M, np.zeros(blk.size, int), subset[blk], None, sig[blk])
+    return excess(acc)
 
 
 def half_lag(e) -> float:

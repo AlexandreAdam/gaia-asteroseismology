@@ -55,6 +55,11 @@ p(i) the epoch's period (``period_of``: before ``EARLY_EDGES``[0], between the t
 ``ELL_L_RANGE`` (at its top bound the term is a drift again). ``fit_v4`` (E fitted, or held at 0 with ``early`` off),
 ``pair_variance``, ``bootstrap_v3``, ``z_by_lag_v3``, ``z_by_period`` and ``simulate_v3`` take v4 θ too.
 
+**Judging an amplitude on held-out stars** (2026-12-09; DR4 book, "Which estimator of the slow term is right"):
+``heldout_score`` gives a θ's Student-t −ln L and var u by lag on pairs it was not fitted on; ``scaled_slow``
+multiplies its slow part (``slow_part``, S(τ) = 2κ_W²(1 − e^{−τ/ℓ_W}) + 2Dτ + 2κ_L²(1 − e^{−τ/ℓ_L})) by a factor f,
+the other terms unchanged, so that two amplitudes of the slow term can be compared on the same stars.
+
 **Is a star's field offset fixed?** (2026-12-09, ``field_offset_years``.) The model takes o_F fixed over the mission,
 which is what lets a star's model fit it out (``object_nuisance.fov_offsets``). Per star and mission year k,
 
@@ -90,6 +95,7 @@ code                math        meaning
 ``early_1``         E₁          an epoch's extra white excess before 2014-09-23 [relative flux] (v4)
 ``early_2``         E₂          the same from 2014-09-23 to 2015-06-03 [relative flux] (v4)
 ``pi``, ``pj``      p(i), p(j)  the pair's epochs' periods: 0, 1 early, 2 after ``EARLY_EDGES``[1] (v4)
+``factor``          f           the scale applied to the slow part (``scaled_slow``)
 ``delta``           Δ_k         a star's field 2 − field 1 mean in mission year k [relative flux]
 ``cov_by_separation`` C(s)      the covariance of Δ_k, Δ_{k+s} over stars [relative flux²]
 ==================  ==========  ===============================================================
@@ -513,6 +519,34 @@ def z_by_period(P: dict, models: dict) -> dict:
         out[name] = {span: [_var_stats(u[sel & (lb == k)]) for k in range(len(LAG_EDGES) - 1)]
                      for span, sel in (("early", early), ("late", ~early))}
     return out
+
+
+def slow_part(theta: dict, lag):
+    """The slow part of a v3 or v4 θ's pair variance at ``lag`` [d]: 2κ_W²(1 − e^{−τ/ℓ_W}) + 2Dτ + 2κ_L²(1 − e^{−τ/ℓ_L})
+    [relative flux²]."""
+    lag = np.asarray(lag, float)
+    v = 2 * theta["kappa_w"] ** 2 * (1 - np.exp(-lag / theta["ell_w"])) + 2 * theta.get("drift", 0.0) * lag
+    if theta.get("kappa_l", 0.0):
+        v = v + 2 * theta["kappa_l"] ** 2 * (1 - np.exp(-lag / theta["ell_l"]))
+    return v
+
+
+def scaled_slow(theta: dict, factor: float) -> dict:
+    """θ with its slow part (``slow_part``) multiplied by ``factor``, every other term unchanged."""
+    r = float(np.sqrt(factor))
+    return {**theta, "kappa_w": theta["kappa_w"] * r, "kappa_l": theta.get("kappa_l", 0.0) * r,
+            "drift": theta.get("drift", 0.0) * factor}
+
+
+def heldout_score(P: dict, theta: dict, min_pairs: int = 50) -> dict:
+    """A θ judged on pairs it was not fitted on: the Student-t −ln L of all of them (``nll``) and var u by lag bin
+    (``var_u``, ``LAG_EDGES``; None below ``min_pairs``)."""
+    V = pair_variance(theta, P)
+    lb = np.digitize(P["lag"], np.asarray(LAG_EDGES)) - 1
+    u = gaussianised(P["d"] / np.sqrt(V), theta["nu"])
+    return {"nll": float(_student_nll(P["d"], V, theta["nu"], np.ones(P["d"].size))),
+            "var_u": [float(np.var(u[lb == k])) if (lb == k).sum() >= min_pairs else None
+                      for k in range(len(LAG_EDGES) - 1)]}
 
 
 def simulate_v3(t, sigma, theta: dict, rng, fov=None) -> np.ndarray:

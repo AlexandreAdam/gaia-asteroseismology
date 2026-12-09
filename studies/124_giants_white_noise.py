@@ -77,6 +77,7 @@ Usage:
     python studies/124_giants_white_noise.py ccd-sample-figures   # ccs01-ccs04: the gate and saturation from the CCDs
     python studies/124_giants_white_noise.py saturation-relation-figures  # csr01: the error ratio for the CCDs
     python studies/124_giants_white_noise.py early-epochs-figures # eep01-eep03: does the drift live in the early epochs
+    python studies/124_giants_white_noise.py estimator-referee-figures  # erf01-erf02: which slow-term estimator is right
     python studies/124_giants_white_noise.py noise-scale-figures      # nsc01, nsc02 from dr4-noise-scale-v0
     python studies/124_giants_white_noise.py noise-model-figures      # nsc04, nsc05: the forms compared
     python studies/124_giants_white_noise.py six-hour                 # nsc06: each field's scale from the 6 h pairs
@@ -3069,6 +3070,171 @@ GAIA_EVENTS = (("decontamination", ("2014-09-23", "2015-06-03", "2016-08-22")),
                ("end of the ecliptic-pole scanning", ("2014-08-22",)))
 DIMMING_WINDOWS = ((6874, 6880), (6898, 6902), (6912, 6924), (7124, 7126), (7150, 7156))   # BJD − 2 450 000
 BRIGHT_WINDOW = (8001, 8011)
+
+
+ERF_G = ((9.5, 10.8), (12.0, 12.5), (13.25, 13.5))   # the referee's G bins: a finite ℓ_L, and two at its bound
+ERF_CUT, ERF_STARS, ERF_LONG = "1979,4000", 2000, 1450.0   # epochs from 2015-06-03; stars per bin; the long lag [d]
+ERF_RESULT = support.DATA / "runs" / "estimator-referee-local" / "referee.json"
+
+
+def _referee_stars(lo: float, hi: float, seed: int) -> dict:
+    """The referee's stars (``estimator_referee_figures``): ``ERF_STARS`` evolved quiet stars of G [lo, hi) from the
+    campaign's quiet epochs (fields guessed), epochs from ``ERF_CUT`` with the settling days and the common windows
+    dropped, at least ``PERIOD_MIN_EPOCHS``, the instrument's drift removed."""
+    from gaia_asteroseismology.observations.common_dimming import in_common_windows
+    from gaia_asteroseismology.star_inference.instrument_fit import InstrumentFit
+    from gaia_asteroseismology.tasks import noise_v3 as task
+    runs = support.DATA / "runs"
+    with np.load(runs / "dr4-campaign-v0" / "quiet" / "epochs.npz", allow_pickle=False) as f:
+        rows = task.quiet_rows(f, runs / "dr4-quiet-flags-v0" / "merge",
+                               runs / "dr4-mirror-quiet-v0" / "merge" / "quiet_sources.npz", lo, hi)
+        sid = np.asarray(f["source_id"], np.int64)[rows]
+        y, s, m, t = (np.asarray(f[k][rows]) for k in ("y", "sigma", "mask", "t"))
+    m = m.astype(bool) & np.isfinite(y) & np.isfinite(s) & (s > 0)
+    m &= ~in_common_windows(np.where(m, t, 0.0), "dr4-w1")
+    m &= task.period_mask(t, ERF_CUT, PERIOD_SETTLE)
+    keep = np.flatnonzero(m.sum(1) >= PERIOD_MIN_EPOCHS)
+    keep = np.sort(np.random.default_rng(seed).choice(keep, min(ERF_STARS, keep.size), replace=False))
+    drift = InstrumentFit.from_npz(runs / "dr4-quiet-refit-v2" / "unflagged" / "instrument.npz").drift_curve()
+    t, y, s, m = t[keep], y[keep], s[keep], m[keep]
+    tm = np.where(m, t, np.nanmedian(np.where(m, t, np.nan)))
+    y = y - np.asarray(drift(tm.ravel(), np.zeros(tm.size, int))).reshape(t.shape)
+    return {"sid": sid[keep], "t": t, "y": y, "s": s, "m": m}
+
+
+def _referee_pairs(st: dict, y, rng) -> dict:
+    """The stars' pairs (``star_pairs_v3``, 40 per lag bin) in the refits' two halves."""
+    from gaia_asteroseismology.star_inference import noise_parts as npt
+    from gaia_asteroseismology.tasks import noise_v3 as task
+    halves, out = task._half(st["sid"]), {}
+    for h in (0, 1):
+        rows = []
+        for k in np.flatnonzero(halves == h):
+            mk = st["m"][k]
+            o = np.argsort(st["t"][k][mk])
+            rows.append(npt.star_pairs_v3(st["t"][k][mk][o], y[k][mk][o], st["s"][k][mk][o], rng, per_bin=40))
+        out[h] = task._stack(rows, list(range(len(rows))))
+    return out
+
+
+def estimator_referee(force: bool = False) -> list:
+    """Which estimator of the slow term is right (Alexandre, 2026-12-09: "I tend to prefer the likelihood model", "Yes,
+    run both")? On the campaign's quiet stars, epochs from 2015-06 (``_referee_stars``), per G bin of ``ERF_G``:
+
+    * **the two estimators on the real stars**: the excess estimator (``slow_excess.stars_excess``) on all of them,
+      its rise ⟨e⟩(1000–2100 d) − ⟨e⟩(< 0.1 d); v4 without E (``noise_parts.fit_v4``) on half 0, its rise
+      S(``ERF_LONG``) − S(0.05 d) (``noise_parts.slow_part``); their ratio f;
+    * **the held-out referee**: the fit and the fit with its slow part scaled by f (``noise_parts.scaled_slow``), judged
+      on half 1 (``noise_parts.heldout_score``: −ln L and var u by lag);
+    * **injections**: the same stars, times and errors drawn under the fit (Gaussian, ``simulate_v3``), both estimators
+      run again: the share of the true rise each reads.
+
+    Cached at ``ERF_RESULT`` (plain types); ~2 min on the laptop."""
+    from gaia_asteroseismology.observations import slow_excess as slow
+    from gaia_asteroseismology.star_inference import noise_parts as npt
+    from gaia_asteroseismology.tasks.slow_excess import subsets
+    if ERF_RESULT.exists() and not force:
+        return json.loads(ERF_RESULT.read_text())
+    res = []
+    for b, (lo, hi) in enumerate(ERF_G):
+        rng = np.random.default_rng(100 + b)
+        st = _referee_stars(lo, hi, b)
+        sub = subsets(st["sid"])
+
+        def excess_rise(y, st=st, sub=sub):
+            r = slow.stars_excess(st["t"], y, st["s"], st["m"], sub)
+            e = r["e"][0, 0]
+            return float(e[-1] - e[:2].mean()), e
+
+        def lik_rise(th):
+            return float(1e6 * (npt.slow_part(th, ERF_LONG) - npt.slow_part(th, 0.05)))
+        rise_ex, e = excess_rise(st["y"])
+        P = _referee_pairs(st, st["y"], rng)
+        fit = npt.fit_v4(P[0], early=False)
+        rise_lik = lik_rise(fit)
+        f = rise_ex / rise_lik
+        a, c = npt.heldout_score(P[1], fit), npt.heldout_score(P[1], npt.scaled_slow(fit, f))
+        truth = {**fit, "nu": 1e9, "kappa_r": 0.0}
+        yi = np.zeros_like(st["y"])
+        for k in range(st["sid"].size):
+            idx = np.flatnonzero(st["m"][k])
+            o = idx[np.argsort(st["t"][k][idx])]
+            yi[k][o] = npt.simulate_v3(st["t"][k][o], st["s"][k][o], truth, rng)
+        inj_ex, _ = excess_rise(yi)
+        inj_lik = lik_rise(npt.fit_v4(_referee_pairs(st, yi, rng)[0], early=False))
+        res.append({"g": [lo, hi], "stars": int(st["sid"].size), "excess": e.tolist(), "rise_excess": rise_ex,
+                    "rise_likelihood": rise_lik, "factor": f, "fit": {k: fit[k] for k in npt.NAMES_V4},
+                    "heldout_fit": a, "heldout_scaled": c, "inj_truth": rise_lik, "inj_excess": inj_ex,
+                    "inj_likelihood": inj_lik})
+    ERF_RESULT.parent.mkdir(parents=True, exist_ok=True)
+    ERF_RESULT.write_text(json.dumps(res, indent=1))
+    return res
+
+
+def estimator_referee_figures(write: bool = True) -> dict:
+    """erf01: held-out var u by lag under the likelihood's slow part and under the excess estimator's, per G bin;
+    erf02: the share of the true slow rise each estimator reads on injected stars, beside the excess estimator's share
+    of the likelihood's on the real stars (``estimator_referee``). Numbers ``erf``."""
+    import matplotlib.pyplot as plt
+
+    from gaia_asteroseismology.star_inference import noise_parts as npt
+    res = estimator_referee()
+    L = np.asarray(npt.LAG_EDGES)
+    lc = np.sqrt(L[1:] * L[:-1])
+    labels = [f"$G$ {lo:g}--{hi:g}" for lo, hi in ERF_G]
+    with ps.style():
+        fig, axes = plt.subplots(1, 3, figsize=(ps.WIDTH, 3.0), sharey=True)
+        for ax, r, lab in zip(axes, res, labels, strict=True):
+            for key, name, col, ls in (("heldout_fit", "likelihood", ps.COLOURS[0], "-"),
+                                       ("heldout_scaled", "excess estimator", ps.COLOURS[3], "--")):
+                v = np.array([np.nan if x is None else x for x in r[key]["var_u"]])
+                ax.semilogx(lc, v, ls=ls, marker="o", ms=4, color=col, label=name)
+            ax.axhline(1, color="k", lw=0.8, ls=":")
+            ax.set_title(lab, fontsize=10)
+            ax.set_xlabel("time between epochs [d]")
+        axes[0].set_ylabel("held-out var $u$")
+        axes[0].legend(frameon=False, fontsize=8, title="slow term from the", title_fontsize=8, loc="upper left")
+        fig.tight_layout()
+        ps.save(fig, "erf01_heldout_referee.pdf", write)
+        fig, ax = plt.subplots(figsize=(ps.WIDTH * 0.62, 3.0))
+        x = np.arange(len(res))
+        ax.plot(x - 0.15, [100 * r["inj_likelihood"] / r["inj_truth"] for r in res], "o", ms=7, color=ps.COLOURS[0],
+                label="likelihood, injected stars")
+        ax.plot(x, [100 * r["inj_excess"] / r["inj_truth"] for r in res], "s", ms=7, color=ps.COLOURS[3],
+                label="excess estimator, injected stars")
+        ax.plot(x + 0.15, [100 * r["factor"] for r in res], "D", ms=7, mfc="none", color=ps.COLOURS[3],
+                label="excess estimator, real stars (of the likelihood's)")
+        ax.axhline(100, color="k", lw=0.8, ls=":")
+        ax.set_xticks(x, labels, fontsize=9)
+        ax.set(ylabel=r"slow rise read [\% of the truth]", ylim=(0, 115))
+        ax.legend(frameon=False, fontsize=7, loc="lower left")
+        fig.tight_layout()
+        ps.save(fig, "erf02_injected_rise.pdf", write)
+    nums = {"erfStars": str(ERF_STARS), "erfLong": f"{ERF_LONG:g}"}
+    long_bins = lc > 100
+    for w, r, lab in zip("ABC", res, labels, strict=True):
+        vf = [x for x, k in zip(r["heldout_fit"]["var_u"], long_bins, strict=True) if k and x is not None]
+        vs = [x for x, k in zip(r["heldout_scaled"]["var_u"], long_bins, strict=True) if k and x is not None]
+        nums.update({f"erf{w}G": lab, f"erf{w}RiseEx": f"{r['rise_excess']:.2f}",
+                     f"erf{w}RiseLik": f"{r['rise_likelihood']:.2f}", f"erf{w}Factor": f"{r['factor']:.2f}",
+                     f"erf{w}NllGap": f"{r['heldout_scaled']['nll'] - r['heldout_fit']['nll']:,.0f}".replace(",", "\\,"),
+                     f"erf{w}VarFitLo": f"{min(vf):.2f}", f"erf{w}VarFitHi": f"{max(vf):.2f}",
+                     f"erf{w}VarScLo": f"{min(vs):.2f}", f"erf{w}VarScHi": f"{max(vs):.2f}",
+                     f"erf{w}InjTruth": f"{r['inj_truth']:.2f}", f"erf{w}InjEx": f"{r['inj_excess']:.2f}",
+                     f"erf{w}InjLik": f"{r['inj_likelihood']:.2f}",
+                     f"erf{w}InjExPct": f"{100 * r['inj_excess'] / r['inj_truth']:.0f}",
+                     f"erf{w}InjLikPct": f"{100 * r['inj_likelihood'] / r['inj_truth']:.0f}",
+                     f"erf{w}TauoSq": f"{1e6 * r['fit']['tau_o'] ** 2:.2f}", f"erf{w}Nu": f"{r['fit']['nu']:.1f}",
+                     f"erf{w}EllL": f"{r['fit']['ell_l']:,.0f}".replace(",", "\\,")})
+    for k, fmt in (("Factor", ".2f"), ("InjExPct", ".0f"), ("InjLikPct", ".0f"), ("VarFitLo", ".2f"),
+                   ("VarFitHi", ".2f"), ("VarScLo", ".2f"), ("VarScHi", ".2f"), ("Nu", ".1f"), ("TauoSq", ".2f")):
+        v = [float(nums[f"erf{w}{k}"]) for w in "ABC"]
+        nums[f"erf{k}Lo"], nums[f"erf{k}Hi"] = f"{min(v):{fmt}}", f"{max(v):{fmt}}"
+    nums["erfFactorPctLo"] = f"{100 * float(nums['erfFactorLo']):.0f}"
+    nums["erfFactorPctHi"] = f"{100 * float(nums['erfFactorHi']):.0f}"
+    if write:
+        support.replace_numbers("erf", nums)
+    return nums
 
 
 def _bjd_of_date(date: str) -> float:
@@ -6233,6 +6399,8 @@ if __name__ == "__main__":
         print(json.dumps(saturation_relation_figures(), indent=1))
     elif sys.argv[1:2] == ["early-epochs-figures"]:     # eep01–03: does the drift live in the early epochs
         print(json.dumps(early_epochs_figures(), indent=1))
+    elif sys.argv[1:2] == ["estimator-referee-figures"]:   # erf01–02: which estimator of the slow term is right
+        print(json.dumps(estimator_referee_figures(), indent=1))
     elif sys.argv[1:2] == ["instrument-events"]:        # evt01: the common drift against Gaia's events
         print(json.dumps(instrument_events_figure(), indent=1))
     elif sys.argv[1:2] == ["noise-refit-figures"]:     # nrf01–06: the noise model refitted in full, read

@@ -142,3 +142,18 @@ def test_slow_two_terms_leaves_out_empty_lag_bins():
     assert f["D"] == pytest.approx(2e-4, rel=0.05) and f["kappa_w"] == pytest.approx(0.3, rel=0.05)
     assert f["errors"] is None                      # 4 filled bins for 4 parameters: no errors
     assert s124.slow_two_terms(e, np.full(lag.size, 0.01))["D"] < 1e-4    # the zeros pull it down without them
+
+
+def test_stars_excess_is_pair_sums_over_quiet_stars():
+    """``stars_excess``: the estimator on padded per-star arrays, with each star's median taken out."""
+    rng = np.random.default_rng(2)
+    n, k = 300, 80
+    t = np.sort(rng.uniform(1700, 3700, (n, k)), 1)
+    s = np.full((n, k), 5e-4)
+    y = 0.01 * rng.standard_normal((n, 1)) + s * rng.standard_normal((n, k))     # a different median per star
+    for i in range(n):
+        y[i] += _ou(rng, t[i], 6e-4, 50.0)
+    mask = np.ones((n, k), bool)
+    mask[:, -10:] = False                                                         # padding
+    r = slow.stars_excess(t, y, s, mask, task.subsets(np.arange(n) + 10 ** 15))
+    assert r["rise"][0, 0] == pytest.approx(2 * 0.6 ** 2, rel=0.2)

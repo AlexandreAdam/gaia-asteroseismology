@@ -352,3 +352,17 @@ def test_v4_run(monkeypatch):
         assert s.resources["partition"] == "genx" and s.resources["cpus_per_task"] == 1
     assert len(run.stages) == 4 and sum(s.count for s in run.stages) == 40
     validate_run(run)
+
+
+def test_slow_part_scaled_and_scored_on_held_out_stars():
+    """``scaled_slow`` scales the slow part only; ``heldout_score`` prefers the true amplitude to a halved one."""
+    tau = np.array([0.05, 30.0, 1450.0])
+    half = npt.scaled_slow(TRUTH_V4, 0.5)
+    assert np.allclose(npt.slow_part(half, tau), 0.5 * npt.slow_part(TRUTH_V4, tau))
+    assert half["j"] == TRUTH_V4["j"] and half["tau_o"] == TRUTH_V4["tau_o"]
+    rng = np.random.default_rng(21)
+    P = _v4_pairs(rng, TRUTH_V4 | {"early_1": 0.0, "early_2": 0.0}, n_stars=150, t0=1985.0)
+    truth = TRUTH_V4 | {"early_1": 0.0, "early_2": 0.0, "nu": 50.0}
+    a, b = npt.heldout_score(P, truth), npt.heldout_score(P, npt.scaled_slow(truth, 0.5))
+    assert a["nll"] < b["nll"]
+    assert b["var_u"][-1] > a["var_u"][-1] and abs(a["var_u"][-1] - 1) < 0.1

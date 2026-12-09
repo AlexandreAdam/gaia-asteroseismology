@@ -3475,7 +3475,8 @@ for every term. The likelihood is right on data from its own model; the real noi
 can do it: a noise that changes over the mission (larger in the first two years, Gaia's events note), which a stationary
 model turns into a drift; and the Student-t's tails, which weigh the large differences of the long lags differently
 from the excess estimator's clipped mean. The refit by mission period tests the first, and rules it out
-(Section~\ref{sec:drb_refit_periods}).
+(Section~\ref{sec:drb_refit_periods}). Which estimator is right is settled in Section~\ref{sec:drb_estimator_referee}:
+the likelihood.
 
 \subsection*{The $G\approx11$ feature and the large-error transits}
 \begin{center}
@@ -3679,9 +3680,16 @@ drift because the likelihood's falls only by \npdDriftFallLo--\npdDriftFallHi\,\
 read too fast: it leaned on the estimator under suspicion, and on spans of different length, whose long lags differ.
 Holding the lag fixed and asking which epochs carry the excess (Section~\ref{sec:drb_early_epochs}) shows the growth at
 the longest lags to come from the epochs before 2015-06. What stands from this section: within p3 the two estimators
-still disagree, and the $G\approx11$ feature is in every span.
+still disagree, and the $G\approx11$ feature is in every span. (Corrected again the same day: the early epochs carry an
+excess, but the growth at long lags does not stop after 2015-06; Section~\ref{sec:drb_estimator_referee}.)
 
-\section{The drift lives in the early epochs (study 124, 2026-12-09)}\label{sec:drb_early_epochs}
+\section{The early epochs carry an excess (study 124, 2026-12-09; corrected the same day)}\label{sec:drb_early_epochs}
+\paragraph{Correction.} This section first concluded that the drift \emph{is} the early epochs, and that after 2015-06
+the excess levels off past 1000\,d. That second half rested on the excess estimator, which reads the slow term low
+(Section~\ref{sec:drb_estimator_referee}); the pair likelihood, which held-out stars support, finds the slow term still
+growing at the longest lags after 2015-06. What stands is the comparison at fixed lag (eep01, eep02): the early epochs do
+carry an excess. What is withdrawn is marked below.
+
 The refit by mission period compared fits over spans of different lengths, and a short span has no long lags, so it
 cannot say where the long lags' excess comes from. This test holds the lag fixed and asks which epochs carry the excess
 (\texttt{observations.epoch\_excess}; \eepStars{} of the campaign's quiet stars, 4000 in each of five $G$ bins, with the
@@ -3719,25 +3727,32 @@ the other.
 \caption{eep03. The pair excess against lag, with every epoch and as the early periods are dropped.}\label{fig:eep03}
 \end{figure}
 With every epoch the excess climbs by \eepRiseAllLo--\eepRiseAllHi\,ppt$^2$ from 300--1000\,d to 1500--2100\,d
-(Figure~\ref{fig:eep03}). From 2015-06 on, it climbs by \eepRiseFromTwoLo--\eepRiseFromTwoHi{} only, and is flat past
-1000\,d (\eepFlatFromTwoLo{} to \eepFlatFromTwoHi\,ppt$^2$ from 1000--1500\,d to 1500--2100\,d). A pair 1500--2100\,d apart
+(Figure~\ref{fig:eep03}). From 2015-06 on, it climbs by \eepRiseFromTwoLo--\eepRiseFromTwoHi{} only, and reads flat past
+1000\,d (\eepFlatFromTwoLo{} to \eepFlatFromTwoHi\,ppt$^2$ from 1000--1500\,d to 1500--2100\,d), \emph{as this estimator
+reads it}: it reads a slow rise at about \erfInjExPctLo--\erfInjExPctHi\,\% on Gaussian noise and at
+\erfFactorPctLo--\erfFactorPctHi\,\% of the likelihood's on the real stars, so ``flat'' here is not flat
+(withdrawn; Section~\ref{sec:drb_estimator_referee}). A pair 1500--2100\,d apart
 has an epoch before 2015-06 in \eepEarlyLongLo--\eepEarlyLongHi\,\% of cases (\eepEarlyMidLo--\eepEarlyMidHi\,\% at
-300--1000\,d): the long end of the mission's excess curve, which is what a drift fits, is set by the first year.
+300--1000\,d): the first year weighs heavily on the long end of the mission's excess curve, which is what a drift
+fits.
 
-\subsection*{What this changes}
-A drift common to the whole mission is the wrong description. The growth at the longest lags is an early-mission excess,
-largest before the first decontamination and decaying through 2015--2016, with a rise before each decontamination.
-After 2015-06 what is left grows slowly with the lag up to about 1000\,d and levels off: a term with a long memory, not a
-drift. This was Alexandre's reading of the periods run, and the first reading of it (Section~\ref{sec:drb_refit_periods})
-missed it. Not settled by this: the two estimators' disagreement within p3, which stays. For the noise model, the next
-step is to give the epochs before 2015-06 their own level (or leave them out of the noise fit) and to replace the drift by
-a long-memory term, then fit; the giants' slow term at long lags is inflated in the same way, since their epochs are the
-same.
+\subsection*{What this changes (as corrected)}
+\begin{itemize}
+\item \textbf{Stands: the early epochs carry an excess}, largest before the first decontamination and decaying through
+2015--2016, with a rise before each decontamination (eep01), and pairs at a fixed lag carry more of it when one epoch is
+early (eep02). Both are comparisons made with one estimator, so its low reading scales both sides alike; a stationary
+noise model misdescribes them. This was Alexandre's reading of the periods run, which its first reading missed.
+\item \textbf{Withdrawn: ``the drift is the early epochs'' and ``after 2015-06 the excess levels off''.} The pair
+likelihood on the epochs after 2015-06 still finds a slow term that grows to the longest lags
+(Sections~\ref{sec:drb_refit_v4} and~\ref{sec:drb_estimator_referee}).
+\end{itemize}
+For the noise model this led to the refit v4: the early epochs' own levels, and a long-memory term in place of the drift
+whose memory the data choose.
 
 \section{The refit v4: early levels and a long memory in place of the drift (study 124, planned 2026-12-09)}\label{sec:drb_refit_v4}
-Section~\ref{sec:drb_early_epochs} found the drift to be two things: an excess in the epochs before 2015-06, and, after
-it, a term that grows with the lag up to about 1000\,d and levels off. The refit v4 writes both into the model in place
-of the drift,
+Section~\ref{sec:drb_early_epochs} found an excess in the epochs before 2015-06 and, as first read, a slow term after it
+that levels off. The refit v4 writes both into the model in place of the drift, with the memory of the slow term left to
+the data,
 \begin{equation}
 \mathrm{Var}(y_j-y_i) = s(\sigma_i^2+\sigma_j^2) + 2j^2 + 2\tau_o^2p_\times + 2\kappa_W^2\bigl(1-e^{-\tau/\ell_W}\bigr)
  + 2\kappa_L^2\bigl(1-e^{-\tau/\ell_L}\bigr) + E^2_{p(i)} + E^2_{p(j)} + \dots,
@@ -3753,6 +3768,108 @@ $\kappa_L$?); and the giants' excess estimator on the same cut epochs. What coun
 held-out var\,$u$ within $1\pm0.1$ in every lag bin, past 1000\,d too, and within $1\pm0.15$ for pairs with an early
 epoch; $\kappa_L$ and $\ell_L$ from all the epochs and from the cut within two bootstrap errors; $E_1>E_2>0$; the
 injections recovered. If it passes, v4 replaces the drift wherever the noise model is used.
+
+\paragraph{Status (2026-12-09, a partial read).} Submitted; the read below waits for the main stage's remaining bins and
+goes into figures and numbers then. What the first files show: the early levels do improve the held-out pairs that
+contain an early epoch, and $E_1>E_2>0$, but $E_1$ is several times smaller than eep01's excess suggested; and on the
+epochs after 2015-06 the long-memory term runs to its 5000\,d bound in most $G$ bins, where v4 is v3 again. The slow term
+after 2015-06 is not a term that levels off within the mission. The excess estimator on the same cut epochs rises too,
+by less: its disagreement with the likelihood survives the cut, and Section~\ref{sec:drb_estimator_referee} settles
+it.
+
+\section{Which estimator of the slow term is right (study 124, 2026-12-09)}\label{sec:drb_estimator_referee}
+Two estimators have measured the slow term, and on the same stars they disagree by a factor of 2--3
+(Section~\ref{sec:drb_refit_fov}). Both start from pairs of a quiet star's epochs, whose difference $d=y_j-y_i$ cancels
+the star's mean; a slow term makes pairs far apart differ more than pairs close together.
+\begin{itemize}
+\item \textbf{The excess estimator} (\texttt{observations.slow\_excess}, built for the giants) takes every pair of a
+star's well-measured epochs, $e=(y_i-y_j)^2-\sigma_i^2-\sigma_j^2$, clips the pairs far beyond their expected spread,
+and averages $e$ in lag bins with weights $(\sigma_i^2+\sigma_j^2+1\,\mathrm{ppt}^2)^{-2}$. The slow term is the rise
+of $\langle e\rangle$ from hours to years. It assumes no shape.
+\item \textbf{The pair likelihood} (\texttt{star\_inference.noise\_parts}) writes the variance of every pair as a sum
+of terms (the scaled errors, a white floor, the fields' offsets, the slow terms) and fits them all at once with a
+Student-t of $\nu$ degrees of freedom, on at most 40 pairs per lag bin and star.
+\end{itemize}
+The likelihood recovers injections drawn from its own model; that shows it consistent, not right. Two checks decide
+between them, on the campaign's quiet stars (\erfStars{} per $G$ bin, epochs from 2015-06, the instrument's drift
+removed; \texttt{estimator-referee-figures}).
+
+\paragraph{The two rises.} Each estimator's slow rise from hours to years: the excess estimator's
+\[\langle e\rangle(1000\text{--}2100\,\mathrm{d})-\langle e\rangle(<0.1\,\mathrm{d}),\]
+and the likelihood's slow part
+\[S(\tau)=2\kappa_W^2\bigl(1-e^{-\tau/\ell_W}\bigr)+2\kappa_L^2\bigl(1-e^{-\tau/\ell_L}\bigr)\]
+from 0.05 to \erfLong\,d. Their ratio $f$:
+\begin{center}
+\small
+\begin{tabular}{@{}lccc@{}}
+\toprule
+ & excess estimator [ppt$^2$] & likelihood [ppt$^2$] & ratio $f$ \\
+\midrule
+\erfAG & \erfARiseEx & \erfARiseLik & \erfAFactor \\
+\erfBG & \erfBRiseEx & \erfBRiseLik & \erfBFactor \\
+\erfCG & \erfCRiseEx & \erfCRiseLik & \erfCFactor \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+\paragraph{Check 1: held-out stars as referee.} The likelihood is fitted on one half of the stars. The other half
+judges two models that differ only in the amplitude under dispute: the fit, and the same fit with its slow part
+multiplied by $f$ (every other term unchanged, so at short lags the two agree). Each is scored by the Student-t
+$-\ln L$ of the held-out pairs and by var\,$u$ by lag, $u$ each pair's $d/\sqrt{\mathrm{Var}}$ mapped to a standard
+normal through the model's Student-t: 1 where the model's variance is right.
+\begin{figure}[htbp]
+\centering
+\drbFigure{1}{erf01_heldout_referee}
+\caption{erf01. Held-out var\,$u$ against lag with the likelihood's slow term (solid) and with the excess estimator's
+(dashed), on stars neither was fitted on.}\label{fig:erf01}
+\end{figure}
+\begin{center}
+\small
+\begin{tabular}{@{}lccc@{}}
+\toprule
+ & $\Delta(-\ln L)$, excess's amplitude & var\,$u$ past 100\,d, fit & var\,$u$, excess's amplitude \\
+\midrule
+\erfAG & $+$\erfANllGap & \erfAVarFitLo--\erfAVarFitHi & \erfAVarScLo--\erfAVarScHi \\
+\erfBG & $+$\erfBNllGap & \erfBVarFitLo--\erfBVarFitHi & \erfBVarScLo--\erfBVarScHi \\
+\erfCG & $+$\erfCNllGap & \erfCVarFitLo--\erfCVarFitHi & \erfCVarScLo--\erfCVarScHi \\
+\bottomrule
+\end{tabular}
+\end{center}
+($\Delta(-\ln L)$: the held-out $-\ln L$ with the excess estimator's amplitude minus with the fit's.)
+With the excess estimator's amplitude the held-out pairs past 100\,d spread more than the model says, by up to
+\erfVarScHiHi; with the likelihood's they stay near 1 (Figure~\ref{fig:erf01}). Both models share one family, so the
+family cannot favour either: the amplitude held-out stars support is the likelihood's, in every bin.
+
+\paragraph{Check 2: the estimators on injected stars.} The same stars, at their own times and errors, are drawn under
+the likelihood's fit with Gaussian noise, and both estimators read them again (Figure~\ref{fig:erf02}): the likelihood
+reads \erfInjLikPctLo--\erfInjLikPctHi\,\% of the true rise, the excess estimator \erfInjExPctLo--\erfInjExPctHi\,\%.
+\begin{figure}[htbp]
+\centering
+\drbFigure{0.62}{erf02_injected_rise}
+\caption{erf02. The slow rise each estimator reads on injected stars, as a share of the truth, and the excess
+estimator's share of the likelihood's on the real stars.}\label{fig:erf02}
+\end{figure}
+
+\paragraph{Why the excess estimator reads low.} Two parts. About a fifth is built in, and shows on Gaussian noise:
+its short-lag baseline is mostly a visit's two fields of view, 106.5\,min apart, which carry the fields' offset in full
+($2\tau_o^2$), while pairs years apart are in different fields half the time ($\tau_o^2$); the baseline is raised and
+the rise loses about $\tau_o^2$ (\erfTauoSqLo--\erfTauoSqHi\,ppt$^2$ here), the clip and the weights the rest. The
+remainder appears only on real noise, where it reads \erfFactorPctLo--\erfFactorPctHi\,\% of the likelihood: the real
+pairs are heavy-tailed ($\nu=$\,\erfNuLo--\erfNuHi), and a clipped, inverse-variance-weighted mean of $d^2$ treats a
+heavy-tailed spread unlike a Gaussian one. That cause is inferred, not yet tested (an injection with Student-t noise
+would test it).
+
+\paragraph{What this changes.}
+\begin{itemize}
+\item \textbf{The likelihood is the slow term's estimator.} The excess estimator's values are lower bounds.
+\item \textbf{The slow term after 2015-06 keeps growing at the longest lags} (the likelihood's), so the early epochs
+are not the whole of the drift (Section~\ref{sec:drb_early_epochs}, corrected).
+\item \textbf{The giants' slow term} (Section~\ref{sec:drb_slow_giants}) comes from the excess estimator, since a
+giant's own signal rules out the likelihood; it is likely low by a similar factor, and needs a correction calibrated on
+the quiet stars, where both can be run.
+\end{itemize}
+Not settled here: the shape of the slow term past 3000\,d (the last lag bin spans 300--3000\,d), and the fields, which
+are guessed on these epochs (both models and both estimators see the same guess).
 
 \section{The gate and the saturation correction, read from the CCDs (study 124, 2026-12-09)}\label{sec:drb_ccd_gates}
 The first batch of the per-CCD sample (Section~\ref{sec:drb_ccd_pilot}): \ccsStars{} quiet stars at $G$ 10.5--12,
