@@ -215,12 +215,14 @@ def test_study_124_field_refit_run_reads_its_own_epochs(monkeypatch):
     run = s124.run()
     st = {s.name: s for s in run.stages}
     assert run.name == "dr4-noise-refit-fov-v0"
-    assert list(st) == ["quiet-epochs", "quiet", "quiet-blue", "quiet-mid", "quiet-red", "quiet-inject"]
+    assert list(st) == ["quiet-epochs", "quiet", "quiet-blue", "quiet-mid", "quiet-red", "quiet-inject", "quiet-cut"]
+    assert st["quiet-cut"].config["drop_large"] is True and st["quiet-cut"].count == 5
+    assert "drop_large" not in st["quiet"].config
     assert st["quiet-epochs"].config == {"clean": "dr4-campaign-v0/clean-quiet", "batches": 256}
     for s in run.stages[1:]:
         assert s.depends_on == ("quiet-epochs",)
         assert s.config["epochs"] == "dr4-noise-refit-fov-v0/quiet-epochs/epochs.npz"
     for s in run.stages:
         assert s.resources["partition"] == "genx" and s.resources["cpus_per_task"] == 1
-    assert sum(s.count for s in run.stages) == 37
+    assert sum(s.count for s in run.stages) == 42
     validate_run(run)

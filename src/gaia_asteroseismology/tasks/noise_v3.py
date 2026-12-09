@@ -21,7 +21,10 @@
   ``fov`` (``quiet-epochs`` from 2026-12-09 on; ``noise_parts.epoch_fields``), else the 106.5 min partners' guess; both
   outputs report under ``fields`` the share of epochs with a known field, the share of pairs at p_× = ½, and the
   year-by-year field offsets of the stars read (``noise_parts.field_offset_years``: a fixed offset gives a flat
-  covariance across years, one that wanders a falling one).
+  covariance across years, one that wanders a falling one). With ``drop_large`` each star's large-error transits
+  (σ over ``noise_parts.LARGE`` times its median, those whose CCDs disagree) are dropped before the pairs: the test of
+  whether they alone make the G ≈ 11 feature (2026-12-09; at G 10.8–12 they are 14–22 % of the epochs and ~1 % of the
+  inverse-variance weight).
 * ``noise-v3-giant-pairs --batches B --n-batches K --per-task P --sources F --instrument I``: index i takes the raw
   batches ``B/batch_<k>.npz`` for k = iP … min((i + 1)P, K) − 1, keeps the stars of F (the pre-cut file: ``source_id``,
   ``phot_g_mean_mag``, ``bp_rp``, ``lum_flame``, ``ra``, ``dec``) below ``max_lum`` L☉ (FLAME), each in its cell of
@@ -101,7 +104,7 @@ def _stack(rows: list[dict], star: list) -> dict:
 
 def quiet_tables(epochs, flags, sources, instrument, lo, hi, b, max_colour=MAX_COLOUR, min_colour=MIN_COLOUR,
                  margin=EVOLVED_MARGIN, hold_out_sky=HELD_OUT, max_stars=4000, per_bin=40, seed=0,
-                 windows=CURRENT_WINDOWS, inject: dict | None = None):
+                 windows=CURRENT_WINDOWS, inject: dict | None = None, drop_large: bool = False):
     """G bin b's evolved quiet stars' pairs (module docstring), the two halves: {0: fitted, 1: held out}, each
     ``star_pairs_v3``'s columns and ``star``; deterministic in ``seed`` + b. With ``inject`` (a v3 θ) the epochs are
     drawn under it. Returns the bin's star count, the halves and the fields' record (module docstring)."""
@@ -137,6 +140,8 @@ def quiet_tables(epochs, flags, sources, instrument, lo, hi, b, max_colour=MAX_C
         rows_h, stars = [], []
         for n_star, k in enumerate(ks):
             mk = m[k] if windows in ("", KEPT) else m[k] & ~in_common_windows(t[k], windows)
+            if drop_large and mk.any():                   # the large-error transits out (``drop_large``)
+                mk = mk & ~(s[k] > npt.LARGE * np.median(s[k][mk]))
             if mk.sum() < 30:
                 continue
             tt, ss = t[k][mk], s[k][mk]
@@ -201,7 +206,7 @@ def noise_v3_quiet(ctx, epochs: str = "", flags: str = "", sources: str = "", in
                    g_edges: str = "", bins: str = "", max_colour: float = MAX_COLOUR, min_colour: float = MIN_COLOUR,
                    evolved_margin: float = EVOLVED_MARGIN, hold_out_sky: str = HELD_OUT, max_stars: int = 4000,
                    per_bin: int = 40, n_boot: int = 8, seed: int = 0, windows: str = CURRENT_WINDOWS,
-                   r_range: str = R_RANGE, inject: bool = False, replicas: int = 2):
+                   r_range: str = R_RANGE, inject: bool = False, replicas: int = 2, drop_large: bool = False):
     """One G bin's v3 parts from evolved quiet stars, their held-out check and bootstrap, or one injection
     (module docstring)."""
     from ..star_inference import noise_parts as npt
@@ -220,7 +225,8 @@ def noise_v3_quiet(ctx, epochs: str = "", flags: str = "", sources: str = "", in
     t0 = time.time()
     n_in_bin, tables, fields = quiet_tables(_path(ctx, epochs), _path(ctx, flags), _path(ctx, sources),
                                     _path(ctx, instrument), lo, hi, b + 1000 * rep * inject, max_colour, min_colour,
-                                    evolved_margin, hold_out_sky, max_stars, per_bin, seed, windows, truth)
+                                    evolved_margin, hold_out_sky, max_stars, per_bin, seed, windows, truth,
+                                    drop_large)
     read_s = time.time() - t0
     ctx.output_dir.mkdir(parents=True, exist_ok=True)
     P = tables[0]
@@ -236,7 +242,8 @@ def noise_v3_quiet(ctx, epochs: str = "", flags: str = "", sources: str = "", in
         return {"bin": b, "replica": rep}
     res = fit_and_check(tables, with_r, v1=True)
     out = {"bin": b, "g_range": [lo, hi], "min_colour": min_colour, "max_colour": max_colour,
-           "evolved_margin": evolved_margin, "windows_dropped": windows, "stars_in_bin": n_in_bin, "fields": fields,
+           "evolved_margin": evolved_margin, "windows_dropped": windows, "drop_large": drop_large,
+           "stars_in_bin": n_in_bin, "fields": fields,
            "stars_fitted": int(np.unique(P["star"]).size), "pairs_fitted": int(P["d"].size),
            "stars_held_out": int(np.unique(tables[1]["star"]).size), "pairs_held_out": int(tables[1]["d"].size),
            **res, "errors": {}, "boot_draws": 0, "lag_edges": list(npt.LAG_EDGES),
