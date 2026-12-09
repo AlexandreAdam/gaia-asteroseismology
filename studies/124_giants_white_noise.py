@@ -52,7 +52,8 @@ Usage:
     gaia-seismo-jobs submit dr4-noise-refit-v1 --context --resources
     STUDY124_RUN=transit-flags gaia-seismo-jobs plan studies/124_giants_white_noise.py --machine rusty  # flags
     gaia-seismo-jobs submit dr4-transit-flags-v0 --context --resources
-    python studies/124_giants_white_noise.py ccd-sample-fetch --part 0 --parts 2   # login node, tmux; and part 1
+    GAIA_SEISMO_ROOT=~/ceph/gaia-seismo python studies/124_giants_white_noise.py ccd-sample-fetch --part 0 --parts 2
+                                                       # login node, tmux; and part 1 (inputs: the runs on ceph)
     python studies/124_giants_white_noise.py noise-scale-figures      # nsc01, nsc02 from dr4-noise-scale-v0
     python studies/124_giants_white_noise.py noise-model-figures      # nsc04, nsc05: the forms compared
     python studies/124_giants_white_noise.py six-hour                 # nsc06: each field's scale from the 6 h pairs
@@ -1343,6 +1344,7 @@ CCD_SAMPLE = "data/dr4_ccd/sample"        # the per-CCD sample's raw batches, un
 CCD_SAMPLE_GROUPS = (("quiet", 10.5, 12.0, 2000), ("quiet", 9.5, 10.5, 500), ("quiet", 12.0, 13.5, 500),
                      ("giants", 8.0, 13.0, 1000))
 QUIET_SOURCES = "dr4-mirror-quiet-v0/merge/quiet_sources.npz"
+CCD_PER_CALL = 10   # stars a per-CCD call: ~10x a transit table's bytes; at 50 the archive reset (2026-12-08), 12 took ~130 s
 
 
 def ccd_sample_ids(root=None, seed: int = 2026) -> np.ndarray:
@@ -1378,14 +1380,15 @@ def ccd_sample_fetch(part: int = 0, parts: int = 1, root=None, load=None, wait: 
     DataLink, anonymous, 50 stars a call; resumable; ``part`` of ``parts`` processes): for the stars of
     ``ccd_sample_ids``, EPOCH_PHOTOMETRY_CCD (the nine AF fluxes, the Sky Mapper, each CCD's flags) into
     ``CCD_SAMPLE/ccd/batch_<k>.zip`` and EPOCH_PHOTOMETRY (the transit's G, error and flags) into ``CCD_SAMPLE/fov``,
-    500 stars a batch. ~4 000 stars: 80 calls a product; the pilot's call of 12 stars took ~130 s."""
+    500 stars a batch, ``CCD_PER_CALL`` a per-CCD call (50 a call reset the connection, 2026-12-08), 50 a transit-table
+    call. ~4 000 stars: ~400 per-CCD calls at ~110 s (the pilot: ~130 s for 12 stars) and 80 transit-table calls."""
     from gaia_asteroseismology.observations import gaia_archive as archive
     root = Path(root) if root else support.ROOT
     ids = ccd_sample_ids(root)
     kw = {} if load is None else {"load": load}
-    for kind, sub in (("EPOCH_PHOTOMETRY_CCD", "ccd"), ("EPOCH_PHOTOMETRY", "fov")):
-        archive.fetch_raw_epochs(ids, root / CCD_SAMPLE / sub, per_file=500, part=part, parts=parts, wait=wait,
-                                 retrieval_type=kind, **kw)
+    for kind, sub, per_call in (("EPOCH_PHOTOMETRY_CCD", "ccd", CCD_PER_CALL), ("EPOCH_PHOTOMETRY", "fov", 50)):
+        archive.fetch_raw_epochs(ids, root / CCD_SAMPLE / sub, per_call=per_call, per_file=500, part=part,
+                                 parts=parts, wait=wait, retrieval_type=kind, **kw)
 
 
 def noise_refit_run(local: bool = False):
