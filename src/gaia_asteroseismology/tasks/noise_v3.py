@@ -24,7 +24,11 @@
   covariance across years, one that wanders a falling one). With ``drop_large`` each star's large-error transits
   (σ over ``noise_parts.LARGE`` times its median, those whose CCDs disagree) are dropped before the pairs: the test of
   whether they alone make the G ≈ 11 feature (2026-12-09; at G 10.8–12 they are 14–22 % of the epochs and ~1 % of the
-  inverse-variance weight).
+  inverse-variance weight). With ``t_range`` ("lo,hi", TCB days since 2010.0) only the epochs of that period of the
+  mission are used, and with ``settle`` the ``settle`` days after each decontamination (``DECONTAMINATION_DAYS``) are
+  dropped (``period_mask``); ``min_epochs`` is then lowered for the short periods (2026-12-09: the noise is several
+  times larger before the decontamination of 2016-08-22, DR4 book note ``instrument_events``). ``noise-v3-quiet-excess``
+  takes the same two options.
 * ``noise-v3-quiet-excess --epochs E --flags F --sources S --instrument I --g-edges G``: index i takes G bin i, the
   same evolved quiet stars as ``noise-v3-quiet`` (``quiet_rows``; both halves, in the three colour cells
   ``EXCESS_COLOURS``) through the giants' excess estimator unchanged (``observations.slow_excess.pair_sums``: each
@@ -67,6 +71,8 @@ MIN_COLOUR = -10.0
 EVOLVED_MARGIN = 1.0                 # [mag] above the rough main sequence
 MIN_PARALLAX_SNR = 5.0
 R_RANGE = "10.8,11.6"                # G: the G ≈ 11 feature, where κ_r is the main model's
+DECONTAMINATIONS = ("2014-09-23", "2015-06-03", "2016-08-22")   # DR4 documentation, Table 1.13
+DECONTAMINATION_DAYS = (1726.0, 1979.0, 2425.0)   # the same as TCB days since 2010.0 (``conventions``), to the day
 SIGMA_EDGES_Q = (0.25, 0.5, 0.75)    # the held-out check's σ quartiles
 INJECT_TRUTH = {"s": 1.1, "j": 3e-4, "kappa_w": 4e-4, "ell_w": 25.0, "drift": 1e-10, "tau_o": 2e-4, "nu": 1e9,
                 "white_big": 1e-3, "kappa_r": 1e-3, "ell_r": 3.0}     # relative flux; D: 0.2 ppt² per 1000 d
@@ -111,6 +117,19 @@ def _stack(rows: list[dict], star: list) -> dict:
     return out
 
 
+def period_mask(t, t_range: str = "", settle: float = 0.0) -> np.ndarray:
+    """The epochs at times ``t`` (TCB days since 2010.0) inside ``t_range`` ("lo,hi" in those days; empty: all) and
+    not within ``settle`` days after a decontamination (``DECONTAMINATION_DAYS``)."""
+    t = np.asarray(t, float)
+    ok = np.ones(t.shape, bool)
+    if t_range:
+        lo, hi = _range(t_range)
+        ok &= (t >= lo) & (t < hi)
+    for d in DECONTAMINATION_DAYS if settle > 0 else ():
+        ok &= ~((t >= d) & (t < d + settle))
+    return ok
+
+
 def quiet_rows(f, flags, sources, lo, hi, max_colour=MAX_COLOUR, min_colour=MIN_COLOUR, margin=EVOLVED_MARGIN,
                hold_out_sky=HELD_OUT) -> np.ndarray:
     """The rows of an open ``quiet-epochs`` file ``f`` that a G bin [lo, hi) uses (module docstring): evolved (ϖ from
@@ -133,7 +152,8 @@ def quiet_rows(f, flags, sources, lo, hi, max_colour=MAX_COLOUR, min_colour=MIN_
 
 def quiet_tables(epochs, flags, sources, instrument, lo, hi, b, max_colour=MAX_COLOUR, min_colour=MIN_COLOUR,
                  margin=EVOLVED_MARGIN, hold_out_sky=HELD_OUT, max_stars=4000, per_bin=40, seed=0,
-                 windows=CURRENT_WINDOWS, inject: dict | None = None, drop_large: bool = False):
+                 windows=CURRENT_WINDOWS, inject: dict | None = None, drop_large: bool = False, t_range: str = "",
+                 settle: float = 0.0, min_epochs: int = 30):
     """G bin b's evolved quiet stars' pairs (module docstring), the two halves: {0: fitted, 1: held out}, each
     ``star_pairs_v3``'s columns and ``star``; deterministic in ``seed`` + b. With ``inject`` (a v3 θ) the epochs are
     drawn under it. Returns the bin's star count, the halves and the fields' record (module docstring)."""
@@ -157,9 +177,11 @@ def quiet_tables(epochs, flags, sources, instrument, lo, hi, b, max_colour=MAX_C
         rows_h, stars = [], []
         for n_star, k in enumerate(ks):
             mk = m[k] if windows in ("", KEPT) else m[k] & ~in_common_windows(t[k], windows)
+            if t_range or settle > 0:                     # one period of the mission (``t_range``, ``settle``)
+                mk = mk & period_mask(t[k], t_range, settle)
             if drop_large and mk.any():                   # the large-error transits out (``drop_large``)
                 mk = mk & ~(s[k] > npt.LARGE * np.median(s[k][mk]))
-            if mk.sum() < 30:
+            if mk.sum() < min_epochs:
                 continue
             tt, ss = t[k][mk], s[k][mk]
             ff = None if fov is None else fov[k][mk]
@@ -223,7 +245,8 @@ def noise_v3_quiet(ctx, epochs: str = "", flags: str = "", sources: str = "", in
                    g_edges: str = "", bins: str = "", max_colour: float = MAX_COLOUR, min_colour: float = MIN_COLOUR,
                    evolved_margin: float = EVOLVED_MARGIN, hold_out_sky: str = HELD_OUT, max_stars: int = 4000,
                    per_bin: int = 40, n_boot: int = 8, seed: int = 0, windows: str = CURRENT_WINDOWS,
-                   r_range: str = R_RANGE, inject: bool = False, replicas: int = 2, drop_large: bool = False):
+                   r_range: str = R_RANGE, inject: bool = False, replicas: int = 2, drop_large: bool = False,
+                   t_range: str = "", settle: float = 0.0, min_epochs: int = 30):
     """One G bin's v3 parts from evolved quiet stars, their held-out check and bootstrap, or one injection
     (module docstring)."""
     from ..star_inference import noise_parts as npt
@@ -243,13 +266,14 @@ def noise_v3_quiet(ctx, epochs: str = "", flags: str = "", sources: str = "", in
     n_in_bin, tables, fields = quiet_tables(_path(ctx, epochs), _path(ctx, flags), _path(ctx, sources),
                                     _path(ctx, instrument), lo, hi, b + 1000 * rep * inject, max_colour, min_colour,
                                     evolved_margin, hold_out_sky, max_stars, per_bin, seed, windows, truth,
-                                    drop_large)
+                                    drop_large, t_range, settle, min_epochs)
     read_s = time.time() - t0
     ctx.output_dir.mkdir(parents=True, exist_ok=True)
     P = tables[0]
     if inject:
         fit = npt.fit_v3(P, with_r=with_r)
-        out = {"bin": b, "replica": rep, "g_range": [lo, hi], "truth": truth, "fit": fit, "fields": fields,
+        out = {"bin": b, "replica": rep, "g_range": [lo, hi], "t_range": t_range, "settle": settle, "truth": truth,
+               "fit": fit, "fields": fields,
                "stars_fitted": int(np.unique(P["star"]).size), "pairs_fitted": int(P["d"].size), "errors": {},
                "boot_draws": 0, "seconds": {"read": round(read_s, 1), "total": round(time.time() - t0, 1)}}
         path = ctx.output_dir / f"inject_{ctx.index:04d}.json"
@@ -260,6 +284,7 @@ def noise_v3_quiet(ctx, epochs: str = "", flags: str = "", sources: str = "", in
     res = fit_and_check(tables, with_r, v1=True)
     out = {"bin": b, "g_range": [lo, hi], "min_colour": min_colour, "max_colour": max_colour,
            "evolved_margin": evolved_margin, "windows_dropped": windows, "drop_large": drop_large,
+           "t_range": t_range, "settle": settle, "min_epochs": min_epochs,
            "stars_in_bin": n_in_bin, "fields": fields,
            "stars_fitted": int(np.unique(P["star"]).size), "pairs_fitted": int(P["d"].size),
            "stars_held_out": int(np.unique(tables[1]["star"]).size), "pairs_held_out": int(tables[1]["d"].size),
@@ -277,7 +302,8 @@ EXCESS_COLOURS = (-10.0, 1.0, 1.3, 1.8)   # the quiet excess's colour cells: the
 
 @task("noise-v3-quiet-excess")
 def noise_v3_quiet_excess(ctx, epochs: str = "", flags: str = "", sources: str = "", instrument: str = "",
-                          g_edges: str = "", windows: str = CURRENT_WINDOWS, min_epochs: int = 30):
+                          g_edges: str = "", windows: str = CURRENT_WINDOWS, min_epochs: int = 30, t_range: str = "",
+                          settle: float = 0.0):
     """One G bin's evolved quiet stars through the giants' excess estimator (module docstring)."""
     from ..observations import slow_excess as slow
     from ..observations.common_dimming import KEPT, in_common_windows
@@ -298,12 +324,15 @@ def noise_v3_quiet_excess(ctx, epochs: str = "", flags: str = "", sources: str =
     m = m.astype(bool) & np.isfinite(y) & np.isfinite(s) & (s > 0)
     if windows not in ("", KEPT):
         m &= ~in_common_windows(np.where(m, t, 0.0), windows)
+    if t_range or settle > 0:
+        m &= period_mask(t, t_range, settle)
     cell = np.searchsorted(np.asarray(EXCESS_COLOURS), C, side="right") - 1
     cell = np.where((cell >= 0) & (cell < len(EXCESS_COLOURS) - 1) & (m.sum(1) >= min_epochs), cell, -1)
     drift = InstrumentFit.from_npz(_path(ctx, instrument)).drift_curve()
     n_cells = len(EXCESS_COLOURS) - 1
     out = {"bin": ctx.index, "g_range": [lo, hi], "colour_edges": list(EXCESS_COLOURS),
-           "stars": [int((cell == c).sum()) for c in range(n_cells)], "windows_dropped": windows}
+           "stars": [int((cell == c).sum()) for c in range(n_cells)], "windows_dropped": windows,
+           "t_range": t_range, "settle": settle, "min_epochs": min_epochs}
     for name, removed in (("raw", False), ("drift_removed", True)):
         acc = slow.empty(n_cells)
         tm = np.where(m, t, np.nanmedian(np.where(m, t, np.nan)))

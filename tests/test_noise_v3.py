@@ -228,3 +228,39 @@ def test_study_124_field_refit_run_reads_its_own_epochs(monkeypatch):
         assert s.resources["partition"] == "genx" and s.resources["cpus_per_task"] == 1
     assert sum(s.count for s in run.stages) == 52
     validate_run(run)
+
+
+def test_period_mask():
+    """A period keeps its own epochs and drops the settling days after each decontamination."""
+    from gaia_asteroseismology.tasks.noise_v3 import DECONTAMINATION_DAYS, period_mask
+    t = np.array([1700.0, 1726.5, 1730.0, 1978.9, 1980.0, 2426.0, 2500.0])
+    assert period_mask(t).all()
+    assert period_mask(t, "0,1979").tolist() == [True, True, True, True, False, False, False]
+    assert period_mask(t, "0,1979", 3.0).tolist() == [True, False, True, True, False, False, False]
+    assert period_mask(t, "", 3.0).tolist() == [True, False, True, True, False, False, True]
+    assert DECONTAMINATION_DAYS == (1726.0, 1979.0, 2425.0)
+
+
+def test_periods_run(monkeypatch):
+    """The periods refit: three periods of quiet fits and excess curves, and injections in the first."""
+    import importlib.util
+    from pathlib import Path
+
+    from gaia_asteroseismology.tasks import validate_run
+    monkeypatch.setenv("STUDY124_RUN", "noise-refit-periods")
+    spec = importlib.util.spec_from_file_location("s124", Path(__file__).parent.parent / "studies" /
+                                                  "124_giants_white_noise.py")
+    s124 = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(s124)
+    run = s124.run()
+    st = {s.name: s for s in run.stages}
+    assert run.name == "dr4-noise-refit-periods-v0"
+    assert list(st) == ["quiet-p1", "quiet-p2", "quiet-p3", "excess-p1", "excess-p2", "excess-p3", "inject-p1"]
+    for s in run.stages:
+        assert s.config["epochs"] == "dr4-noise-refit-fov-v0/quiet-epochs/epochs.npz"
+        assert s.config["settle"] == 3.0 and s.config["min_epochs"] == 8 and s.config["t_range"]
+        assert s.depends_on == ()
+        assert s.resources["partition"] == "genx" and s.resources["cpus_per_task"] == 1
+    assert st["inject-p1"].config["inject"] is True and st["inject-p1"].config["replicas"] == 1
+    assert sum(s.count for s in run.stages) == 70
+    validate_run(run)

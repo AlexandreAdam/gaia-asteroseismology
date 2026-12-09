@@ -417,6 +417,22 @@ only half the pairs saying nothing about τ_o and each given the average varianc
 * Next if the offset wanders: the cross-field against same-field slow rise in the pairs (a wandering offset lifts
   only the same-field pairs), and an offset per star per year or per season in the star model.
 
+## The noise by mission period (planned 2026-12-09)
+
+The instrument-events note (`notes/dr4_book/instrument_events.pdf`) found that the noise falls with mission time: the
+common drift's daily rms is 0.58 / 0.28 / 0.08 / 0.07 ppt across the periods split at the decontaminations, and the per-star
+excess at G 12.5–12.9 falls by 2–3× from the first period to the third. A noise that falls with time looks like a drift to a
+stationary model. Alexandre: "Yes, plan it".
+
+Decision: refit the quiet stars' v3 model separately in each period (`dr4-noise-refit-periods-v0`), with
+`noise_v3.period_mask(t, t_range, settle)` (decontaminations at days 1726, 1979, 2425 since 2010.0; 3 settling days dropped)
+and `min_epochs` 8 (median epochs per star: 9, 21, 55). The excess estimator runs on the same stars, so the drift
+discrepancy (likelihood 0.52 against excess 0.21 at G 12.0–12.5) is tested within each period.
+
+First look (laptop, G 12.5–12.9): the drift within p3 is 0.70 ppt² per 1000 d, about the full mission's, so the
+non-stationarity does not explain the drift away; within p1 it is 13, the year's own decline. If p3's parts hold, the star
+likelihood takes the p3 noise with a per-period scale for p1 and p2 (the simplest of the note's three treatments).
+
 ## Open questions
 
 - **ψ in DR4's epoch photometry**: which convention (position angle of the scan direction, ICRS, east of north?).

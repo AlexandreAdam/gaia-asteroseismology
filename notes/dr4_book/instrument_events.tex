@@ -1,0 +1,170 @@
+% Gaia's instrument events and the noise in DR4's epoch photometry (2026-12-09; Alexandre: "make a document so I can
+% read it"). Standalone: latexmk -pdf instrument_events.tex in notes/dr4_book. Figures and numbers from study 124
+% (python studies/124_giants_white_noise.py instrument-events: evt01, evt02, numbers evt); references from the
+% literature review (literature_calibration.bib).
+\documentclass[11pt]{report}
+\input{../common/preamble.tex}
+\usepackage[round]{natbib}
+\graphicspath{{../../figures/}}
+\input{../numbers.tex}
+\renewcommand{\thesection}{\arabic{section}}
+
+\title{Gaia's instrument events and the noise in DR4's epoch photometry}
+\author{Study 124, for Alexandre Adam}
+\date{2026-12-09}
+
+\begin{document}
+\maketitle
+
+\paragraph{Why this note.} Two clues: in its first year Gaia's optics iced up and had to be heated to sublimate the ice,
+and Gaia suffered from stray light. Our noise model fits each term as if the noise were the same throughout the
+mission. This note puts together what the literature review found on Gaia's events, adds what it did not cover, and
+gives two measurements made today on our quiet stars. The first answer is clear: \textbf{the noise is not the same
+throughout the mission}. It is several times larger before the second decontamination (June 2015) than after the third
+(August 2016). DR4's event log (ESA, GAIA-PO-UG-UB-JP-085, about 3500 rows) is not yet downloaded. The tests that need
+it are listed at the end.
+
+\section{How Gaia measures a star's flux, in brief}
+Gaia spins once every 6\,h. Two telescopes, 106.5$^\circ$ apart on the sky, share one focal plane, so a star crosses it
+twice in a row, 106.5\,min apart: first in the \emph{preceding} field of view, then in the \emph{following} one. It
+crosses nine astrometric-field (AF) CCDs read in step with the image's motion. Each CCD reads a small window around the
+star: 2D for $G\le13$, 1D (summed across the scan) for fainter stars. Bright stars are read with shorter exposures
+(\emph{gates}), chosen on board from a rough magnitude. A transit's flux is the weighted mean of the nine CCDs, and its
+error their scatter over $\sqrt{n}$.
+
+The flux is then calibrated. A \emph{large-scale} calibration is solved about once a day (about 4 revolutions) for each
+field of view, CCD row, gate and window type. A \emph{small-scale} calibration follows slower changes, in six time
+periods (``scopes'') over the mission. The PSF is fitted each revolution and smoothed over about 40 revolutions, 10 days,
+so it lags fast changes \citep[Sect.~5.4.1]{GDR4Doc}; \citep[Sects.~4--5]{Rowell2026}. Anything that changes the
+instrument faster than the calibration follows, or differently for one star than for the reference stars, leaves noise
+in the epochs.
+
+\section{The events}
+\begin{center}
+\small
+\begin{tabular}{@{}p{0.2\textwidth}p{0.22\textwidth}p{0.5\textwidth}@{}}
+\toprule
+event & when (DR4's span: 2014-07-25 to 2020-01-20) & what it does to the photometry \\
+\midrule
+water ice on the optics & built up from launch, fastest in the first year & dims the AF throughput, by about 0.1\,mag by
+mid-2016, more for blue stars \citep[Sect.~4.2.1]{Prusti2016}; more in the following field up to the second
+decontamination \citep[Fig.~8]{Riello2018}; before the last, the preceding field lost about 0.2\,mag
+\citep[Sect.~4.1]{Riello2021} \\
+decontaminations (heating) & 2014-09-23, 2015-06-03, 2016-08-22 & removes the ice: a jump in throughput; the payload is
+below nominal until it is back in thermal equilibrium \citep[Sect.~3]{Riello2018}; EDR3 dropped $G$ epochs for about
+3\,d after each \citep[Tables~D.1--D.2]{Riello2021} \\
+refocuses & 2014-10-24 (following field), 2015-08-03 (preceding), 2017-07-11 and 2018-12-03 (both) & the PSF changes
+at once; the one-field refocuses change one telescope's calibration only \citep[Sect.~6.4]{Prusti2016};
+\citep[Table~1.13]{GDR4Doc} \\
+safe modes & 2017-06-05, 2018-02-18 & observations stop; the payload cools and warms again \citep[Table~1.13]{GDR4Doc}\\
+VPU7 switched off & 2018-06-17 & one video processing unit, which runs one CCD row's on-board detection
+\citep[Table~1.13]{GDR4Doc} \\
+the ecliptic-pole scanning & the first four weeks, to 2014-08-22 & a special scanning law; the raw drift then was
+2.3\,mmag a day \citep[Sect.~5.5]{Riello2018} \\
+micrometeoroid hits & about twice a week & small, sudden attitude changes \citep[Table~1.13]{GDR4Doc}; dated only in the
+event log \\
+gaps & 485 ``AGIS gap'' and 145 ``AstroCalibration problem'' rows for photometry & DR4's \code{gaia\_gap} table, each
+with field of view, CCD row, window type and gate \citep[Sect.~25.5.3]{GDR4Doc} \\
+stray light & all mission, with the spin and the season & see below \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+\paragraph{Stray light: not in the review.} The literature review did not cover it; this paragraph is from general
+knowledge and is to be checked against the sources (the mission paper, \citealt{Prusti2016}, has a section on it). Light
+from the Sun reaches the focal plane around the edges of the sunshield and off fibres that stick out of it, and bright
+sky sources add their own. It raises the background under every window, in a pattern that repeats with the 6\,h spin
+and changes slowly with the Sun's direction over the year, and differently in the two fields of view. The background is
+modelled and subtracted per CCD. For our stars ($G<13.5$) the background is a small part of the window's light, so stray
+light should matter mostly through errors in the background model, more for the fainter, 1D-window stars. If it
+mattered, the noise would depend on the spin phase and the season, which the scan angle and the time of year can test.
+
+\section{What we found today}
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=\textwidth]{evt01_events_timeline}
+\caption{evt01, the flux of all quiet stars together, day by day (grey) and smoothed (blue): the common drift the
+instrument fit removes from every star. Lines, Gaia's events; shaded, our dimming windows (already taken out).}
+\label{fig:evt01}
+\end{figure}
+
+\paragraph{The common drift (Figure~\ref{fig:evt01}).} Its day-to-day rms is \evtDriftRmsA\,ppt before the first
+decontamination, \evtDriftRmsB\,ppt between the first and the second, then \evtDriftRmsC\,ppt and \evtDriftRmsD\,ppt
+after. Each day's value is known to \evtDriftErr\,ppt. The calibration followed the instrument much less well while the
+ice was growing fastest. The common drift is removed from every star before our fits, so this part does no harm; but if
+the calibration missed the instrument's changes for all stars at once, it likely missed them for each star too.
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=\textwidth]{evt02_noise_by_period}
+\caption{evt02, the evolved quiet stars' excess beyond Gaia's errors against the time between two epochs, with each
+period's epochs alone: before the second decontamination (red), between the second and the third (orange), after the
+third (blue). The common drift and the dimming windows are taken out, and the 3 days after each decontamination.}
+\label{fig:evt02}
+\end{figure}
+
+\paragraph{Each star's own noise (Figure~\ref{fig:evt02}).} The same estimator as the giants' excess curves, on the same
+evolved quiet stars as the refit, with each period's epochs alone:
+\begin{center}
+\small
+\begin{tabular}{@{}lccc@{}}
+\toprule
+excess per pair [ppt$^2$], $G$ 12.5--12.9 & at 0.1--1\,d & at 30--100\,d & at 100--300\,d \\
+\midrule
+before the 2nd decontamination & \evtGCPAShort & \evtGCPAMonth & \evtGCPALong \\
+2nd to 3rd decontamination & \evtGCPBShort & \evtGCPBMonth & \evtGCPBLong \\
+after the 3rd & \evtGCPCShort & \evtGCPCMonth & \evtGCPCLong \\
+after the 3rd, its first 450\,d only & \evtGCPDShort & \evtGCPDMonth & \evtGCPDLong \\
+\midrule
+$G$ 12--12.5: before / between / after & \evtGBPAShort{} / \evtGBPBShort{} / \evtGBPCShort &
+\evtGBPAMonth{} / \evtGBPBMonth{} / \evtGBPCMonth & \evtGBPALong{} / \evtGBPBLong{} / \evtGBPCLong \\
+$G$ 11.6--12: before / between / after & \evtGAPAShort{} / \evtGAPBShort{} / \evtGAPCShort &
+\evtGAPAMonth{} / \evtGAPBMonth{} / \evtGAPCMonth & \evtGAPALong{} / \evtGAPBLong{} / \evtGAPCLong \\
+\bottomrule
+\end{tabular}
+\end{center}
+At every lag the noise falls from the first period to the last: by about half at short lags at $G$ 12--12.9, and more
+at long lags. The last row of the upper block takes the third period's first 450 days, as long as the middle period: it
+matches the whole third period, so the drop is not an effect of how long each period is. At $G$ 11.6--12, where the
+$G\approx11$ feature dominates the short lags, the fall is smaller.
+
+\section{What it means for the noise model}
+\begin{itemize}
+\item \textbf{The noise depends on mission time.} The white excess and the weeks term are both larger before mid-2016.
+The model fits one value of each over the whole mission, an average weighted by where the pairs fall.
+\item \textbf{Part of the ``drift'' may be this.} A pair more than about two years apart must have one epoch in the first
+two years, when the noise was larger, while a pair a day apart can fall anywhere. A variance that falls with mission time
+therefore grows with the lag, and a term linear in the lag takes it. Within the third period alone the excess still
+rises with the lag (to \evtGCPCLong\,ppt$^2$ at 100--300\,d from \evtGCPCShort{} at a day, $G$ 12.5--12.9), so some slow
+term is real, but the drift we fitted over the whole mission is likely too large.
+\item \textbf{It may be why the two estimators of the drift disagree.} The giants' estimator weights each pair by its
+expected variance and drops large-error epochs; the pair likelihood keeps them and gives the large differences to its
+heavy tails. Where the noisy period falls in each changes the drift each finds. This is a hypothesis: the refit with
+periods (below) tests it.
+\item \textbf{The fields of view.} The ice and the refocuses affected the two telescopes differently, so a star's offset
+between them may change at the decontaminations and the one-field refocuses. The run now going
+(\code{dr4-noise-refit-fov-v0}) measures each star's offset year by year.
+\item \textbf{The dimming windows} fall in the first weeks and before the first two decontaminations, where the ice
+grew fastest (the review's reading); the bright window of 2017 follows the 2017-07-11 refocus by eight weeks.
+\end{itemize}
+
+\paragraph{Three ways to treat it.} (i) Fit the noise terms per period, two or three periods split at the
+decontaminations: the white excess and the weeks term then follow the mission, and the drift is measured within
+periods. (ii) Drop the first period, about the first eleven months: simplest, at the cost of a sixth of the epochs.
+(iii) Let the epoch's variance scale with the common drift's local scatter, a continuous version of (i). We recommend
+testing (i) first: the refit v3 with its terms per period, and the drift within the third period alone against the
+giants' excess estimator on the same epochs.
+
+\section{What the event log and \code{gaia\_gap} would add}
+\begin{itemize}
+\item The micrometeoroid hits and the smaller events, dated: are the large-error runs of the $G\approx11$ feature, and
+the steps in single stars, near them?
+\item The gaps per field of view, CCD row, window type and gate: do our dimming windows and the large-error transits fall
+in them?
+\item The exact times of the decontaminations, refocuses and safe modes, and the periods of thermal recovery after them:
+to set the periods' edges and the epochs to drop.
+\end{itemize}
+
+\bibliographystyle{plainnat}
+\bibliography{literature_calibration}
+\end{document}

@@ -60,6 +60,8 @@ Usage:
     gaia-seismo-jobs submit dr4-noise-refit-v2 --context --resources
     STUDY124_RUN=noise-refit-fov gaia-seismo-jobs plan studies/124_giants_white_noise.py --machine rusty  # fields
     gaia-seismo-jobs submit dr4-noise-refit-fov-v0 --context --resources
+    STUDY124_RUN=noise-refit-periods gaia-seismo-jobs plan studies/124_giants_white_noise.py --machine rusty  # periods
+    gaia-seismo-jobs submit dr4-noise-refit-periods-v0 --context --resources   # after the fov run's quiet-epochs
     GAIA_SEISMO_ROOT=~/ceph/gaia-seismo python studies/124_giants_white_noise.py ccd-sample-fetch --part 0 --parts 2
                                                        # login node, tmux; and part 1 (inputs: the runs on ceph)
     python studies/124_giants_white_noise.py transit-flags-figures    # tfl01-tfl03 from dr4-transit-flags-v0
@@ -67,6 +69,7 @@ Usage:
     python studies/124_giants_white_noise.py slow-excess-figures      # sxg01-sxg05 from dr4-slow-excess-v1 (else v0)
     python studies/124_giants_white_noise.py noise-model-concept      # nmt01-nmt02: the model's terms, what a giant adds
     python studies/124_giants_white_noise.py noise-refit-v3-figures   # nrv01-nrv02: the refit v3 read in full
+    python studies/124_giants_white_noise.py instrument-events        # evt01: the common drift and Gaia's events
     python studies/124_giants_white_noise.py noise-scale-figures      # nsc01, nsc02 from dr4-noise-scale-v0
     python studies/124_giants_white_noise.py noise-model-figures      # nsc04, nsc05: the forms compared
     python studies/124_giants_white_noise.py six-hour                 # nsc06: each field's scale from the 6 h pairs
@@ -120,7 +123,13 @@ excess and shared part, fitted on evolved quiet stars (10 G bins, a colour check
 
 **The quiet refit on known fields** (``noise_refit_fov_run``, ``STUDY124_RUN=noise-refit-fov``,
 ``dr4-noise-refit-fov-v0``): the quiet stages again, on a quiet epochs file that keeps each transit's field of view
-(half the pairs had guessed it as p_× = ½), with the year-by-year field offsets. 6 genx jobs, 37 tasks.
+(half the pairs had guessed it as p_× = ½), with the year-by-year field offsets, the large-error cut at G 10.8–12.5 and
+the drift's test (the giants' excess estimator on the same quiet stars). 8 genx jobs, 52 tasks.
+
+**The quiet refit per period** (``noise_refit_periods_run``, ``STUDY124_RUN=noise-refit-periods``,
+``dr4-noise-refit-periods-v0``; note ``notes/dr4_book/instrument_events``): the quiet stages again on each period of
+the mission between the decontaminations, since the noise is several times larger before 2016-08-22; with the excess
+estimator per period and injections in the first. 7 genx jobs, 70 tasks.
 """
 from __future__ import annotations
 
@@ -195,6 +204,8 @@ def run(local: bool = False):
         return noise_refit_v3_run(local)
     if os.environ.get("STUDY124_RUN") == "noise-refit-fov":
         return noise_refit_fov_run(local)
+    if os.environ.get("STUDY124_RUN") == "noise-refit-periods":
+        return noise_refit_periods_run(local)
     if os.environ.get("STUDY124_RUN") == "noise-parts-quiet":
         return noise_parts_quiet_run()
     if os.environ.get("STUDY124_RUN") == "noise-parts-rerun":
@@ -1739,6 +1750,59 @@ V3_GIANTS_MEM, V3_GIANTS_TIME = "6G", "02:00:00"   # 32 pair files (~30 MB each)
 NOISE_REFIT_FOV = "dr4-noise-refit-fov-v0"   # the quiet refit v3 on DR4's known fields of view (2026-12-09)
 CUT_G = "10.8,11.0,11.25,11.6,12.0,12.5"     # the large-error cut's bins: the G ≈ 11 feature and a control
 FOV_EXCESS_TIME = "00:30:00"                 # the quiet excess: 6 s a bin on the laptop
+NOISE_REFIT_PERIODS = "dr4-noise-refit-periods-v0"   # the quiet refit v3 per period of the mission (2026-12-09)
+MISSION_PERIODS = (("p1", "0,1979"),        # to the 2nd decontamination (2015-06-03), the 1st's settling dropped
+                   ("p2", "1979,2425"),     # 2nd to 3rd (2016-08-22)
+                   ("p3", "2425,4000"))     # after the 3rd [TCB days since 2010.0]
+PERIOD_SETTLE, PERIOD_MIN_EPOCHS = 3.0, 8   # days dropped after each decontamination; a star's epochs in a period
+
+
+def noise_refit_periods_run(local: bool = False):
+    """The quiet refit v3 per period of the mission (``NOISE_REFIT_PERIODS``; ``STUDY124_RUN=noise-refit-periods``;
+    Alexandre, 2026-12-09: "Plan a refit with the noise terms split at the decontaminations?", "Yes, plan it"; note
+    ``notes/dr4_book/instrument_events``). Each star's noise is several times larger before the decontamination of
+    2016-08-22 than after it (evt02), and pairs years apart must reach into the noisy first years: a variance falling with
+    mission time looks like a drift. Here every quiet stage is fitted on one period's epochs alone (``t_range``,
+    ``tasks.noise_v3.period_mask``), the 3 days after each decontamination dropped, on the known-field run's quiet
+    epochs (``NOISE_REFIT_FOV``: submit after its ``quiet-epochs`` has finished).
+
+    ==============  ======================  =================================================================
+    stage           task                    what it does
+    ==============  ======================  =================================================================
+    quiet-p1/p2/p3  noise-v3-quiet          ``noise_refit_v3_run``'s 10 G bins on the epochs of one period:
+                                            to 2015-06-03 (median 9 epochs a star), to 2016-08-22 (21), after
+                                            (55); stars with at least 8
+    excess-p1/p2/p3 noise-v3-quiet-excess   the same stars and periods through the giants' excess estimator
+    inject-p1       noise-v3-quiet          injections at the first period's times and errors: can a span of
+                                            ten months measure the weeks term and the drift?
+    ==============  ======================  =================================================================
+
+    7 genx jobs, 70 tasks of 1 core (4 GB): quiet 30 (2 h), excess 30 (30 min), injections 10 (1 h). Worst 85
+    core-hours, expected ~15 (the periods hold fewer pairs than the whole mission); about 1 h of wall time. On ceph ~70
+    small JSON, no new epochs file. **Read** (fixed before the data): per G bin, s, j, κ_W, ℓ_W and the drift in each
+    period with their bootstrap errors, and held-out var u within each period; the drift of p3 alone against the whole
+    mission's (``dr4-noise-refit-fov-v0``) and against the excess estimator's p3 drift: if the two estimators agree
+    within a period, the mission's drift and their disagreement came from the noise changing with time; κ_W and the
+    white excess against period (p1 > p2 > p3, as evt02); the injections recover p1's terms within their errors."""
+    from gaia_asteroseismology.tasks import Run, Stage
+    fov = noise_refit_fov_run(local)
+    main = next(s for s in fov.stages if s.name == "quiet")
+    inject = next(s for s in fov.stages if s.name == "quiet-inject")
+    excess = next(s for s in fov.stages if s.name == "quiet-excess")
+    period = {"settle": PERIOD_SETTLE, "min_epochs": PERIOD_MIN_EPOCHS}
+    stages = []
+    for tag, rng in MISSION_PERIODS:
+        stages.append(Stage(f"quiet-{tag}", main.task, {**main.config, **period, "t_range": rng}, main.count,
+                            main.resources))
+    for tag, rng in MISSION_PERIODS:
+        stages.append(Stage(f"excess-{tag}", excess.task, {**excess.config, **period, "t_range": rng}, excess.count,
+                            excess.resources))
+    rng = dict(MISSION_PERIODS)["p1"]
+    stages.append(Stage("inject-p1", inject.task, {**inject.config, **period, "t_range": rng, "replicas": 1},
+                        1 if local else main.count, inject.resources))
+    return Run(NOISE_REFIT_PERIODS, tuple(stages),
+               description="Study 124: the quiet noise refit v3 per period of the mission, split at the "
+                           "decontaminations, with the excess estimator and injections")
 FOV_EPOCHS_MEM, FOV_EPOCHS_TIME = "16G", "00:30:00"   # laptop: 50 of the 256 clean files, 48 588 stars, in 17 s and
                                                       # a 0.46 GB file; all 256: ~2.4 GB, ~1.5 min of work
 
@@ -2091,6 +2155,136 @@ def noise_refit_v3_figures(write: bool = True) -> dict:
                                            c["parts"][c["main"]]["s"] > 0.99 * np.exp(2.0) for c in cells))
     if write:
         support.replace_numbers("nrv", nums)
+    return nums
+
+# Gaia's instrument events in DR4's span, from the literature review (notes/dr4_book/literature_calibration.tex,
+# "A drift common to all stars, and the known events": Prusti et al. 2016; the DR4 documentation, Table 1.13)
+GAIA_EVENTS = (("decontamination", ("2014-09-23", "2015-06-03", "2016-08-22")),
+               ("refocus", ("2014-10-24", "2015-08-03", "2017-07-11", "2018-12-03")),
+               ("safe mode", ("2017-06-05", "2018-02-18")),
+               ("VPU7 off", ("2018-06-17",)),
+               ("end of the ecliptic-pole scanning", ("2014-08-22",)))
+DIMMING_WINDOWS = ((6874, 6880), (6898, 6902), (6912, 6924), (7124, 7126), (7150, 7156))   # BJD − 2 450 000
+BRIGHT_WINDOW = (8001, 8011)
+
+
+def _bjd_of_date(date: str) -> float:
+    """A calendar date (UTC midnight) as BJD − 2 450 000, to the day (the light-travel time is minutes)."""
+    from datetime import datetime
+    d = datetime.fromisoformat(date) - datetime(2000, 1, 1, 12)
+    return 2451545.0 + d.days + d.seconds / 86400 - 2450000.0
+
+
+def instrument_events_figure(write: bool = True):
+    """evt01 (the note ``notes/dr4_book/instrument_events.tex``; Alexandre, 2026-12-09: "make a document so I can read
+    it"): the quiet stars' common drift in 1-day bins (``REFIT_INSTRUMENT``, the dimming windows already taken out),
+    a 15-day running median over it, Gaia's events of the literature review as lines and our dimming windows shaded."""
+    import matplotlib.pyplot as plt
+
+    from gaia_asteroseismology.star_inference.instrument_fit import InstrumentFit
+    m = InstrumentFit.from_npz(support.DATA / "runs" / REFIT_INSTRUMENT)
+    e = np.asarray(m.drift_edges, float)
+    t, d = ps.bjd(0.5 * (e[1:] + e[:-1])), 1e3 * np.asarray(m.drift, float)
+    ok = np.isfinite(d)
+    run = np.array([np.median(d[ok][max(0, i - 7):i + 8]) for i in range(ok.sum())])
+    styles = {"decontamination": (ps.COLOURS[3], "-"), "refocus": (ps.COLOURS[1], "--"),
+              "safe mode": (ps.COLOURS[4], ":"), "VPU7 off": (ps.COLOURS[5], "-."),
+              "end of the ecliptic-pole scanning": (ps.COLOURS[2], "-")}
+    with ps.style():
+        fig, ax = plt.subplots(figsize=(ps.WIDTH, 3.4))
+        for a, b in DIMMING_WINDOWS:
+            ax.axvspan(a, b, color="0.8", lw=0, zorder=0)
+        ax.axvspan(*BRIGHT_WINDOW, color="#ffd27f", lw=0, zorder=0)
+        ax.plot(t[ok], d[ok], ".", ms=2, color="0.55", zorder=1)
+        ax.plot(t[ok], run, "-", lw=1.6, color=ps.COLOURS[0], zorder=2, label="common drift, 15-day median")
+        for kind, dates in GAIA_EVENTS:
+            c, ls = styles[kind]
+            for i, date in enumerate(dates):
+                ax.axvline(_bjd_of_date(date), color=c, ls=ls, lw=1.6, label=kind if i == 0 else None, zorder=3)
+        ax.set_ylim(-0.6, 0.6)
+        ax.set_ylabel("Flux of all quiet stars [ppt]")
+        ps.time_axis(ax)
+        ax.legend(fontsize=9, loc="upper center", bbox_to_anchor=(0.5, -0.28), ncol=3)
+        ps.save(fig, "evt01_events_timeline.pdf", write)
+    return instrument_periods(write)
+
+
+EVT_PERIODS = (("before the 2nd decontamination", None, "2015-06-03"),
+               ("2nd to 3rd decontamination", "2015-06-03", "2016-08-22"),
+               ("after the 3rd decontamination", "2016-08-22", None),
+               ("after the 3rd, first 450 d", "2016-08-22", 450))   # the middle period's length: a span control
+EVT_G = ((11.6, 12.0), (12.0, 12.5), (12.5, 12.9))
+EVT_SETTLE = 3.0      # days dropped after each decontamination (EDR3's practice, about 12 revolutions)
+
+
+def instrument_periods(write: bool = True) -> dict:
+    """evt02 and numbers ``evt``: the noise before, between and after the decontaminations. The common drift's
+    day-to-day rms in each period (``REFIT_INSTRUMENT``), and the evolved quiet stars' excess by lag (the giants'
+    estimator, ``observations.slow_excess``, on the campaign's quiet epochs, the drift and the dimming windows taken out)
+    with each period's epochs alone, in three G bins."""
+    import matplotlib.pyplot as plt
+
+    from gaia_asteroseismology.observations.common_dimming import in_common_windows
+    from gaia_asteroseismology.star_inference.instrument_fit import InstrumentFit
+    from gaia_asteroseismology.tasks.noise_v3 import quiet_rows
+    from gaia_asteroseismology.tasks.slow_excess import subsets
+    runs = support.DATA / "runs"
+    nums = {}
+    m = InstrumentFit.from_npz(runs / REFIT_INSTRUMENT)
+    e = np.asarray(m.drift_edges, float)
+    td, d = 0.5 * (e[1:] + e[:-1]), 1e3 * np.asarray(m.drift, float)
+    day = {k: _bjd_of_date(k) - float(ps.bjd(0.0)) for k in ("2014-09-23", "2015-06-03", "2016-08-22")}
+    for w, (a, b) in zip("ABCD", ((-1e9, day["2014-09-23"]), (day["2014-09-23"], day["2015-06-03"]),
+                                   (day["2015-06-03"], day["2016-08-22"]), (day["2016-08-22"], 1e9)), strict=True):
+        sel = (td >= a) & (td < b) & np.isfinite(d)
+        nums[f"evtDriftRms{w}"] = f"{np.std(d[sel]):.2f}"
+    nums["evtDriftErr"] = f"{np.nanmedian(1e3 * np.asarray(m.drift_error, float)):.2f}"
+    drift = m.drift_curve()
+
+    def period(name, a, b):
+        lo = -1e9 if a is None else day[a] + EVT_SETTLE
+        hi = 1e9 if b is None else (lo + b if isinstance(b, (int, float)) else day[b])
+        return lo, hi
+    lag = np.sqrt(slow.LAG_EDGES[1:] * slow.LAG_EDGES[:-1])
+    curves = {}
+    with np.load(runs / QUIET_EPOCHS.removeprefix("runs/")) as f:
+        for g in EVT_G:
+            rows = quiet_rows(f, runs / f"{QUIET_FLAGS}/merge", runs / QUIET_SOURCES, *g, 1.8, -10.0)
+            sid = np.asarray(f["source_id"])[rows]
+            y, s, mk, t = (np.asarray(f[k][rows]) for k in ("y", "sigma", "mask", "t"))
+            mk = mk.astype(bool) & ~in_common_windows(np.where(mk, t, 0.0), "dr4-w1")
+            y = y - np.asarray(drift(np.where(mk, t, day["2015-06-03"]).ravel(), np.zeros(t.size, int))).reshape(t.shape)
+            for k, (name, a, b) in enumerate(EVT_PERIODS):
+                lo, hi = period(name, a, b)
+                w = mk & (t >= lo) & (t < hi)
+                keep = w.sum(1) >= 10
+                acc = slow.empty(1)
+                slow.pair_sums(acc, t[keep], y[keep], s[keep], w[keep], np.zeros(keep.sum(), int), subsets(sid[keep]))
+                ex = slow.excess(acc)
+                curves[g, k] = (np.where(ex["pairs"][0, 0] > 200, ex["e"][0, 0], np.nan), ex["e_err"][0, 0])
+    with ps.style():
+        fig, axes = plt.subplots(1, len(EVT_G), figsize=(ps.WIDTH, 3.3), sharey=True)
+        for ax, g in zip(axes, EVT_G, strict=True):
+            for k, (name, *_) in enumerate(EVT_PERIODS[:3]):
+                c, err = curves[g, k]
+                ax.errorbar(lag, c, err, fmt="o-", ms=3, capsize=0, color=(ps.COLOURS[3], ps.COLOURS[2], ps.COLOURS[0])[k],
+                            label=name)
+            ax.set_xscale("log")
+            ax.set_title(f"$G$ {g[0]:g}--{g[1]:g}", fontsize=11)
+        fig.supxlabel("Time between the two epochs [d]", fontsize=13)
+        axes[0].set_ylabel("Excess per pair [ppt$^2$]")
+        axes[0].set_ylim(0, None)
+        axes[0].legend(fontsize=8, loc="upper left")
+        ps.save(fig, "evt02_noise_by_period.pdf", write)
+    for gi, g in enumerate(EVT_G):
+        for k in range(len(EVT_PERIODS)):
+            c = curves[g, k][0]
+            w = f"G{'ABC'[gi]}P{'ABCD'[k]}"
+            nums[f"evt{w}Short"] = f"{np.nanmean(c[1:3]):.2f}"          # 0.1–1 d
+            nums[f"evt{w}Month"] = f"{c[6]:.2f}"                          # 30–100 d
+            nums[f"evt{w}Long"] = f"{c[7]:.2f}" if np.isfinite(c[7]) else "--"   # 100–300 d
+    if write:
+        support.replace_numbers("evt", nums)
     return nums
 
 def slow_excess_load(root=None) -> dict:
@@ -5118,6 +5312,8 @@ if __name__ == "__main__":
         noise_model_concept_figures()
     elif sys.argv[1:2] == ["noise-refit-v3-figures"]:   # nrv01–02: the refit v3 read in full
         print(json.dumps(noise_refit_v3_figures(), indent=1))
+    elif sys.argv[1:2] == ["instrument-events"]:        # evt01: the common drift against Gaia's events
+        print(json.dumps(instrument_events_figure(), indent=1))
     elif sys.argv[1:2] == ["noise-refit-figures"]:     # nrf01–06: the noise model refitted in full, read
         print(json.dumps(noise_refit_figures(), indent=1))
     elif sys.argv[1:2] == ["noise-model-figures"]:
