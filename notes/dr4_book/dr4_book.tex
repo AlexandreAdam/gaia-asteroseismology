@@ -2963,11 +2963,12 @@ power sits below about 0.01\,$\mu$Hz; above 13, at 3--4 weeks, below about 0.05\
 the giants' spectrum, where it would otherwise be read as granulation.
 \end{itemize}
 
-\section{The slow term in the giants: star or instrument? (study 124, 2026-12-09, preliminary)}\label{sec:drb_slow_giants}
-\textbf{Preliminary.} The run \texttt{dr4-slow-excess-v0} measured the excess of Section~\ref{sec:drb_slow_origin} over
-\sxgStars{} giants of the pre-cut (\sxgPairsG$\times10^9$ pairs). Its means are sound; its error bars are not (a bug put
-every star in the same jackknife subset), so no errors are shown and the run will be repeated. Nothing below should
-change much, but the error bars will say which cells are noise.
+\section{The slow term in the giants: star or instrument? (study 124, 2026-12-09)}\label{sec:drb_slow_giants}
+The runs \texttt{dr4-slow-excess-v0} and \texttt{-v1} measured the excess of Section~\ref{sec:drb_slow_origin} over
+\sxgStars{} giants of the pre-cut (\sxgPairsG$\times10^9$ pairs). v0's error bars were void (a bug put every star in
+the same jackknife subset); v1, the same run with the subsets fixed, gives the same means and sound errors. They are
+small: a few thousandths of a ppt$^2$ per lag bin where the cells hold $10^5$ giants, a few hundredths in the sparse
+ones. Every difference read below is many times its error.
 
 \paragraph{The question.} Section~\ref{sec:drb_slow_origin} measured the slow term on quiet dwarfs and subgiants, which
 vary little themselves. In giants the same excess holds two things: the instrument's drift, which is the same for every
@@ -3062,17 +3063,23 @@ left out.}\label{fig:sxg05}
 \paragraph{The two slow terms} (sxg05). After its first few days (3--10\,d on, once a giant's own granulation has
 decorrelated) the slow part is the sum of two pieces, at every $G$:
 \begin{itemize}
-\item \textbf{a term of weeks}: it rises over 10--100\,d and levels off. $\kappa_W=$\,\sxgTermFKappaW\,ppt with a memory
-$\ell_W=$\,\sxgTermFEllW\,d at $G$ 12--12.5; \sxgTermAKappaW\,ppt and \sxgTermAEllW\,d at 9--10; the same within
-a few hundredths from $G$ 9 to 12.75. At 12.9--13 it jumps to \sxgTermIKappaW\,ppt with a shorter memory,
-\sxgTermIEllW\,d: the 1D windows make this term larger and faster; they do not create it.
+\item \textbf{a term of weeks}: it rises over 10--100\,d and levels off. $\kappa_W=$\,\sxgTermFKappaW\,$\pm$\,%
+\sxgTermFKappaWErr\,ppt with a memory $\ell_W=$\,\sxgTermFEllW\,$\pm$\,\sxgTermFEllWErr\,d at $G$ 12--12.5;
+\sxgTermAKappaW\,$\pm$\,\sxgTermAKappaWErr\,ppt and \sxgTermAEllW\,$\pm$\,\sxgTermAEllWErr\,d at 9--10; 0.3--0.4\,ppt
+from $G$ 9 to 12.75. At 12.9--13 it jumps to \sxgTermIKappaW\,$\pm$\,\sxgTermIKappaWErr\,ppt with a shorter memory,
+\sxgTermIEllW\,$\pm$\,\sxgTermIEllWErr\,d: the 1D windows make this term larger and faster; they do not create it.
 \item \textbf{a drift that does not level off}: the excess keeps growing in proportion to the lag up to the longest pairs,
-\sxgTermFDrift\,ppt$^2$ per 1000\,d at $G$ 12--12.5 (\sxgTermADrift{} at 9--10, \sxgTermIDrift{} at 12.9--13). An
+\sxgTermFDrift\,$\pm$\,\sxgTermFDriftErr\,ppt$^2$ per 1000\,d at $G$ 12--12.5 (\sxgTermADrift\,$\pm$\,%
+\sxgTermADriftErr{} at 9--10, \sxgTermIDrift\,$\pm$\,\sxgTermIDriftErr{} at 12.9--13). An
 exponential with a free memory runs to the longest allowed: the mission is too short to see it saturate. It acts like a
 random walk, a variance $2D\tau$.
 \end{itemize}
 The fit leaves residuals of a few thousandths of a ppt$^2$ (\sxgTermFRms{} at 12--12.5); one exponential leaves ten times
-more. This is what the quiet stars' ``creep over hundreds of days'' was: a weeks term and a drift added together look
+more. Against v1's errors the two terms are not the last word: $\chi^2$ is \sxgTermBChi{} on 2 degrees of freedom at
+$G$ 10--10.8 but \sxgTermFChi{} at 12--12.5 and \sxgTermIChi{} at 12.9--13 (the errors quoted are scaled up by
+$\sqrt{\chi^2/2}$). They describe the curves to a few per cent of the terms, not to the data's precision: the weeks
+term's shape may not be exactly exponential, and the bins next to the $G\approx11$ bump (\sxgTermDChi{} and
+\sxgTermEChi{}) carry its tail. This is what the quiet stars' ``creep over hundreds of days'' was: a weeks term and a drift added together look
 like one term of hundreds of days. It is also why two exponentials were degenerate in the v1 refit: neither term is an
 exponential of hundreds of days.
 
@@ -3122,8 +3129,294 @@ quiet stars.
 \item The refit (design \texttt{giants\_noise\_v2.md}, ``The refit v3'') models the slow part as a weeks term at every $G$
 plus a drift, adds a colour term beyond $BP-RP=1.6$, fitted on the low-luminosity giants, and a split by extinction or
 latitude.
-\item To confirm after the rerun: the error bars, the red-edge trend, and whether the cyan region holds at $G<11$.
+\item Still to settle: the red edge by latitude or extinction (the slow-excess cells have no latitude axis), and the
+quiet stars' drift, which the pair likelihood of the refit puts two to three times higher than the giants' excess
+curves do (Section~\ref{sec:drb_slow_origin}'s evolved stars; refit v3, partial, 2026-12-09).
 \end{itemize}
+
+\section{The noise model as it stands (study 124, 2026-12-09)}\label{sec:drb_noise_now}
+This section gathers in one place what the last sections found piece by piece: the terms of the noise model, the
+tests behind each, what we think each says about the instrument, and how a star's own variability could fool us. The
+numbers are from the refit v3 (\texttt{dr4-noise-refit-v2}, read part-way: \nmtHeldBins{} of its quiet bins outside
+$G\approx11$ and the step) and from the giants' excess (\texttt{dr4-slow-excess-v1}, Section~\ref{sec:drb_slow_giants}).
+
+\subsection*{The model, term by term}
+Two epochs of one star, $\tau$ apart, differ by $D=y_j-y_i$. The star's mean cancels; the rest is noise, with variance
+\begin{equation}
+\mathrm{Var}\,D = \underbrace{s(\sigma_i^2+\sigma_j^2)+2j^2}_{\text{white}}
++\underbrace{2\tau_o^2p_\times}_{\text{fields}}
++\underbrace{2\kappa_W^2\bigl(1-e^{-\tau/\ell_W}\bigr)}_{\text{weeks}}
++\underbrace{2D\tau}_{\text{drift}}
++\underbrace{(a^2+\kappa_r^2)(b_i+b_j)-2\kappa_r^2b_ib_je^{-\tau/\ell_r}(1-p_\times)}_{G\approx11\ \text{epochs}} ,
+\end{equation}
+fitted as a Student-t of $\nu$ degrees of freedom around it. Each term is a different way the instrument can move a
+star's flux, and each shows at a different $\tau$ (Figure~\ref{fig:nmt01}):
+\begin{center}
+\small
+\begin{tabular}{@{}p{0.15\textwidth}p{0.3\textwidth}p{0.2\textwidth}p{0.25\textwidth}@{}}
+\toprule
+term & what it is & how it shows & size at $G$ \nmtAG{} \\
+\midrule
+white, $s$, $j$ & new noise at every transit: Gaia's error $\sigma$, too small by $s$, plus a floor $j$ & the same at
+every $\tau$ & $s=$\,\nmtAS, $j=$\,\nmtAJ\,ppt; $\sigma=$\,\nmtASigma\,ppt \\
+fields, $\tau_o$ & an offset of each field of view, per star & only between the two fields; largest in the 1.8\,h
+pairs ($p_\times=1$) & \nmtATauo\,ppt \\
+weeks, $\kappa_W$, $\ell_W$ & a level that wanders and is forgotten after a few weeks & rises from days, levels off
+after $\sim$100\,d & \nmtAKappaw\,ppt, \nmtAEllw\,d \\
+drift, $D$ & a wander that never forgets, like a random walk & keeps growing with $\tau$, larger than the weeks term
+after a year or two & \nmtADrift\,ppt$^2$ per 1000\,d \\
+$G\approx11$, $a$, $\kappa_r$ & the transits whose CCDs disagree ($\sigma$ over twice the star's median, $b=1$): their
+own white excess, and a part they may share & only on those transits & $a=$\,\nmtAWhitebig\,ppt here; at $G$ 11--11.6
+it is most of their noise \\
+tails, $\nu$ & more large differences than a Gaussian & every $\tau$ & $\nu=$\,\nmtANu \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+\begin{figure}[htbp]
+\centering
+\drbFigure{1}{nmt01_terms_by_lag}
+\caption{nmt01, what each term adds to one epoch's variance (half of $\mathrm{Var}\,D$) against the time to the other
+epoch, stacked, at each bin's median published error, from the refit v3's evolved quiet stars. Left, $G$ \nmtAG;
+right, $G$ \nmtBG, past the window step. The step at 0.1\,d is the field offset: the 1.8\,h pairs are always in two
+fields.}\label{fig:nmt01}
+\end{figure}
+
+Read Figure~\ref{fig:nmt01} from the left. At hours, only the white part and the fields count: Gaia's error is less
+than half the noise. From a few days the weeks term grows and is complete by 100\,d. After that only the drift keeps
+growing; over the whole mission it adds about as much as the weeks term. Past $G=12.9$ (right) everything is larger and
+the weeks term doubles: the total per epoch at 5 years is \nmtBTotal\,ppt$^2$ against \nmtATotal.
+
+\subsection*{The tests behind it}
+\begin{center}
+\small
+\begin{tabular}{@{}p{0.24\textwidth}p{0.32\textwidth}p{0.36\textwidth}@{}}
+\toprule
+test & what it guards against & result \\
+\midrule
+held-out stars (half of each bin, never fitted) & a model that fits its own stars only & var\,$u$ \nmtHeldLo--\nmtHeldHi{}
+at every lag in \nmtHeldBins{} bins; not at $G$ 10.8--12.0 (\nmtTailLo--\nmtTailHi{} at 0.3--3\,d) nor 12.9--13.0
+(\nmtStepLo--\nmtStepHi{} at 0.3--10\,d) \\
+injections (\nmtInjections{} drawn under a known model at the stars' own times and errors) & a fit that cannot recover
+its terms & median error \nmtInjMedian\,\%, worst \nmtInjWorst\,\% \\
+the window step at $G=13$ (stt02, sxg03) & stars, whose populations change smoothly with $G$ & the weeks term doubles
+inside 12.9--13.0, in quiet stars and giants alike: the instrument \\
+dwarfs against subgiants at the same $G$ and colour (stt04) & spots and activity & dwarfs' slow part grows with colour,
+subgiants' does not: fit evolved stars only \\
+giants by luminosity (sxg01, sxg02) & a giant's own signal & below 120\,L$_\odot$ the slow rise is the quiet stars';
+above, the stars' own \\
+quiet stars against faint giants & a term that belongs to one kind of star & weeks term \nmtColourKappaLo--%
+\nmtColourKappaHi\,ppt (quiet) and \sxgTermFKappaW--\sxgTermGKappaW\,ppt (giants) at $G$ 12--12.9 \\
+colour (quiet stars in three colours) & a term tied to the star's spectrum & weeks term flat in colour; drift
+\nmtDriftBlue, \nmtDriftMid, \nmtDriftRed\,ppt$^2$ per 1000\,d from blue to red \\
+scan angle (stt03, sxg) & a term tied to the star's path across the focal plane & a fifth to a quarter of the slow
+part \\
+the common drift curve, removed first & the whole instrument's throughput & 0.04--0.05\,ppt$^2$ at the longest lags:
+small \\
+DR4's transit flags (Section~\ref{sec:drb_transit_flags}) & a cut that would remove the $G\approx11$ transits & no flag
+marks them \\
+binary and blend flags, held-out sky & companions, neighbours, fitting the test sky & flagged stars and DR4's held-out
+sky left out of every fit \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+\subsection*{What we think the model says about the instrument}
+\begin{itemize}
+\item \textbf{Gaia's published errors are too small} by a factor $\sqrt{s}\approx1.3$--1.5, with a floor of
+0.3--0.5\,ppt on top. The errors come from the scatter of a transit's nine CCDs; whatever moves all nine together is
+not in them.
+\item \textbf{Each field of view has its own offset} for a star, a few tenths of a ppt: the two telescopes'
+calibrations do not quite agree. The fits so far guessed each transit's field from its 106.5\,min partner and left half
+the pairs at $p_\times=\tfrac12$; DR4 records the field in every transit's identifier, and the refit on it
+(\texttt{dr4-noise-refit-fov-v0}) uses it for every pair. It also asks whether a star's offset holds over the mission,
+as the star model's fixed offset assumes: a first look at one bin says only part of it lasts a year.
+\item \textbf{The calibration wanders over weeks}, by about 0.4\,ppt, and twice that past $G=12.9$, where the windows
+change shape (2D to 1D). It is the same in every colour and every kind of star, so it is the instrument's, refreshed on a
+time of weeks.
+\item \textbf{A slower drift}, per star and growing over the whole mission, larger for redder stars and redder still
+in the giants beyond $BP-RP=1.6$: most likely the part of the calibration that depends on colour, as the instrument
+ages.
+\item \textbf{At $G\approx11$, some transits' CCDs disagree} (the configurations of that magnitude), with an excess of
+their own; no DR4 flag marks them. Its correlated part is not yet understood (below).
+\end{itemize}
+
+\begin{figure}[htbp]
+\centering
+\drbFigure{1}{nmt02_what_the_star_adds}
+\caption{nmt02, what a giant adds: the excess per epoch beyond Gaia's errors against lag ($G$ 11.6--12.75), by
+luminosity (left) and, below 120\,L$_\odot$, by colour (right). Luminosity lifts the curve where the star varies;
+colour lifts it at every lag and steepens it at the longest, where the star should not care about its
+colour.}\label{fig:nmt02}
+\end{figure}
+
+\subsection*{What a star could do to fool us, and the guards}
+The model is fitted on stars chosen not to vary, so the danger is a star that varies a little, in a way that looks
+like one of the instrument's terms. Each kind of variability has its own times, and each test above was built to
+catch one (Figure~\ref{fig:nmt02}):
+\begin{center}
+\small
+\begin{tabular}{@{}p{0.2\textwidth}p{0.17\textwidth}p{0.18\textwidth}p{0.37\textwidth}@{}}
+\toprule
+the star's variability & its times & could pass for & guard \\
+\midrule
+granulation, oscillations of giants & hours to days & white excess, the 1.8\,h fields & the giants' white part comes
+from 1.8\,h pairs, where their signal barely moves; their slow terms from lags $\ge3$\,d, after it has decorrelated
+(the excess estimator subtracts each star's own level) \\
+spots, rotation, activity (dwarfs) & days to weeks; cycles of years & the weeks term, the drift & evolved stars only;
+the dwarf--subgiant test; giants of 10--120\,L$_\odot$ agree with them \\
+the slow variability of luminous giants (long secondary periods, semi-regulars) & weeks to years & the weeks term, the
+drift & only giants below 120\,L$_\odot$, where the slow rise matches the quiet stars' \\
+binaries, eclipses, blends & any & tails, field offsets (a neighbour enters with the scan angle) & DR4's binary and
+blend flags; the Student-t; the scan-angle test \\
+dust and crowding in the plane & none of the star's own & the colour drift & the red-edge split by latitude
+(pending; the refit's giant cells could not measure it) \\
+a subset of stars at $G\approx11$ (double images, close pairs) & days & the $G\approx11$ term & not yet: the
+per-CCD sample is to tell \\
+\bottomrule
+\end{tabular}
+\end{center}
+One danger the tests do not close: the quiet stars were chosen as quiet. If any of that choice used their scatter, the
+fitted noise is biased low. The faint giants, chosen by luminosity and not by scatter, are the check: they agree on the
+weeks term. They do not on the drift, which is the open point below.
+
+\subsection*{What is not settled}
+\begin{itemize}
+\item \textbf{$G\approx11$}: no smooth term calibrates 10.8--12.0 at 0.3--3\,d (var\,$u$ up to 1.3); likely a subset of
+stars, the per-CCD sample to tell.
+\item \textbf{The weeks term's shape at the step}: at 12.9--13.0 the exponential rises too early (var\,$u$
+\nmtStepLo--\nmtStepHi{} at 0.3--10\,d); the giants' $\chi^2$ says the same at many $G$.
+\item \textbf{The drift's size}: 0.5--0.65\,ppt$^2$ per 1000\,d from the quiet stars' pair likelihood against
+0.18--0.23 from the giants' excess curves. The two estimators differ in which transits they keep (the excess estimator
+drops those with $\sigma$ over 1.5 times the median), in how they weight stars, and in the tails.
+\item \textbf{The red edge}: crowding or colour calibration, to be split by latitude or extinction.
+\item \textbf{The giants' pair likelihood} cannot set a giant's own variance apart (Section~\ref{sec:drb_slow_giants}'s
+estimator can): the giants' terms come from the excess curves.
+\end{itemize}
+
+\section{The refit v3: results (study 124, 2026-12-09)}\label{sec:drb_refit_v3}
+The refit v3 (\texttt{dr4-noise-refit-v2}; design \texttt{giants\_noise\_v2.md}, ``The refit v3'') has finished:
+all ten $G$ bins of evolved quiet stars, the colour check, \nrvInjections{} injections and the giants' \nrvGiantCells{}
+cells. The bootstraps of the two faintest bins had \nrvIBoot{} and \nrvJBoot{} of their 8 draws when fetched. This
+section gives what it found; Section~\ref{sec:drb_noise_now} puts the model in words.
+
+\subsection*{The terms by $G$}
+\begin{center}
+\small
+\begin{tabular}{@{}lcccccccc@{}}
+\toprule
+$G$ & $s$ & $j$ & $\tau_o$ & $\kappa_W$ & $\ell_W$ & drift & $a$ & $\nu$ \\
+ & & [ppt] & [ppt] & [ppt] & [d] & [ppt$^2$ per 1000\,d] & [ppt] & \\
+\midrule
+\nrvAG & \nrvAS & \nrvAJ & \nrvATauo & \nrvAKappaW\,$\pm$\,\nrvAKappaWErr & \nrvAEllW\,$\pm$\,\nrvAEllWErr & \nrvADrift\,$\pm$\,\nrvADriftErr & \nrvAA & \nrvANu \\
+\nrvBG & \nrvBS & \nrvBJ & \nrvBTauo & \nrvBKappaW\,$\pm$\,\nrvBKappaWErr & \nrvBEllW\,$\pm$\,\nrvBEllWErr & \nrvBDrift\,$\pm$\,\nrvBDriftErr & \nrvBA & \nrvBNu \\
+\nrvCG & \nrvCS & \nrvCJ & \nrvCTauo & \nrvCKappaW\,$\pm$\,\nrvCKappaWErr & \nrvCEllW\,$\pm$\,\nrvCEllWErr & \nrvCDrift\,$\pm$\,\nrvCDriftErr & \nrvCA & \nrvCNu \\
+\nrvDG & \nrvDS & \nrvDJ & \nrvDTauo & \nrvDKappaW\,$\pm$\,\nrvDKappaWErr & \nrvDEllW\,$\pm$\,\nrvDEllWErr & \nrvDDrift\,$\pm$\,\nrvDDriftErr & \nrvDA & \nrvDNu \\
+\nrvEG & \nrvES & \nrvEJ & \nrvETauo & \nrvEKappaW\,$\pm$\,\nrvEKappaWErr & \nrvEEllW\,$\pm$\,\nrvEEllWErr & \nrvEDrift\,$\pm$\,\nrvEDriftErr & \nrvEA & \nrvENu \\
+\nrvFG & \nrvFS & \nrvFJ & \nrvFTauo & \nrvFKappaW\,$\pm$\,\nrvFKappaWErr & \nrvFEllW\,$\pm$\,\nrvFEllWErr & \nrvFDrift\,$\pm$\,\nrvFDriftErr & \nrvFA & \nrvFNu \\
+\nrvGG & \nrvGS & \nrvGJ & \nrvGTauo & \nrvGKappaW\,$\pm$\,\nrvGKappaWErr & \nrvGEllW\,$\pm$\,\nrvGEllWErr & \nrvGDrift\,$\pm$\,\nrvGDriftErr & \nrvGA & \nrvGNu \\
+\nrvHG & \nrvHS & \nrvHJ & \nrvHTauo & \nrvHKappaW\,$\pm$\,\nrvHKappaWErr & \nrvHEllW\,$\pm$\,\nrvHEllWErr & \nrvHDrift\,$\pm$\,\nrvHDriftErr & \nrvHA & \nrvHNu \\
+\nrvIG & \nrvIS & \nrvIJ & \nrvITauo & \nrvIKappaW\,$\pm$\,\nrvIKappaWErr & \nrvIEllW\,$\pm$\,\nrvIEllWErr & \nrvIDrift\,$\pm$\,\nrvIDriftErr & \nrvIA & \nrvINu \\
+\nrvJG & \nrvJS & \nrvJJ & \nrvJTauo & \nrvJKappaW\,$\pm$\,\nrvJKappaWErr & \nrvJEllW\,$\pm$\,\nrvJEllWErr & \nrvJDrift\,$\pm$\,\nrvJDriftErr & \nrvJA & \nrvJNu \\
+\bottomrule
+\end{tabular}
+\end{center}
+The drift is $2D\tau$ at $\tau=1000$\,d, what it adds to a pair's variance; errors are the bootstrap's over stars.
+At $G$ 10.8--11.6 the main model is the one with the large-error epochs' shared part ($\kappa_r$, below).
+
+\begin{figure}[htbp]
+\centering
+\drbFigure{1}{nrv01_terms_against_g}
+\caption{nrv01, the weeks term's size (left) and time (right) and the drift (middle) against $G$: the evolved quiet
+stars' pair likelihood (filled) and the giants' excess curves below 120\,L$_\odot$ (open,
+Section~\ref{sec:drb_slow_giants}). Shaded, the $G\approx11$ feature; dotted, the window step at
+$G=13$.}\label{fig:nrv01}
+\end{figure}
+
+Figure~\ref{fig:nrv01} reads in three lines.
+\begin{itemize}
+\item \textbf{The weeks term is one thing in quiet stars and giants}: \nrvMidKappaLo--\nrvMidKappaHi\,ppt at $G$
+11.6--12.9 in quiet stars, a little less in the giants, and \nrvFaintKappaLo--\nrvFaintKappaHi\,ppt past the window
+step in both. Its time is \nrvMidEllLo--\nrvMidEllHi\,d (giants: two to four weeks too), except in the brightest
+bin (\nrvAEllW\,d) and at $G\approx11$, where it is longer and loosely measured.
+\item \textbf{The drift is not}: \nrvMidDriftLo--\nrvMidDriftHi\,ppt$^2$ per 1000\,d in quiet stars at $G$ 11.6--12.9,
+2--3 times the giants' at every $G$. It also steps up at $G=12.9$ (\nrvHDrift).
+\item \textbf{The white part} grows from $s=$\,\nrvAS{} at the bright end to \nrvDS{} at $G$ 11.25--11.6, then falls to
+\nrvJS{} at the faint end, with $j$ 0.25--0.6\,ppt; the field offset is 0.2--0.35\,ppt below the step and 0.4--0.7
+above.
+\end{itemize}
+
+\subsection*{The held-out stars}
+\begin{figure}[htbp]
+\centering
+\drbFigure{1}{nrv02_heldout_by_g_and_lag}
+\caption{nrv02, held-out var\,$u$ (the pair differences of stars the fit did not see, gaussianised under the fitted
+Student-t; 1 when the model is right) by $G$ and the time between the epochs. Red: more scatter than the model
+predicts; blue: less.}\label{fig:nrv02}
+\end{figure}
+
+Figure~\ref{fig:nrv02} is the main check. Where it fails, it says what the model lacks:
+\begin{itemize}
+\item \textbf{Calibrated} at every lag in \nrvCleanBins{} of the ten bins ($G$ 9.5--10.8, 12.0--12.9 and 13.0--13.5):
+var\,$u$ \nrvCleanLo--\nrvCleanHi.
+\item \textbf{The $G\approx11$ feature} (10.8--12.0, at 0.3--3\,d): var\,$u$ \nrvBumpLo--\nrvBumpHi. v1's model, with one
+exponential slow term, does the same (\nrvBumpVoneLo--\nrvBumpVoneHi): the slow terms' form is not the cause. The
+large-error epochs' shared part does not fix it either: its time $\ell_r$ ran to its bound of \nrvEllRBound\,d in every
+bin, with $\kappa_r$ \nrvKrLo--\nrvKrHi\,ppt. Something on days that the model has no term for, at these magnitudes
+only: most likely a subset of stars (the per-CCD sample is to tell).
+\item \textbf{The window step} (12.9--13.0, 5\,h to 10\,d): var\,$u$ \nrvStepLo--\nrvStepHi. The model predicts too much
+there: the weeks term rises later than an exponential. In this bin's stars both window shapes are mixed.
+\item \textbf{At 5--7\,h} var\,$u$ is 0.90--0.94 in several bins, and at 3.6--4.8\,h it is a little above 1 in
+some. Both are the field offset charged at half: pairs one spin apart (6\,h) are in the same field, and carry none;
+pairs at 4.2\,h are in two fields, and carry all of it. Where the fit could not tell an epoch's field from its timing
+(nearly half of the 6\,h pairs, two thirds of the 4.2\,h ones, on a sample of the campaign's quiet stars) it charged
+them half of $2\tau_o^2$: too much at 6\,h, too little at 4.2\,h. The refit with DR4's own fields (from the transit
+ids) removes the guess.
+\end{itemize}
+
+\subsection*{Colour, injections and the giants' likelihood}
+\begin{itemize}
+\item \textbf{Colour} (quiet stars, $G$ 11.6--12.9 / 12.9--13.5): the weeks term is flat,
+\nrvColBlueBrightKappaW, \nrvColMidBrightKappaW, \nrvColRedBrightKappaW\,ppt (BP$-$RP below 1.0, 1.0--1.3, 1.3--1.8) and
+\nrvColBlueFaintKappaW, \nrvColMidFaintKappaW, \nrvColRedFaintKappaW; the drift grows with colour,
+\nrvColBlueBrightDrift, \nrvColMidBrightDrift, \nrvColRedBrightDrift\,ppt$^2$ per 1000\,d and \nrvColBlueFaintDrift,
+\nrvColMidFaintDrift, \nrvColRedFaintDrift.
+\item \textbf{Injections} (\nrvInjections, drawn under a known model at the stars' own times and errors): median
+recovery within 2\,\% for every term ($s$ \nrvInjSMedian\,\%, $\kappa_W$ \nrvInjKappaWMedian\,\%, $\ell_W$
+\nrvInjEllWMedian\,\%, drift \nrvInjDriftMedian\,\%); the worst draw off by \nrvInjTauoWorst\,\% ($\tau_o$),
+\nrvInjEllWWorst\,\% ($\ell_W$), \nrvInjDriftWorst\,\% (drift) and \nrvInjAWorst\,\% ($a$). The fit is not what
+makes the features above.
+\item \textbf{The giants' pair likelihood}: \nrvGiantCellsAtBound{} of the \nrvGiantCells{} cells put $s$ at its bound.
+A giant's own variance looks to the likelihood like white noise; the giants' terms come from the excess curves
+instead (Section~\ref{sec:drb_slow_giants}).
+\end{itemize}
+
+\subsection*{Against the reading fixed before the run}
+\begin{center}
+\small
+\begin{tabular}{@{}p{0.45\textwidth}p{0.45\textwidth}@{}}
+\toprule
+expected & found \\
+\midrule
+held-out var\,$u$ within 0.9--1.1 at every lag, except $G$ 10.8--11.6 & yes in \nrvCleanBins{} bins; not at
+11.6--12.0 (the feature's tail), 12.9--13.0 (the step), and 0.90 at 5--7\,h \\
+$\ell_W$ the same within errors across 9.5--12.9, and again across 12.9--13.5 & no below 12.9 (\nrvAEllW--\nrvDEllW\,d);
+yes above (\nrvFaintEllLo--\nrvFaintEllHi\,d) \\
+$D$ smooth in $G$ & smooth below 12.9; steps at the window boundary \\
+$\kappa_r$ consistent with 0 outside 10.8--11.6 & not tested: $\ell_r$ ran to its bound everywhere \\
+quiet stars and faint giants agree on $\kappa_W$, $\ell_W$, $D$ & $\kappa_W$, $\ell_W$ yes; $D$ no, 2--3 times \\
+the colour bins agree & $\kappa_W$ yes; $D$ no, it grows with colour \\
+injections recovered within two errors & yes \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+\subsection*{What it means for the star likelihood}
+Below $G=10.8$ and from 12.0 to 13.5 (with the step's own bin read with care) the table is a calibrated noise model at
+every lag, and can enter the star likelihood. At $G$ 10.8--12.0 it is not yet: the days-long excess has no term. The
+drift is the open number: the quiet stars' pair likelihood and the giants' excess curves differ 2--3 times, so the
+long-lag noise of a giant is uncertain by that much until the two estimators are reconciled. Next: the refit with DR4's
+own fields, the per-CCD sample for $G\approx11$, and the drift's two estimators on the same stars.
 
 \section{What DR4 itself says of the stars that are not quiet (study 111)}\label{sec:drb_dr4_flags}
 Study 108 found \drbCatStars{} of the quiet stars not quiet; study 111 looked each of them up in DR4's own tables on the

@@ -201,7 +201,8 @@ def quiet_sample(G, bp_rp, parallax, parallax_error, ruwe, n_epochs, variable=No
 @dataclass(frozen=True)
 class QuietStars:
     """The quiet stars' epochs, padded to (K, n): relative fluxes, reported errors, the real epochs' mask and, for the
-    drift, their times; per star its source_id, G and BP − RP."""
+    drift, their times; per star its source_id, G and BP − RP; each epoch's field of view (1, 2; 0 unknown or padding),
+    for the noise model's field offsets (``noise_parts.epoch_fields``)."""
 
     source_id: np.ndarray
     G: np.ndarray
@@ -210,31 +211,35 @@ class QuietStars:
     sigma: np.ndarray
     mask: np.ndarray
     t: np.ndarray | None = None
+    fov: np.ndarray | None = None
 
     @classmethod
-    def from_lists(cls, source_id, G, colour, ys, sigmas, ts=None) -> QuietStars:
+    def from_lists(cls, source_id, G, colour, ys, sigmas, ts=None, fovs=None) -> QuietStars:
         """From per-star epoch arrays of any lengths."""
         n = max(len(y) for y in ys)
         Y, S, M = np.zeros((len(ys), n)), np.ones((len(ys), n)), np.zeros((len(ys), n), bool)
         T = None if ts is None else np.zeros((len(ys), n))
+        F = None if fovs is None else np.zeros((len(ys), n), np.int8)
         for k, (y, s) in enumerate(zip(ys, sigmas, strict=True)):
             Y[k, : len(y)], S[k, : len(y)], M[k, : len(y)] = y, s, True
             if T is not None:
                 T[k, : len(y)] = ts[k]
-        return cls(np.asarray(source_id, np.int64), np.asarray(G, float), np.asarray(colour, float), Y, S, M, T)
+            if F is not None:
+                F[k, : len(y)] = np.where(np.isin(fovs[k], (1, 2)), fovs[k], 0)
+        return cls(np.asarray(source_id, np.int64), np.asarray(G, float), np.asarray(colour, float), Y, S, M, T, F)
 
     @classmethod
     def from_lightcurve_files(cls, paths, min_epochs: int = QUIET_EPOCHS_MIN) -> tuple[QuietStars, dict]:
         """From light-curve files (the clean files of ``epochs-to-clean``): each star's G rows in relative flux, F/F_ref − 1
         (``LightCurve.to``: F_ref the file's reference flux, or the error-weighted median without one, as the giants'
-        rows are made; the offset from the simulator's 1 + … is the star's mean μ_k to the fit), its reported errors and times, the
+        rows are made; the offset from the simulator's 1 + … is the star's mean μ_k to the fit), its reported errors, times and fields of view, the
         unusable rows already removed by the files' cleaning; its G and BP − RP from the file's sources. Stars with
         fewer than ``min_epochs`` G rows, or no finite G or BP − RP, are left out. Returns the stars and the counts; the
         counts' ``common_windows`` is the number of files per windows' version their clean-up dropped
         (``observations.common_dimming.windows_of``: recorded, else read from the file's times)."""
         from ..observations.common_dimming import windows_of
         from ..observations.hdf5_files import read_lightcurves
-        ids, G, colour, ys, sigmas, ts = [], [], [], [], [], []
+        ids, G, colour, ys, sigmas, ts, fovs = [], [], [], [], [], [], []
         counts = {"files": 0, "stars_read": 0, "few_epochs": 0, "no_magnitude_or_colour": 0, "common_windows": {}}
         for path in paths:
             lcf = read_lightcurves(path)
@@ -257,16 +262,21 @@ class QuietStars:
                 ys.append(np.asarray(g.value, float))
                 sigmas.append(np.asarray(g.error, float))
                 ts.append(np.asarray(g.t, float))
+                fovs.append(np.asarray(g.epochs.fov, np.int8))
         if not ids:
             raise ValueError(f"no quiet star with ≥ {min_epochs} G epochs in the files ({counts})")
         counts["stars"] = len(ids)
-        return cls.from_lists(ids, G, colour, ys, sigmas, ts), counts
+        return cls.from_lists(ids, G, colour, ys, sigmas, ts, fovs), counts
 
     def arrays(self) -> dict:
         """The ``instrument-fit`` task's ``.npz`` arrays."""
         out = {"source_id": self.source_id, "G": self.G, "bp_rp": self.colour, "y": self.y, "sigma": self.sigma,
                "mask": self.mask}
-        return out if self.t is None else {**out, "t": self.t}
+        if self.t is not None:
+            out["t"] = self.t
+        if self.fov is not None:
+            out["fov"] = self.fov
+        return out
 
     @property
     def pixel(self) -> np.ndarray:
@@ -274,7 +284,7 @@ class QuietStars:
 
     def subset(self, sel) -> QuietStars:
         return QuietStars(*(getattr(self, f)[sel] for f in ("source_id", "G", "colour", "y", "sigma", "mask")),
-                          None if self.t is None else self.t[sel])
+                          None if self.t is None else self.t[sel], None if self.fov is None else self.fov[sel])
 
 
 def _bin(values, edges) -> np.ndarray:

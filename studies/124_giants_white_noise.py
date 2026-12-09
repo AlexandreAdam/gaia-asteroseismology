@@ -58,11 +58,15 @@ Usage:
     gaia-seismo-jobs submit dr4-slow-excess-v1 --context --resources
     STUDY124_RUN=noise-refit-v3 gaia-seismo-jobs plan studies/124_giants_white_noise.py --machine rusty  # refit v3
     gaia-seismo-jobs submit dr4-noise-refit-v2 --context --resources
+    STUDY124_RUN=noise-refit-fov gaia-seismo-jobs plan studies/124_giants_white_noise.py --machine rusty  # fields
+    gaia-seismo-jobs submit dr4-noise-refit-fov-v0 --context --resources
     GAIA_SEISMO_ROOT=~/ceph/gaia-seismo python studies/124_giants_white_noise.py ccd-sample-fetch --part 0 --parts 2
                                                        # login node, tmux; and part 1 (inputs: the runs on ceph)
     python studies/124_giants_white_noise.py transit-flags-figures    # tfl01-tfl03 from dr4-transit-flags-v0
     python studies/124_giants_white_noise.py slow-term-tests          # stt01-stt04: the slow term's origin
-    python studies/124_giants_white_noise.py slow-excess-figures      # sxg01-sxg04 from dr4-slow-excess-v0
+    python studies/124_giants_white_noise.py slow-excess-figures      # sxg01-sxg05 from dr4-slow-excess-v1 (else v0)
+    python studies/124_giants_white_noise.py noise-model-concept      # nmt01-nmt02: the model's terms, what a giant adds
+    python studies/124_giants_white_noise.py noise-refit-v3-figures   # nrv01-nrv02: the refit v3 read in full
     python studies/124_giants_white_noise.py noise-scale-figures      # nsc01, nsc02 from dr4-noise-scale-v0
     python studies/124_giants_white_noise.py noise-model-figures      # nsc04, nsc05: the forms compared
     python studies/124_giants_white_noise.py six-hour                 # nsc06: each field's scale from the 6 h pairs
@@ -113,6 +117,10 @@ term is the instrument's. 2 genx jobs: ``giants`` (32 tasks of 8 batches) and ``
 ``giants_noise_v2.md``, "The refit v3"): the slow part as a term of weeks and a drift, the G ≈ 11 epochs' own white
 excess and shared part, fitted on evolved quiet stars (10 G bins, a colour check, injections) and on giants below
 120 L☉ (pairs ≥ 3 d, 16 cells by G, colour and latitude). 7 genx jobs, 84 tasks (stages in the function's docstring).
+
+**The quiet refit on known fields** (``noise_refit_fov_run``, ``STUDY124_RUN=noise-refit-fov``,
+``dr4-noise-refit-fov-v0``): the quiet stages again, on a quiet epochs file that keeps each transit's field of view
+(half the pairs had guessed it as p_× = ½), with the year-by-year field offsets. 6 genx jobs, 37 tasks.
 """
 from __future__ import annotations
 
@@ -185,6 +193,8 @@ def run(local: bool = False):
         return slow_excess_run(local, SLOW_EXCESS_V1)
     if os.environ.get("STUDY124_RUN") == "noise-refit-v3":
         return noise_refit_v3_run(local)
+    if os.environ.get("STUDY124_RUN") == "noise-refit-fov":
+        return noise_refit_fov_run(local)
     if os.environ.get("STUDY124_RUN") == "noise-parts-quiet":
         return noise_parts_quiet_run()
     if os.environ.get("STUDY124_RUN") == "noise-parts-rerun":
@@ -1726,6 +1736,50 @@ V3_PAIRS_MEM, V3_PAIRS_TIME = "4G", "00:45:00"     # a list-sized batch in < 1 s
 V3_GIANTS_MEM, V3_GIANTS_TIME = "6G", "02:00:00"   # 32 pair files (~30 MB each), two fits and 8 draws
 
 
+NOISE_REFIT_FOV = "dr4-noise-refit-fov-v0"   # the quiet refit v3 on DR4's known fields of view (2026-12-09)
+FOV_EPOCHS_MEM, FOV_EPOCHS_TIME = "16G", "00:30:00"   # laptop: 50 of the 256 clean files, 48 588 stars, in 17 s and
+                                                      # a 0.46 GB file; all 256: ~2.4 GB, ~1.5 min of work
+
+
+def noise_refit_fov_run(local: bool = False):
+    """The quiet refit v3 again on DR4's known field of view (``NOISE_REFIT_FOV``; ``STUDY124_RUN=noise-refit-fov``;
+    Alexandre, 2026-12-09: "with the scanning law we know exactly which camera looked at the star", then "Yes, build
+    it"; DR4 book, "The noise model as it stands"). The quiet epochs' file dropped each transit's field, so the pairs
+    guessed it from 106.5 min partners and left half of them at p_× = ½ (a third of the epochs have no partner; where it
+    guessed, the guess was always right: an efficiency loss, not a bias). ``quiet-epochs`` now keeps ``fov`` (decoded
+    from the transit_id), and each bin also reports the year-by-year field offsets (``noise_parts.field_offset_years``:
+    is a star's offset fixed over the mission, as the star model's ``fov_offsets`` assumes?).
+
+    ==============  ======================  =================================================================
+    stage           task                    what it does
+    ==============  ======================  =================================================================
+    quiet-epochs    quiet-epochs            the campaign's 256 clean quiet files into one epochs file, now with
+                                            each transit's field of view
+    quiet           noise-v3-quiet          ``noise_refit_v3_run``'s 10 G bins, on that file
+    quiet-blue/     noise-v3-quiet          its colour check
+    -mid/-red
+    quiet-inject    noise-v3-quiet          its injections, each star's offsets placed in its real fields
+    ==============  ======================  =================================================================
+
+    No giant stages: the giants' slow terms come from the excess curves, which do not use the field. 6 genx jobs, 37
+    tasks of 1 core: quiet-epochs 1 (16 GB, 30 min), quiet 10 + 6 (4 GB, 2 h), injections 20 (4 GB, 1 h). Worst 52.5
+    core-hours, expected ~12 (laptop: G 12.5–12.9 with 1 639 stars, the fits and the offsets in 72 s); about 1 h of
+    wall time after quiet-epochs. On ceph one 2.4 GB epochs file and ~60 small JSON. **Read**: the share of pairs at
+    p_× = ½ (should be 0), τ_o and its error against ``dr4-noise-refit-v2``'s, every other part unchanged within its
+    errors; the offsets' covariance across years against 2τ_o² (flat: fixed; falling: the fields' calibrations wander
+    apart, and the same-field part of the weeks term and drift is theirs)."""
+    from gaia_asteroseismology.tasks import Run, Stage
+    v3 = noise_refit_v3_run(local)
+    epochs = f"{NOISE_REFIT_FOV}/quiet-epochs/epochs.npz"
+    first = Stage("quiet-epochs", "quiet-epochs", {"clean": "dr4-campaign-v0/clean-quiet", "batches": 256},
+                  resources={} if local else {**RES["summary"], "mem": FOV_EPOCHS_MEM, "time": FOV_EPOCHS_TIME})
+    quiet = [Stage(s.name, s.task, {**s.config, "epochs": epochs}, s.count, s.resources, ("quiet-epochs",))
+             for s in v3.stages if s.task == "noise-v3-quiet"]
+    return Run(NOISE_REFIT_FOV, (first, *quiet),
+               description="Study 124: the quiet noise refit v3 on DR4's known fields of view, with the year-by-year "
+                           "field offsets")
+
+
 def noise_refit_v3_run(local: bool = False):
     """The noise model's refit v3 (``NOISE_REFIT_V3``; ``STUDY124_RUN=noise-refit-v3``; Alexandre, 2026-12-09: "let's
     plan the noise refit again", then "Yes, build it"; design ``giants_noise_v2.md``, "The refit v3"; DR4 book, "The slow
@@ -1787,10 +1841,243 @@ def noise_refit_v3_run(local: bool = False):
                    "and faint giants, with injections and a colour and latitude check")
 
 
+NMT_BINS = (6, 7)       # refit v3's quiet bins drawn: G 12.5–12.9 and 12.9–13.0 (the window step)
+
+
+def noise_model_concept_figures(write: bool = True) -> dict:
+    """The noise model as it stands, drawn for understanding (DR4 book, "The noise model as it stands"; Alexandre,
+    2026-12-09: "create a figure to explain conceptually all the terms in the model"). nmt01: what each term of the v3
+    model adds to one epoch's variance against the time to the other epoch, stacked, in two evolved quiet bins of
+    ``dr4-noise-refit-v2`` (at the bin's median published σ). nmt02: what a giant adds on top, the slow-excess run's
+    per-epoch excess by luminosity (left: the star's own signal grows with it) and by colour below 120 L☉ (right: an
+    extra slow part that is not the star's). Numbers ``nmt`` (``nmc`` is another study's)."""
+    import matplotlib.pyplot as plt
+    quiet = {r["bin"]: r for r in _refit_bins("quiet", NOISE_REFIT_V3)}
+    nums = {}
+    with ps.style():
+        fig, axes = plt.subplots(1, 2, figsize=(ps.WIDTH, 3.3), sharey=True)
+        tau = np.geomspace(0.05, 2000, 400)
+        for ax, b, w in zip(axes, NMT_BINS, "AB", strict=True):
+            r = quiet[b]
+            t = r["parts"][r["main"]]
+            sig = r["sigma_quartile_edges"][1]
+            parts = [("Gaia's reported error", np.full(tau.size, sig ** 2), ps.COLOURS[6]),
+                     ("white excess", np.full(tau.size, (t["s"] - 1) * sig ** 2 + t["j"] ** 2), ps.COLOURS[1]),
+                     ("field offset", t["tau_o"] ** 2 * _cross_field(tau), ps.COLOURS[2]),
+                     ("weeks term", t["kappa_w"] ** 2 * (1 - np.exp(-tau / t["ell_w"])), ps.COLOURS[0]),
+                     ("drift", t["drift"] * tau, ps.COLOURS[3])]
+            base = np.zeros(tau.size)
+            for label, v, c in parts:                          # per epoch: half the pair's variance [ppt²]
+                ax.fill_between(tau, 1e6 * base, 1e6 * (base + v), color=c, alpha=0.8, lw=0, label=label)
+                base = base + v
+            ax.set_xscale("log")
+            ax.set_xlabel("Time between the two epochs [d]")
+            ax.set_title(f"Evolved quiet stars, $G$ {r['g_range'][0]:g}--{r['g_range'][1]:g}", fontsize=10)
+            for k, f in (("s", 1), ("j", 1e3), ("kappa_w", 1e3), ("ell_w", 1), ("tau_o", 1e3), ("white_big", 1e3),
+                         ("nu", 1)):
+                nums[f"nmt{w}{k.replace('_', '').title()}"] = f"{t[k] * f:.2f}" if k != "ell_w" else f"{t[k]:.0f}"
+            nums[f"nmt{w}Drift"] = f"{2e9 * t['drift']:.2f}"
+            nums[f"nmt{w}Sigma"] = f"{1e3 * sig:.2f}"
+            nums[f"nmt{w}Total"] = f"{1e6 * base[-1]:.1f}"
+            nums[f"nmt{w}G"] = f"{r['g_range'][0]:g}--{r['g_range'][1]:g}"
+        axes[0].set_ylabel("Variance per epoch [ppt$^2$]")
+        axes[0].legend(frameon=False, fontsize=8, loc="upper left")
+        ps.save(fig, "nmt01_terms_by_lag.pdf", write)
+        # nmt02: what a giant adds, by luminosity and by colour
+        S = slow_excess_load()
+        lag = np.sqrt(slow.LAG_EDGES[1:] * slow.LAG_EDGES[:-1])
+        fig, axes = plt.subplots(1, 2, figsize=(ps.WIDTH, 3.3), sharey=True)
+        lum = (([0], r"0--20\,L$_\odot$"), ([2], r"40--70\,L$_\odot$"), ([4], r"120--250\,L$_\odot$"),
+               ([6], r"500--1000\,L$_\odot$"))
+        for (li, label), c in zip(lum, (ps.COLOURS[6], ps.COLOURS[0], ps.COLOURS[1], ps.COLOURS[3]), strict=True):
+            r, _ = slow_excess_cells(S, SX_GOOD_G, (1.0, 1.4), li)
+            axes[0].plot(lag, r["e"][0, 0] / 2, "o-", ms=3, color=c, label=label)
+        axes[0].set_title("Giants by luminosity, $BP-RP$ 1.0--1.4", fontsize=10)
+        cols = ((1.0, 1.6), (1.6, 2.0), (2.0, 2.5), (2.5, 3.0))
+        for (a, b), c in zip(cols, (ps.COLOURS[6], ps.COLOURS[0], ps.COLOURS[1], ps.COLOURS[3]), strict=True):
+            r, _ = slow_excess_cells(S, SX_GOOD_G, (a, b), SX_LOW_LUM)
+            axes[1].plot(lag, r["e"][0, 0] / 2, "o-", ms=3, color=c, label=f"$BP-RP$ {a:g}--{b:g}")
+        axes[1].set_title(r"Giants below 120\,L$_\odot$, by colour", fontsize=10)
+        for ax in axes:
+            ax.set_xscale("log")
+            ax.set_yscale("log")
+            ax.set_xlabel("Time between the two epochs [d]")
+            ax.legend(frameon=False, fontsize=8, loc="upper left")
+        axes[0].set_ylabel("Excess per epoch [ppt$^2$]")
+        from matplotlib.ticker import FormatStrFormatter, NullFormatter
+        axes[0].yaxis.set_major_formatter(FormatStrFormatter("%g"))
+        axes[0].yaxis.set_minor_formatter(NullFormatter())
+        axes[0].set_yticks([0.2, 0.5, 1, 2, 5])
+        ps.save(fig, "nmt02_what_the_star_adds.pdf", write)
+    # the refit's checks so far: colour, held-out calibration, injections
+    col = {name: {r["bin"]: r for r in _refit_bins(f"quiet-{name}", NOISE_REFIT_V3)} for name, *_ in COLOUR_SPLIT}
+    kw = [1e3 * c[0]["parts"]["v3"]["kappa_w"] for c in col.values() if 0 in c]
+    nums["nmtColourKappaLo"], nums["nmtColourKappaHi"] = f"{min(kw):.2f}", f"{max(kw):.2f}"
+    for name, c in col.items():
+        if 0 in c:
+            nums[f"nmtDrift{name.title()}"] = f"{2e9 * c[0]['parts']['v3']['drift']:.2f}"
+    every = [*quiet.values(), *[x for c in col.values() for x in c.values()]]
+    clean = [r for r in every if not (r["g_range"][0] >= 10.8 - 1e-9 and r["g_range"][1] <= 12.0 + 1e-9)
+             and r["g_range"] != [12.9, 13.0]]               # the feature and its tail; the step's own bin
+    for key, g, lags in (("Tail", [11.6, 12.0], slice(4, 6)), ("Step", [12.9, 13.0], slice(4, 7))):
+        r = next((x for x in quiet.values() if x["g_range"] == g), None)
+        if r is not None:
+            v = _var_u(r, r["main"])[lags]
+            nums[f"nmt{key}Lo"], nums[f"nmt{key}Hi"] = f"{np.nanmin(v):.2f}", f"{np.nanmax(v):.2f}"
+    u = np.concatenate([_var_u(r, r["main"]) for r in clean])
+    nums["nmtHeldLo"], nums["nmtHeldHi"] = f"{np.nanmin(u):.2f}", f"{np.nanmax(u):.2f}"
+    nums["nmtHeldBins"] = str(len(clean))
+    bump = [r for r in quiet.values() if r["g_range"][0] >= 10.8 - 1e-9 and r["g_range"][1] <= 11.6 + 1e-9]
+    ub = np.concatenate([_var_u(r, r["main"])[4:6] for r in bump])
+    nums["nmtBumpLo"], nums["nmtBumpHi"] = f"{np.nanmin(ub):.2f}", f"{np.nanmax(ub):.2f}"
+    inj = [json.loads(f.read_text()) for f in
+           sorted((support.DATA / "runs" / NOISE_REFIT_V3 / "quiet-inject").glob("inject_*.json"))]
+    dev = [abs(r["fit"][k] / r["truth"][k] - 1) for r in inj for k in ("kappa_w", "ell_w", "drift", "s", "j", "tau_o")]
+    nums["nmtInjections"] = str(len(inj))
+    nums["nmtInjWorst"] = f"{100 * max(dev):.0f}"
+    nums["nmtInjMedian"] = f"{100 * float(np.median(dev)):.1f}"
+    if write:
+        support.replace_numbers("nmt", nums)
+    return nums
+
+
+NRV_LAG_LABELS = ("1.8 h", "", "3.6--4.8 h", "4.8--7.2 h", "0.3--1 d", "1--3 d", "3--10 d", "10--30 d", "30--100 d", "100--300 d",
+                  "300+ d")   # the held-out check's lag bins (``noise_parts.LAG_EDGES``); 0.09–0.15 d holds no pairs
+
+
+def noise_refit_v3_figures(write: bool = True) -> dict:
+    """The refit v3 read in full (``NOISE_REFIT_V3``; DR4 book, "The refit v3: results"; Alexandre, 2026-12-09: "let's
+    have a section in the book to describe those results"). nrv01: the slow terms and the field offset against G, the
+    evolved quiet stars' likelihood fit (bootstrap errors) beside the giants' excess curves (``_two_terms_of``). nrv02:
+    the held-out var u by G bin and lag, the main model. Numbers ``nrv``: the quiet bins' parts, the colour check, the
+    injections, the κ_r fits and the giants' cells."""
+    import matplotlib.pyplot as plt
+    quiet = sorted(_refit_bins("quiet", NOISE_REFIT_V3), key=lambda r: r["bin"])
+    nums = {}
+    gm = np.array([np.mean(r["g_range"]) for r in quiet])
+    gw = np.array([np.diff(r["g_range"])[0] / 2 for r in quiet])
+
+    def val(r, k, f):
+        t, e = r["parts"][r["main"]], r.get("errors", {})
+        return f * t[k], f * e.get(k, np.nan)
+    S = slow_excess_load()
+    giants = [(g, _two_terms_of(S, g)) for g in SX_TERMS_G]
+    gg = np.array([np.mean(g) for g, _ in giants])
+    with ps.style():
+        fig, axes = plt.subplots(1, 3, figsize=(ps.WIDTH, 3.2))
+        panels = (("kappa_w", 1e3, "kappa_w", 1.0, r"weeks term $\kappa_W$ [ppt]"),
+                  ("drift", 2e9, "D", 2e3, r"drift, 2D$\times$1000\,d [ppt$^2$]"),
+                  ("ell_w", 1.0, "ell_w", 1.0, r"weeks term's time $\ell_W$ [d]"))
+        for ax, (k, f, gk, gf, label) in zip(axes, panels, strict=True):
+            v = np.array([val(r, k, f) for r in quiet])
+            ax.errorbar(gm, v[:, 0], v[:, 1], gw, fmt="o", ms=4, color=ps.COLOURS[0], capsize=0, label="quiet stars")
+            ge = [(x[gk] * gf, (x["errors"] or {}).get(gk, np.nan) * gf) for _, x in giants]
+            ax.errorbar(gg + 0.03, [a for a, _ in ge], [b for _, b in ge], fmt="s", ms=4, mfc="white",
+                        color=ps.COLOURS[1], capsize=0, label="giants")
+            ax.axvline(13.0, color="0.5", ls=":", lw=1)
+            ax.axvspan(10.8, 11.6, color="0.9", lw=0, zorder=0)
+            ax.set(xlabel="$G$ [mag]", title=label)
+            ax.title.set_fontsize(10)
+            ax.set_ylim(0, None)
+        axes[0].legend(frameon=False, fontsize=8, loc="upper left")
+        ps.save(fig, "nrv01_terms_against_g.pdf", write)
+        # nrv02: held-out var u by G and lag
+        U = np.array([_var_u(r, r["main"]) for r in quiet])
+        keep = [i for i in range(U.shape[1]) if np.isfinite(U[:, i]).any()]
+        U = U[:, keep]
+        fig, ax = plt.subplots(figsize=(ps.WIDTH, 3.6))
+        im = ax.imshow(U, cmap="RdBu_r", vmin=0.7, vmax=1.3, aspect="auto")
+        for i in range(U.shape[0]):
+            for j in range(U.shape[1]):
+                ax.text(j, i, f"{U[i, j]:.2f}", ha="center", va="center", fontsize=7,
+                        color="white" if abs(U[i, j] - 1) > 0.2 else "black")
+        ax.set_xticks(range(len(keep)), [NRV_LAG_LABELS[i] for i in keep], rotation=40, ha="right")
+        ax.set_yticks(range(len(quiet)), [f"{r['g_range'][0]:g}--{r['g_range'][1]:g}" for r in quiet])
+        ax.set(xlabel="Time between the two epochs", ylabel="$G$ [mag]")
+        fig.colorbar(im, ax=ax, label="held-out var $u$ (1 = calibrated)")
+        ps.save(fig, "nrv02_heldout_by_g_and_lag.pdf", write)
+    # numbers: per bin
+    for r in quiet:
+        w = "ABCDEFGHIJ"[r["bin"]]
+        t, e = r["parts"][r["main"]], r.get("errors", {})
+        nums[f"nrv{w}G"] = f"{r['g_range'][0]:g}--{r['g_range'][1]:g}"
+        nums[f"nrv{w}S"] = f"{t['s']:.2f}"
+        nums[f"nrv{w}J"] = f"{1e3 * t['j']:.2f}"
+        nums[f"nrv{w}Tauo"] = f"{1e3 * t['tau_o']:.2f}"
+        nums[f"nrv{w}KappaW"] = f"{1e3 * t['kappa_w']:.2f}"
+        nums[f"nrv{w}KappaWErr"] = f"{1e3 * e.get('kappa_w', np.nan):.2f}"
+        nums[f"nrv{w}EllW"] = f"{t['ell_w']:.0f}"
+        nums[f"nrv{w}EllWErr"] = f"{e.get('ell_w', np.nan):.0f}"
+        nums[f"nrv{w}Drift"] = f"{2e9 * t['drift']:.2f}"
+        nums[f"nrv{w}DriftErr"] = f"{2e9 * e.get('drift', np.nan):.2f}"
+        nums[f"nrv{w}A"] = f"{1e3 * t.get('white_big', 0.0):.2f}"
+        nums[f"nrv{w}Nu"] = f"{t['nu']:.1f}"
+        nums[f"nrv{w}Main"] = r["main"]
+        nums[f"nrv{w}Boot"] = str(r.get("boot_draws", 0))
+        nums[f"nrv{w}Ur"] = f"{1e3 * r['parts']['v3r'].get('kappa_r', 0.0):.1f}"
+        nums[f"nrv{w}EllR"] = f"{r['parts']['v3r'].get('ell_r', 0.0):.0f}"
+        u = _var_u(r, r["main"])
+        nums[f"nrv{w}UMax"] = f"{np.nanmax(np.abs(u - 1)) + 1 if np.nanmax(u) - 1 >= 1 - np.nanmin(u) else np.nanmin(u):.2f}"
+    sel = lambda lo, hi: [r for r in quiet if r["g_range"][0] >= lo - 1e-9 and r["g_range"][1] <= hi + 1e-9]
+    for key, lo, hi in (("Mid", 11.6, 12.9), ("Faint", 13.0, 13.5)):
+        kw = [1e3 * r["parts"][r["main"]]["kappa_w"] for r in sel(lo, hi)]
+        dr = [2e9 * r["parts"][r["main"]]["drift"] for r in sel(lo, hi)]
+        lw = [r["parts"][r["main"]]["ell_w"] for r in sel(lo, hi)]
+        nums[f"nrv{key}KappaLo"], nums[f"nrv{key}KappaHi"] = f"{min(kw):.2f}", f"{max(kw):.2f}"
+        nums[f"nrv{key}DriftLo"], nums[f"nrv{key}DriftHi"] = f"{min(dr):.2f}", f"{max(dr):.2f}"
+        nums[f"nrv{key}EllLo"], nums[f"nrv{key}EllHi"] = f"{min(lw):.0f}", f"{max(lw):.0f}"
+    clean = [r for r in quiet if r["g_range"] in ([9.5, 10.8], [12.0, 12.5], [12.5, 12.9], [13.0, 13.25],
+                                                    [13.25, 13.5])]
+    uc = np.concatenate([_var_u(r, r["main"]) for r in clean])
+    nums["nrvCleanBins"] = str(len(clean))
+    nums["nrvCleanLo"], nums["nrvCleanHi"] = f"{np.nanmin(uc):.2f}", f"{np.nanmax(uc):.2f}"
+    ub = np.concatenate([_var_u(r, r["main"])[4:6] for r in sel(10.8, 12.0)])
+    nums["nrvBumpLo"], nums["nrvBumpHi"] = f"{np.nanmin(ub):.2f}", f"{np.nanmax(ub):.2f}"
+    ub1 = np.concatenate([_var_u(r, "slow1")[4:6] for r in sel(10.8, 12.0)])
+    nums["nrvBumpVoneLo"], nums["nrvBumpVoneHi"] = f"{np.nanmin(ub1):.2f}", f"{np.nanmax(ub1):.2f}"
+    step = next(r for r in quiet if r["g_range"] == [12.9, 13.0])
+    us = _var_u(step, step["main"])[3:7]
+    nums["nrvStepLo"], nums["nrvStepHi"] = f"{np.nanmin(us):.2f}", f"{np.nanmax(us):.2f}"
+    kr = [r["parts"]["v3r"] for r in sel(10.8, 12.0)]
+    nums["nrvKrLo"], nums["nrvKrHi"] = f"{1e3 * min(x['kappa_r'] for x in kr):.1f}", \
+        f"{1e3 * max(x['kappa_r'] for x in kr):.1f}"
+    nums["nrvEllRBound"] = "30"
+    # colour check
+    for name, *_ in COLOUR_SPLIT:
+        for r in _refit_bins(f"quiet-{name}", NOISE_REFIT_V3):
+            t, e = r["parts"][r["main"]], r.get("errors", {})
+            w = f"{name.title()}{'Bright' if r['bin'] == 0 else 'Faint'}"
+            nums[f"nrvCol{w}KappaW"] = f"{1e3 * t['kappa_w']:.2f}"
+            nums[f"nrvCol{w}Drift"] = f"{2e9 * t['drift']:.2f}"
+            nums[f"nrvCol{w}DriftErr"] = f"{2e9 * e.get('drift', np.nan):.2f}"
+            nums[f"nrvCol{w}EllW"] = f"{t['ell_w']:.0f}"
+    # injections
+    inj = [json.loads(f.read_text()) for f in
+           sorted((support.DATA / "runs" / NOISE_REFIT_V3 / "quiet-inject").glob("inject_*.json"))]
+    nums["nrvInjections"] = str(len(inj))
+    for k, name in (("s", "S"), ("j", "J"), ("tau_o", "Tauo"), ("kappa_w", "KappaW"), ("ell_w", "EllW"),
+                    ("drift", "Drift"), ("white_big", "A")):
+        d = np.array([r["fit"][k] / r["truth"][k] - 1 for r in inj if r["truth"].get(k)])
+        nums[f"nrvInj{name}Median"] = f"{100 * np.median(d):.1f}"
+        nums[f"nrvInj{name}Worst"] = f"{100 * np.max(np.abs(d)):.0f}"
+    # the giants' likelihood cells
+    cells = [json.loads(f.read_text()) for f in sorted((support.DATA / "runs" / NOISE_REFIT_V3 / "giants")
+                                                       .glob("cell_*.json"))]
+    s_hi = np.exp(4.0)
+    nums["nrvGiantCells"] = str(len(cells))
+    nums["nrvGiantCellsAtBound"] = str(sum(c["parts"][c["main"]]["s"] > 0.99 * s_hi or
+                                           c["parts"][c["main"]]["s"] > 0.99 * np.exp(2.0) for c in cells))
+    if write:
+        support.replace_numbers("nrv", nums)
+    return nums
+
 def slow_excess_load(root=None) -> dict:
-    """``dr4-slow-excess-v0``'s merged sums (``giants-merge/sums.npz``) as a dict."""
-    root = Path(root) if root else support.DATA / "runs" / SLOW_EXCESS
-    return dict(np.load(root / "giants-merge" / "sums.npz"))
+    """The slow-excess run's merged sums (``giants-merge/sums.npz``) as a dict: ``dr4-slow-excess-v1``'s once fetched
+    (its jackknife errors sound), else v0's."""
+    runs = support.DATA / "runs"
+    v1 = runs / SLOW_EXCESS_V1 / "giants-merge" / "sums.npz"
+    root = Path(root) if root else (runs / SLOW_EXCESS_V1 if v1.exists() else runs / SLOW_EXCESS)
+    return {**dict(np.load(root / "giants-merge" / "sums.npz")), "sound_errors": root.name != SLOW_EXCESS}
 
 
 def slow_excess_cells(S: dict, g=(0, 99), colour=(0, 99), lum=None, by_psi: bool = False):
@@ -1819,24 +2106,48 @@ def _days_rise(e) -> float:
 
 SX_GOOD_G = (11.6, 12.75)            # G away from the G ≈ 11 feature and the window step
 SX_LOW_LUM = [0, 1, 2, 3]            # luminosity bins below 120 L☉
+def _two_terms_of(S: dict, g) -> dict:
+    """``slow_two_terms`` of the giants below 120 L☉ at BP − RP 1.0–1.6 in G range ``g``, weighted where the run's
+    errors are sound."""
+    r, _ = slow_excess_cells(S, g, (1.0, 1.6), SX_LOW_LUM)
+    return slow_two_terms(r["e"][0, 0], r["e_err"][0, 0] if S.get("sound_errors") else None)
+
+
 SX_TERMS_G = ((9.0, 10.0), (10.0, 10.8), (10.8, 11.0), (11.0, 11.25), (11.6, 12.0), (12.0, 12.5), (12.5, 12.75),
               (12.75, 12.9), (12.9, 13.0))   # the run's G bins for the two-term fit, the G ≈ 11.25–11.6 bump left out
 
 
-def slow_two_terms(e) -> dict:
+def slow_two_terms(e, e_err=None) -> dict:
     """The slow part of an excess curve (lag bins from 3–10 d on, after a giant's own fast signal), fitted by least
     squares as c + 2 D τ + 2 κ_W² (1 − e^{−τ/ℓ_W}): a term of weeks and a drift that grows with the lag and does not
-    level off within the mission (an exponential's ℓ runs to its bound there). Unweighted (the v0 run's errors are
-    void). Returns c, D [ppt² d⁻¹], κ_W [ppt], ℓ_W [d] and the rms residual [ppt²]."""
+    level off within the mission (an exponential's ℓ runs to its bound there). The constant c takes each giant's own
+    variance, which the excess estimator weighs out star by star: this, not ``noise_parts.fit_v3``, is the giants'
+    measure of the two terms (the likelihood cannot set a giant's own variance apart, 2026-12-09). Weighted by
+    ``e_err`` where it is finite and positive (v1's jackknife), unweighted otherwise (v0's errors are void); the
+    parameters' errors from the weighted fit's Jacobian, scaled by √(χ²/dof) where χ² exceeds the 2 degrees of
+    freedom (the jackknife errors are a few thousandths of a ppt²: the two terms describe the curves to a few per
+    cent, not to their precision) (None unweighted). Returns c, D [ppt² d⁻¹], κ_W [ppt],
+    ℓ_W [d], their errors and the rms residual [ppt²]."""
     from scipy.optimize import least_squares
     lag = np.sqrt(slow.LAG_EDGES[1:] * slow.LAG_EDGES[:-1])[4:]
     y = np.asarray(e)[4:]
+    err = None if e_err is None else np.asarray(e_err, float)[4:]
+    weighted = err is not None and bool(np.all(np.isfinite(err) & (err > 0)))
+    w = 1 / err if weighted else np.ones(y.size)
 
     def model(p, x):
         return p[0] + 2 * p[1] * x + 2 * p[2] ** 2 * (1 - np.exp(-x / p[3]))
-    r = least_squares(lambda p: model(p, lag) - y, [y[0], 1e-4, 0.3, 15.0], bounds=([-5, 0, 0, 1], [5, 0.01, 5, 100]))
-    return {"c": r.x[0], "D": r.x[1], "kappa_w": r.x[2], "ell_w": r.x[3], "rms": float(np.sqrt(np.mean(r.fun ** 2))),
-            "model": lambda x: model(r.x, x)}
+    r = least_squares(lambda p: (model(p, lag) - y) * w, [y[0], 1e-4, 0.3, 15.0],
+                      bounds=([-5, 0, 0, 1], [5, 0.01, 5, 100]))
+    errs, chi2 = None, None
+    if weighted:
+        chi2 = float(np.sum(r.fun ** 2))
+        inflate = max(1.0, chi2 / (y.size - 4))          # the data are more precise than the model: errors scaled up
+        cov = np.linalg.pinv(r.jac.T @ r.jac) * inflate
+        errs = dict(zip(("c", "D", "kappa_w", "ell_w"), np.sqrt(np.clip(np.diag(cov), 0, None)).tolist(), strict=True))
+    res = (model(r.x, lag) - y)
+    return {"c": r.x[0], "D": r.x[1], "kappa_w": r.x[2], "ell_w": r.x[3], "errors": errs, "chi2": chi2,
+            "rms": float(np.sqrt(np.mean(res ** 2))), "model": lambda x: model(r.x, x)}
 
 
 def slow_excess_figures(write: bool = True, root=None) -> dict:
@@ -1962,11 +2273,14 @@ def slow_excess_figures(write: bool = True, root=None) -> dict:
         axes[0].set_xlabel("Time between the two epochs [d]")
         axes[0].set_ylabel("Rise since 3--10 d [ppt$^2$]")
         axes[0].legend(frameon=False, fontsize=8)
-        fits = [slow_two_terms(slow_excess_cells(S, gb, (1.0, 1.6), SX_LOW_LUM)[0]["e"][0, 0]) for gb in SX_TERMS_G]
+        fits = [_two_terms_of(S, gb) for gb in SX_TERMS_G]
         gm = [0.5 * (a + b) for a, b in SX_TERMS_G]
-        axes[1].plot(gm, [f["kappa_w"] for f in fits], "o-", color=ps.COLOURS[0], label="weeks term $\\kappa_W$")
-        axes[1].plot(gm, [np.sqrt(f["D"] * 1000) for f in fits], "s--", color=ps.COLOURS[1],
-                     label="drift after 1000 d")
+        ek = [f["errors"]["kappa_w"] if f["errors"] else 0.0 for f in fits]
+        ed = [0.5 * f["errors"]["D"] * 1000 / np.sqrt(f["D"] * 1000) if f["errors"] else 0.0 for f in fits]
+        axes[1].errorbar(gm, [f["kappa_w"] for f in fits], ek, fmt="o-", color=ps.COLOURS[0], capsize=2,
+                         label="weeks term $\\kappa_W$")
+        axes[1].errorbar(gm, [np.sqrt(f["D"] * 1000) for f in fits], ed, fmt="s--", color=ps.COLOURS[1], capsize=2,
+                         label="drift after 1000 d")
         axes[1].axvspan(11.25, 11.6, color="0.9", zorder=0)
         axes[1].set_xlabel("$G$ [mag]")
         axes[1].set_ylabel("rms [ppt]")
@@ -2002,11 +2316,16 @@ def slow_excess_figures(write: bool = True, root=None) -> dict:
     for j, lab in ((8, "Years"), (9, "Long")):
         nums[f"sxgPsiDiff{lab}"] = f"{r['e'][0, 0, j] - r['e'][0, 2, j]:+.2f}"
     for gb, w in zip(SX_TERMS_G, "ABCDEFGHI", strict=True):
-        f = slow_two_terms(slow_excess_cells(S, gb, (1.0, 1.6), SX_LOW_LUM)[0]["e"][0, 0])
+        f = _two_terms_of(S, gb)
         nums[f"sxgTerm{w}KappaW"] = f"{f['kappa_w']:.2f}"
         nums[f"sxgTerm{w}EllW"] = f"{f['ell_w']:.0f}"
         nums[f"sxgTerm{w}Drift"] = f"{2 * f['D'] * 1000:.2f}"
         nums[f"sxgTerm{w}Rms"] = f"{f['rms']:.3f}"
+        if f["errors"]:
+            nums[f"sxgTerm{w}KappaWErr"] = f"{f['errors']['kappa_w']:.2f}"
+            nums[f"sxgTerm{w}EllWErr"] = f"{f['errors']['ell_w']:.0f}"
+            nums[f"sxgTerm{w}DriftErr"] = f"{2 * f['errors']['D'] * 1000:.2f}"
+            nums[f"sxgTerm{w}Chi"] = f"{f['chi2']:.0f}"
     if write:
         support.replace_numbers("sxg", nums)
     return nums
@@ -4773,6 +5092,10 @@ if __name__ == "__main__":
         slow_term_figures()
     elif sys.argv[1:2] == ["slow-excess-figures"]:      # sxg01–04: the slow term in the giants
         slow_excess_figures()
+    elif sys.argv[1:2] == ["noise-model-concept"]:      # nmt01–02: the noise model's terms, and what a giant adds
+        noise_model_concept_figures()
+    elif sys.argv[1:2] == ["noise-refit-v3-figures"]:   # nrv01–02: the refit v3 read in full
+        print(json.dumps(noise_refit_v3_figures(), indent=1))
     elif sys.argv[1:2] == ["noise-refit-figures"]:     # nrf01–06: the noise model refitted in full, read
         print(json.dumps(noise_refit_figures(), indent=1))
     elif sys.argv[1:2] == ["noise-model-figures"]:

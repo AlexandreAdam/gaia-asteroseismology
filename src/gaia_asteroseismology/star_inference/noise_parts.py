@@ -12,8 +12,11 @@ i < j at lag τ = t_j − t_i then differs by
 
     Var(y_j − y_i) = s (σ_i² + σ_j²) + 2 j² + 2 Σ_m κ_m² (1 − e^{−τ/ℓ_m}) + 2 τ_o² p_×,
 
-p_× the probability the two epochs are in different fields: 1 or 0 where both fields are known (``fields``: an epoch
-with a partner 106.5 min later is field 1, one with a partner 106.5 min earlier field 2), ½ otherwise. The pairs are
+p_× the probability the two epochs are in different fields: 1 or 0 where both fields are known, ½ otherwise. An
+epoch's field is DR4's (decoded from its transit_id, ``observations.gaia_epochs.fov_of``) where the input carries it
+(``epoch_fields``), else read from the timing (``fields``: an epoch with a partner 106.5 min later is field 1, one with
+a partner 106.5 min earlier field 2; a third of DR4's epochs have neither, so half the pairs were at ½ before the
+field was carried, 2026-12-09). The pairs are
 fitted with a Student-t of ν degrees of freedom and that variance (``fit_parts``; a composite likelihood: pairs
 sharing an epoch are not independent, so the errors come from a bootstrap over stars, ``bootstrap_parts``), the
 drift removed first. ``z_by_lag`` judges a model on stars it did not see: z = (y_j − y_i)/√Var by lag bin (and by σ
@@ -33,10 +36,22 @@ b_i = 1 for an epoch whose σ_i exceeds twice its star's median σ (``LARGE``), 
 white excess a² of its own (beyond s σ², which the normal epochs fix), and g_i = κ_r b_i is shared, with memory ℓ_r,
 by the large-error epochs of one field of view; without a, κ_r takes the white excess too (2026-12-09, G 13.25–13.5:
 κ_r = 2.3 ppt where nothing is shared). ℓ_W within ``ELL_W_RANGE``, ℓ_r within
-``ELL_R_RANGE``. ``star_pairs_v3`` keeps b_i, b_j with each pair (``min_lag``: a giant's pairs from 3 d, where its own
+``ELL_R_RANGE``. Not for giants: their own variance past a few days (ppt², star by star) is far above these terms and one j per cell
+cannot take it (``dr4-noise-refit-v2``'s giants: ν ≈ 2.5, s at its bound; a per-star correction from 40 pairs is too
+noisy); their slow part comes from the excess estimator (``observations.slow_excess``), where it cancels.
+``star_pairs_v3`` keeps b_i, b_j with each pair (``min_lag``: a giant's pairs from 3 d, where its own
 signal has decorrelated and adds a constant that j takes); ``fit_v3`` (κ_r fitted or held at 0), ``bootstrap_v3``,
 ``z_by_lag_v3`` (v1 and v3 θ alike, by ``pair_variance``) and ``simulate_v3`` (a star's epochs drawn under a v3 θ,
 for injections) as for v1.
+
+**Is a star's field offset fixed?** (2026-12-09, ``field_offset_years``.) The model takes o_F fixed over the mission,
+which is what lets a star's model fit it out (``object_nuisance.fov_offsets``). Per star and mission year k,
+
+    Δ_k = ȳ(field 2, year k) − ȳ(field 1, year k)        (1/σ²-weighted means),
+
+the slow terms cancelling to first order since the two fields' epochs interleave within a year. Across stars, with the
+year's mean over stars (the telescopes' common offset that year) taken out, the covariance of Δ_k and Δ_k' carries no
+white noise for k ≠ k': a fixed offset gives C(|k − k'|) = 2τ_o² at every separation; one that wanders falls with it.
 
 Symbols
 -------
@@ -59,6 +74,8 @@ code                math        meaning
 ``kappa_r``         κ_r         the large-error epochs' shared part's rms [relative flux] (v3)
 ``ell_r``           ℓ_r         its correlation time [d], within ``ELL_R_RANGE`` (v3)
 ``big_i``           b_i         1 for an epoch whose σ exceeds ``LARGE`` × its star's median σ (v3)
+``delta``           Δ_k         a star's field 2 − field 1 mean in mission year k [relative flux]
+``cov_by_separation`` C(s)      the covariance of Δ_k, Δ_{k+s} over stars [relative flux²]
 ==================  ==========  ===============================================================
 
 Reference: the DR4 book (notes/dr4_book), "Noise against the time between epochs" and "The calibration run".
@@ -84,6 +101,16 @@ def fields(t) -> np.ndarray:
     f[near.any(axis=1)] = 1
     f[near.any(axis=0)] = 2
     return f
+
+
+def epoch_fields(t, fov=None) -> np.ndarray:
+    """Each epoch's field of view (1, 2, 0 unknown; ``t`` sorted): DR4's ``fov`` where it is 1 or 2, else ``fields``'
+    guess from the 106.5 min partners."""
+    guess = fields(t)
+    if fov is None:
+        return guess
+    fov = np.asarray(fov, np.int64)
+    return np.where(np.isin(fov, (1, 2)), fov, guess).astype(np.int8)
 
 
 def star_pairs(t, y, sigma, rng, per_bin: int = 40):
@@ -245,18 +272,18 @@ def z_by_lag(d, v0, lag, p_cross, models: dict, groups: dict | None = None) -> d
 # ---------------------------------------------------------------------------------------------------------- v3
 NAMES_V3 = ("s", "j", "kappa_w", "ell_w", "drift", "tau_o", "nu", "white_big", "kappa_r", "ell_r")
 ELL_W_RANGE = (3.0, 100.0)         # ℓ_W [d]: the giants' weeks term, 13–63 d (sxg05)
-ELL_R_RANGE = (0.3, 30.0)          # ℓ_r [d]: the G ≈ 11 bump, days
+ELL_R_RANGE = (0.3, 300.0)         # ℓ_r [d]: the G ≈ 11 bump; 30 d was a bound the quiet stars reached (2026-12-09)
 LARGE = 2.0                        # an epoch is large-error above LARGE × its star's median σ
 
 
-def star_pairs_v3(t, y, sigma, rng, per_bin: int = 40, min_lag: float = 0.0) -> dict:
+def star_pairs_v3(t, y, sigma, rng, per_bin: int = 40, min_lag: float = 0.0, fov=None) -> dict:
     """One star's pairs for the v3 model: at most ``per_bin`` in each lag bin (``LAG_EDGES``) at lags ≥ ``min_lag``,
     drawn at random; returns the difference ``d``, ``v0`` = σ_i² + σ_j², ``lag``, ``p`` (p_×) and ``bi``, ``bj``
-    (b_i, b_j)."""
+    (b_i, b_j). ``fov``: each epoch's field where known (``epoch_fields``)."""
     t, y, sigma = (np.asarray(a, float) for a in (t, y, sigma))
     o = np.argsort(t)
     t, y, sigma = t[o], y[o], sigma[o]
-    f = fields(t)
+    f = epoch_fields(t, None if fov is None else np.asarray(fov)[o])
     big = (sigma > LARGE * np.median(sigma)).astype(float)
     a, b = np.triu_indices(t.size, 1)
     lag = t[b] - t[a]
@@ -323,7 +350,7 @@ def fit_v3(P: dict, weight=None, with_r: bool = False, starts=(10.0, 30.0)) -> d
         return _student_nll(Qn["d"], pair_variance(th, Qn), th["nu"], w)
 
     lo = [-2.0, -8.0, -8.0, -12.0, -16.0, -8.0, -3.0, -8.0] + ([-8.0, -12.0] if with_r else [])
-    hi = [2.0, 2.0, 2.0, 12.0, 2.0, 2.0, 7.0, 3.0] + ([2.0, 12.0] if with_r else [])
+    hi = [4.0, 2.0, 2.0, 12.0, 2.0, 2.0, 7.0, 3.0] + ([2.0, 12.0] if with_r else [])   # s ≤ e⁴: e² was reached
     best = None
     for l0 in starts:
         for d0 in (1e-4, 1e-2):                      # D in units of the median σ² per day
@@ -380,14 +407,14 @@ def z_by_lag_v3(P: dict, models: dict, groups: dict | None = None) -> dict:
     return out
 
 
-def simulate_v3(t, sigma, theta: dict, rng) -> np.ndarray:
+def simulate_v3(t, sigma, theta: dict, rng, fov=None) -> np.ndarray:
     """One star's epochs drawn under a v3 θ (Gaussian; ``t`` sorted): the scaled reported noise and j, an offset per
-    field of view (``fields``; an epoch without a known field in a field of its own drawn at random), the weeks term
+    field of view (``epoch_fields``; an epoch without a known field in a field of its own drawn at random), the weeks term
     as a process of covariance κ_W² e^{−|τ|/ℓ_W}, the drift as a random walk of variance 2D τ, and the large-error
     epochs' own white excess a² b_i and shared part, κ_r² b_i b_j e^{−|τ|/ℓ_r} within a field. Pairs of the result have ``pair_variance``'s variance."""
     t, sigma = np.asarray(t, float), np.asarray(sigma, float)
     n = t.size
-    f = fields(t).astype(int)
+    f = epoch_fields(t, fov).astype(int)
     f = np.where(f > 0, f, rng.integers(1, 3, n))
     big = (sigma > LARGE * np.median(sigma)).astype(float)
     tau = np.abs(t[:, None] - t[None, :])
@@ -399,3 +426,43 @@ def simulate_v3(t, sigma, theta: dict, rng) -> np.ndarray:
     C[np.diag_indices(n)] += theta["s"] * sigma ** 2 + theta["j"] ** 2 + theta.get("white_big", 0.0) ** 2 * big
     L = np.linalg.cholesky(C + 1e-12 * np.eye(n))
     return L @ rng.standard_normal(n)
+
+
+def field_offset_years(stars, year: float = 365.25, min_per_field: int = 3, t_start: float | None = None) -> dict:
+    """The year-by-year field offsets (module docstring, "Is a star's field offset fixed?"). ``stars``: (t, y, σ, fov)
+    per star, fov 1 or 2 (others ignored). Returns the mission years' start ``t_start`` and length, per year the mean Δ
+    over stars, its error and the number of stars; per separation s = 0 … K − 1 the covariance C(s) pooled over year
+    pairs, its error (the products' spread over √n) and n; at s = 0 also the mean reported noise of Δ (Gaia's σ only,
+    so too small by s)."""
+    stars = [tuple(np.asarray(a) for a in st) for st in stars]
+    if not stars:
+        return {"stars": 0}
+    t0 = float(min(st[0].min() for st in stars if st[0].size)) if t_start is None else float(t_start)
+    K = int(max(np.floor((st[0].max() - t0) / year) for st in stars if st[0].size)) + 1
+    D = np.full((len(stars), K), np.nan)
+    N = np.full((len(stars), K), np.nan)
+    for i, (t, y, sigma, fov) in enumerate(stars):
+        k = np.floor((np.asarray(t, float) - t0) / year).astype(int)
+        w = 1.0 / np.asarray(sigma, float) ** 2
+        for yr in np.unique(k[(k >= 0) & (k < K)]):
+            m1, m2 = (k == yr) & (fov == 1), (k == yr) & (fov == 2)
+            if m1.sum() < min_per_field or m2.sum() < min_per_field:
+                continue
+            D[i, yr] = np.sum(w[m2] * y[m2]) / w[m2].sum() - np.sum(w[m1] * y[m1]) / w[m1].sum()
+            N[i, yr] = 1.0 / w[m2].sum() + 1.0 / w[m1].sum()
+    n_year = np.isfinite(D).sum(0)
+    mean = np.array([np.nanmean(D[:, k]) if n_year[k] else np.nan for k in range(K)])
+    sd = np.array([np.nanstd(D[:, k]) if n_year[k] > 1 else np.nan for k in range(K)])
+    R = D - mean
+    cov = []
+    for sep in range(K):
+        prod = np.concatenate([R[:, k] * R[:, k + sep] for k in range(K - sep)]) if K - sep > 0 else np.array([])
+        prod = prod[np.isfinite(prod)]
+        n = int(prod.size)
+        cov.append({"separation": sep, "cov": float(prod.mean()) if n else None,
+                    "error": float(prod.std() / np.sqrt(n)) if n > 1 else None, "n": n})
+    cov[0]["noise_reported"] = float(np.nanmean(N)) if np.isfinite(N).any() else None
+    return {"stars": int(np.isfinite(D).any(1).sum()), "t_start": t0, "year": year,
+            "mean_delta": [None if not np.isfinite(x) else float(x) for x in mean],
+            "mean_delta_error": [None if n_year[k] < 2 else float(sd[k] / np.sqrt(n_year[k])) for k in range(K)],
+            "n_stars": n_year.astype(int).tolist(), "cov_by_separation": cov}

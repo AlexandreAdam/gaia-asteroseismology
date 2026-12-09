@@ -151,3 +151,76 @@ def test_study_124_refit_v3_run_is_wired_as_planned(monkeypatch):
         assert s.resources["partition"] == "genx" and s.resources["cpus_per_task"] == 1
     assert sum(s.count for s in run.stages) == 84 and len(run.stages) <= 50
     validate_run(run)
+
+
+def test_known_fields_take_precedence_over_the_timing_guess():
+    """``epoch_fields`` keeps DR4's field where known and guesses only the rest; with every field known, no pair is at
+    p_× = ½."""
+    t = np.array([0.0, 106.5 / 1440, 5.0, 9.0])
+    assert npt.fields(t).tolist() == [1, 2, 0, 0]
+    assert npt.epoch_fields(t, np.array([2, 1, 1, -1])).tolist() == [2, 1, 1, 0]
+    rng = np.random.default_rng(0)
+    t = np.sort(rng.uniform(1700, 3600, 60))
+    fov = rng.integers(1, 3, t.size)
+    P = npt.star_pairs_v3(t, np.zeros(t.size), np.full(t.size, 1e-3), rng, fov=fov)
+    assert np.isin(P["p"], (0.0, 1.0)).all()
+    assert (npt.star_pairs_v3(t, np.zeros(t.size), np.full(t.size, 1e-3), rng)["p"] == 0.5).mean() > 0.5
+
+
+def test_quiet_stars_keep_their_fields():
+    """``QuietStars`` pads, writes and subsets each epoch's field of view."""
+    from gaia_asteroseismology.star_inference.instrument_fit import QuietStars
+    q = QuietStars.from_lists([1, 2], [11.0, 12.0], [1.0, 1.1], [np.zeros(3), np.zeros(2)], [np.ones(3), np.ones(2)],
+                              [np.arange(3.0), np.arange(2.0)], [np.array([1, 2, 1]), np.array([2, -1])])
+    assert q.arrays()["fov"].tolist() == [[1, 2, 1], [2, 0, 0]]
+    assert q.subset(np.array([False, True])).fov.tolist() == [[2, 0, 0]]
+
+
+def test_field_offset_years_tells_a_fixed_offset_from_a_wandering_one():
+    """A fixed offset per star gives the same covariance at every year separation (2τ_o² = Var(o₂ − o₁)); an offset
+    redrawn each year gives none across years."""
+    rng = np.random.default_rng(3)
+    tau, sigma = 1e-3, 1e-3
+    out = {}
+    for kind in ("fixed", "wandering"):
+        stars = []
+        for _ in range(600):
+            t = np.sort(rng.uniform(0, 5 * 365.25, 120))
+            fov = rng.integers(1, 3, t.size)
+            year = np.floor(t / 365.25).astype(int)
+            o = rng.normal(0, tau, (5, 2)) if kind == "wandering" else np.repeat(rng.normal(0, tau, (1, 2)), 5, 0)
+            y = o[year, fov - 1] + rng.normal(0, sigma, t.size)
+            stars.append((t, y, np.full(t.size, sigma), fov))
+        out[kind] = npt.field_offset_years(stars, t_start=0.0)
+    fixed = [c for c in out["fixed"]["cov_by_separation"] if c["separation"] > 0]
+    wand = [c for c in out["wandering"]["cov_by_separation"] if c["separation"] > 0]
+    assert len(fixed) == 4 and out["fixed"]["stars"] == 600
+    for c in fixed:
+        assert abs(c["cov"] - 2 * tau**2) < 4 * c["error"] + 0.25 * 2 * tau**2
+    for c in wand:
+        assert abs(c["cov"]) < 4 * c["error"]
+
+
+def test_study_124_field_refit_run_reads_its_own_epochs(monkeypatch):
+    """The known-field refit rebuilds the quiet epochs first and every quiet stage reads them."""
+    import importlib.util
+    from pathlib import Path
+
+    from gaia_asteroseismology.tasks import validate_run
+    monkeypatch.setenv("STUDY124_RUN", "noise-refit-fov")
+    spec = importlib.util.spec_from_file_location("s124", Path(__file__).parent.parent / "studies" /
+                                                  "124_giants_white_noise.py")
+    s124 = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(s124)
+    run = s124.run()
+    st = {s.name: s for s in run.stages}
+    assert run.name == "dr4-noise-refit-fov-v0"
+    assert list(st) == ["quiet-epochs", "quiet", "quiet-blue", "quiet-mid", "quiet-red", "quiet-inject"]
+    assert st["quiet-epochs"].config == {"clean": "dr4-campaign-v0/clean-quiet", "batches": 256}
+    for s in run.stages[1:]:
+        assert s.depends_on == ("quiet-epochs",)
+        assert s.config["epochs"] == "dr4-noise-refit-fov-v0/quiet-epochs/epochs.npz"
+    for s in run.stages:
+        assert s.resources["partition"] == "genx" and s.resources["cpus_per_task"] == 1
+    assert sum(s.count for s in run.stages) == 37
+    validate_run(run)

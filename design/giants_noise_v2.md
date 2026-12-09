@@ -348,12 +348,23 @@ Not yet checked: that the evolved quiet stars give the same weeks term below G 1
 | fields' offset τ_o | both, compared | v1 found them consistent |
 | κ_W, ℓ_W, D | **evolved quiet stars** (> 1 mag above a rough main sequence, ϖ/σ_ϖ > 5): 130 137 stars, half of every G bin | no activity; flat in colour |
 | G ≈ 11 term | evolved quiet stars at G 10.8–11.6 | the feature is the instrument's |
-| κ_W, ℓ_W, D, and a colour term beyond BP − RP 1.6 | **giants below 120 L☉** (pre-cut; pairs ≥ 3 d) | the slow-excess run: their slow part is the instrument's there, at the giants' colours; 2.7 million stars |
+| κ_W, ℓ_W, D, and a colour term beyond BP − RP 1.6 | **giants below 120 L☉**, from the **excess curves** of `dr4-slow-excess-v1` (``slow_two_terms``, weighted by its jackknife errors), not the pair likelihood | the excess estimator cancels each giant's own variance star by star; the likelihood cannot (decided 2026-12-09, see below) |
 | dwarf activity | not fitted | reported in the book only |
 
 **G bins** (no bin straddles 13 or the feature): 9.5–10.8, 10.8–11.0, 11.0–11.25, 11.25–11.6, 11.6–12.0, 12.0–12.5,
 12.5–12.9, 12.9–13.0, 13.0–13.25, 13.25–13.5. No colour split on the slow terms; a colour check (three bins, as v1)
 judges it.
+
+### The giants' likelihood fit fails (2026-12-09, `dr4-noise-refit-v2`, partial)
+
+Every giant cell put s at its bound (e²) with ν ≈ 2.5, and κ_W ≈ 1.0 ppt, D ≈ 2 ppt² per 1000 d at BP − RP 1.0–1.6:
+twice the quiet stars'. A giant's own variance past a few days is several ppt² and differs star by star; one j per
+cell cannot take it, and the spread reads as heavy tails that inflate every variance term. A per-star correction (each
+star's excess at 3–10 d, beyond the cell's median, as a known term) was tried on a test with own signals of 0–3 ppt:
+κ_W still 50 % high, since 40 pairs set a star's variance only to a few ppt² against terms of 0.2–0.4. The excess
+estimator measures each pair against its own star's level and cancels it. **Decision**: the giants' κ_W, ℓ_W, D come
+from `dr4-slow-excess-v1`'s curves (``slow_two_terms``, weighted); the `giants` stage of `dr4-noise-refit-v2` is not
+read for them (it stays as the record of the failure). The latitude split, which the slow-excess cells lack, waits.
 
 ### Checks (the go)
 
@@ -377,6 +388,34 @@ judges it.
 * Study 124: ``noise_refit_v3_run`` (``dr4-noise-refit-v2``), stages giants-white (v1's, unchanged), giants-slow,
   quiet (10 G bins), quiet-colour (3), inject; genx, 1 core; sized from a laptop timing of one bin.
 * `dr4-slow-excess-v1` (the subset fix) first or alongside: its errors are the check on the fits' bootstraps.
+
+### The known field of view (built 2026-12-09, `dr4-noise-refit-fov-v0`)
+
+Alexandre, 2026-12-09: "with the scanning law we know exactly which camera looked at the star so we can actually know
+and perhaps correct for the offset". The quiet epochs' file (`quiet-epochs`, `QuietStars.arrays`) kept times, fluxes
+and errors but dropped each transit's field, which DR4 encodes in the transit_id (`gaia_epochs.fov_of`, already in the
+clean files). The pairs guessed it from 106.5 min partners: a third of the epochs have none, so **half the pairs were at
+p_× = ½** (52 % on 300 stars). Where it guessed, the guess agreed with DR4's field in every epoch (500 stars): no bias,
+only half the pairs saying nothing about τ_o and each given the average variance.
+
+* `QuietStars` keeps `fov`; `noise_parts.epoch_fields` takes DR4's field and guesses only where it is missing;
+  `star_pairs_v3` and `simulate_v3` take `fov` (the injections place each star's offsets in its real fields).
+* **Is a star's offset fixed?** The star model fits it out as fixed (`object_nuisance.fov_offsets`, prior 2 ppt).
+  `noise_parts.field_offset_years`: per star and mission year, Δ_k = field 2 − field 1 mean; across stars the
+  covariance of Δ_k, Δ_k' (k ≠ k') carries no white noise, and is 2τ_o² at every separation if the offset is fixed.
+  Reported per bin under `fields.offset_years`.
+* **Laptop, G 12.5–12.9** (50 of the 256 clean files, 1 639 stars fitted, 3 378 in the offset test; 72 s): every
+  epoch has its field, no pair at ½. τ_o 0.23 ppt, so 2τ_o² ≈ 0.11 ppt²; the offsets' covariance across years 0.049 ±
+  0.005 ppt² at one year, 0.038 ± 0.007 at two, 0.025–0.040 (± 0.011–0.013) at three to five. **Only about 40 % of
+  the field offset's variance holds from year to year**; the rest changes within a year. If it holds in the run, the
+  part that wanders is the two telescopes' calibrations moving apart, it sits in the same-field pairs' slow rise (the
+  weeks term and the drift take it), and the star model's fixed `fov_offsets` removes only the lasting part. The
+  telescopes' common offset (the year's mean Δ over stars) moves by about 0.1 ppt over the mission.
+* Run: `dr4-noise-refit-fov-v0` (study 124, `STUDY124_RUN=noise-refit-fov`): `quiet-epochs` rebuilt from
+  `dr4-campaign-v0/clean-quiet`, then the refit v3's quiet stages on it; no giant stages. 6 genx jobs, 37 tasks, worst
+  52.5 CPU-hours.
+* Next if the offset wanders: the cross-field against same-field slow rise in the pairs (a wandering offset lifts
+  only the same-field pairs), and an offset per star per year or per season in the star model.
 
 ## Open questions
 

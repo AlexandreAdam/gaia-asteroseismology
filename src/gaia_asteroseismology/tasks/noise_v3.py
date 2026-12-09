@@ -17,7 +17,11 @@
   lags. The main model (``v3r`` inside ``r_range``, the G ≈ 11 feature, ``v3`` outside) is bootstrapped over stars
   (``n_boot`` draws; ``bin_<i>.json`` rewritten after each). With ``inject`` the stars' epochs are replaced by
   ``noise_parts.simulate_v3`` draws under ``INJECT_TRUTH`` (κ_r only inside ``r_range``) at their own times and
-  errors, and the fit's recovery is written (``inject_<i>.json``).
+  errors, and the fit's recovery is written (``inject_<i>.json``). Each epoch's field of view is DR4's where E carries
+  ``fov`` (``quiet-epochs`` from 2026-12-09 on; ``noise_parts.epoch_fields``), else the 106.5 min partners' guess; both
+  outputs report under ``fields`` the share of epochs with a known field, the share of pairs at p_× = ½, and the
+  year-by-year field offsets of the stars read (``noise_parts.field_offset_years``: a fixed offset gives a flat
+  covariance across years, one that wanders a falling one).
 * ``noise-v3-giant-pairs --batches B --n-batches K --per-task P --sources F --instrument I``: index i takes the raw
   batches ``B/batch_<k>.npz`` for k = iP … min((i + 1)P, K) − 1, keeps the stars of F (the pre-cut file: ``source_id``,
   ``phot_g_mean_mag``, ``bp_rp``, ``lum_flame``, ``ra``, ``dec``) below ``max_lum`` L☉ (FLAME), each in its cell of
@@ -100,7 +104,7 @@ def quiet_tables(epochs, flags, sources, instrument, lo, hi, b, max_colour=MAX_C
                  windows=CURRENT_WINDOWS, inject: dict | None = None):
     """G bin b's evolved quiet stars' pairs (module docstring), the two halves: {0: fitted, 1: held out}, each
     ``star_pairs_v3``'s columns and ``star``; deterministic in ``seed`` + b. With ``inject`` (a v3 θ) the epochs are
-    drawn under it. Returns the bin's star count and the halves."""
+    drawn under it. Returns the bin's star count, the halves and the fields' record (module docstring)."""
     from ..observations.common_dimming import KEPT, in_common_windows
     from ..star_inference import noise_parts as npt
     from ..star_inference.instrument_fit import InstrumentFit
@@ -120,6 +124,7 @@ def quiet_tables(epochs, flags, sources, instrument, lo, hi, b, max_colour=MAX_C
               & (C < max_colour) & (C >= min_colour))
         rows = np.flatnonzero(ok)
         y, s, m, t = (f[k][rows] for k in ("y", "sigma", "mask", "t"))
+        fov = f["fov"][rows] if "fov" in f.files else None       # DR4's fields (quiet epochs from 2026-12-09 on)
     sid = sid[rows]
     drift = InstrumentFit.from_npz(instrument).drift_curve()
     rng = np.random.default_rng(seed + b)
@@ -127,7 +132,7 @@ def quiet_tables(epochs, flags, sources, instrument, lo, hi, b, max_colour=MAX_C
     for k, h in enumerate(_half(sid)):
         if len(halves[h]) < max_stars:
             halves[h].append(k)
-    tables = {}
+    tables, fields_known, epochs_used, offset_stars = {}, [], [], []
     for h, ks in halves.items():
         rows_h, stars = [], []
         for n_star, k in enumerate(ks):
@@ -135,16 +140,27 @@ def quiet_tables(epochs, flags, sources, instrument, lo, hi, b, max_colour=MAX_C
             if mk.sum() < 30:
                 continue
             tt, ss = t[k][mk], s[k][mk]
+            ff = None if fov is None else fov[k][mk]
             if inject is not None:
                 o = np.argsort(tt)
-                tt, ss = tt[o], ss[o]
-                yy = npt.simulate_v3(tt, ss, inject, rng)
+                tt, ss, ff = tt[o], ss[o], None if ff is None else ff[o]
+                yy = npt.simulate_v3(tt, ss, inject, rng, fov=ff)
             else:
                 yy = y[k][mk] - (drift(tt, np.zeros(tt.size, int)) if drift is not None else 0.0)
-            rows_h.append(npt.star_pairs_v3(tt, yy, ss, rng, per_bin=per_bin))
+            rows_h.append(npt.star_pairs_v3(tt, yy, ss, rng, per_bin=per_bin, fov=ff))
+            fields_known.append(0 if ff is None else int(np.isin(ff, (1, 2)).sum()))
+            epochs_used.append(int(tt.size))
+            if ff is not None:
+                offset_stars.append((tt, yy, ss, ff))
             stars.append(n_star)
         tables[h] = _stack(rows_h, stars)
-    return int(rows.size), tables
+    P = [tables[h] for h in (0, 1) if tables[h]["d"].size]
+    p = np.concatenate([T["p"] for T in P]) if P else np.array([])
+    fields = {"epochs_with_field": int(sum(fields_known)), "epochs": int(sum(epochs_used)),
+              "share_with_field": float(sum(fields_known) / max(sum(epochs_used), 1)),
+              "share_pairs_at_half": float(np.mean(p == 0.5)) if p.size else None,
+              "offset_years": npt.field_offset_years(offset_stars)}
+    return int(rows.size), tables, fields
 
 
 def fit_and_check(tables: dict, with_r: bool, v1: bool) -> dict:
@@ -202,7 +218,7 @@ def noise_v3_quiet(ctx, epochs: str = "", flags: str = "", sources: str = "", in
     with_r = lo >= rlo - 1e-9 and hi <= rhi + 1e-9
     truth = {**INJECT_TRUTH, "kappa_r": INJECT_TRUTH["kappa_r"] if with_r else 0.0} if inject else None
     t0 = time.time()
-    n_in_bin, tables = quiet_tables(_path(ctx, epochs), _path(ctx, flags), _path(ctx, sources),
+    n_in_bin, tables, fields = quiet_tables(_path(ctx, epochs), _path(ctx, flags), _path(ctx, sources),
                                     _path(ctx, instrument), lo, hi, b + 1000 * rep * inject, max_colour, min_colour,
                                     evolved_margin, hold_out_sky, max_stars, per_bin, seed, windows, truth)
     read_s = time.time() - t0
@@ -210,7 +226,7 @@ def noise_v3_quiet(ctx, epochs: str = "", flags: str = "", sources: str = "", in
     P = tables[0]
     if inject:
         fit = npt.fit_v3(P, with_r=with_r)
-        out = {"bin": b, "replica": rep, "g_range": [lo, hi], "truth": truth, "fit": fit,
+        out = {"bin": b, "replica": rep, "g_range": [lo, hi], "truth": truth, "fit": fit, "fields": fields,
                "stars_fitted": int(np.unique(P["star"]).size), "pairs_fitted": int(P["d"].size), "errors": {},
                "boot_draws": 0, "seconds": {"read": round(read_s, 1), "total": round(time.time() - t0, 1)}}
         path = ctx.output_dir / f"inject_{ctx.index:04d}.json"
@@ -220,7 +236,7 @@ def noise_v3_quiet(ctx, epochs: str = "", flags: str = "", sources: str = "", in
         return {"bin": b, "replica": rep}
     res = fit_and_check(tables, with_r, v1=True)
     out = {"bin": b, "g_range": [lo, hi], "min_colour": min_colour, "max_colour": max_colour,
-           "evolved_margin": evolved_margin, "windows_dropped": windows, "stars_in_bin": n_in_bin,
+           "evolved_margin": evolved_margin, "windows_dropped": windows, "stars_in_bin": n_in_bin, "fields": fields,
            "stars_fitted": int(np.unique(P["star"]).size), "pairs_fitted": int(P["d"].size),
            "stars_held_out": int(np.unique(tables[1]["star"]).size), "pairs_held_out": int(tables[1]["d"].size),
            **res, "errors": {}, "boot_draws": 0, "lag_edges": list(npt.LAG_EDGES),
