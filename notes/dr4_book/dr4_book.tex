@@ -2629,9 +2629,13 @@ ones (\pcdBrightLargeCcdRms{} and \pcdFaintLargeCcdRms\,ppt in the few large-err
 \item \textbf{The large-error transits are faint}: at the peak their flux averages \pcdPeakLargeBias\,ppt from the
 star's median (scatter \pcdPeakLargeSd), against \pcdPeakNormalBias{} for normal transits (pcd03, right). In the faint
 group the few large-error transits average \pcdFaintLargeBias. In the bright group they are not biased
-(\pcdBrightLargeBias). Light lost from the window does this; noise of both signs would not.
+(\pcdBrightLargeBias). Light lost from the window does this; noise of both signs would not. \textbf{Over every quiet
+star this does not hold} (Section~\ref{sec:drb_transit_flags}): at the peak large-error transits average
+\tflQuietPeakDeltaLarge\,ppt. The bias is the six stars', chosen as the most extreme.
 \item \textbf{They come in runs}: in pcd01 the large-error transits gather on the same days (in the run on the right, five of
 the six transits of one day are large-error, and all five are several per cent faint), as Section~\ref{sec:drb_day_scale} found statistically.
+Over every quiet star the runs are weaker (Section~\ref{sec:drb_transit_flags}: a large-error transit follows a
+large-error one in \tflQuietPeakRunLarge\,\% of cases at the peak, a normal one in \tflQuietPeakRunNormal\,\%).
 \end{itemize}
 A run of transits that each lose light is a step of the star's flux lasting the run. That is the day-scale excess's
 signature: a common offset over a few days, larger than the error. Its sign is mostly negative here, though
@@ -2692,14 +2696,111 @@ three groups.}\label{fig:pcd04}
 
 \paragraph{What it means, and what is next.} Two things are new and will hold beyond this pilot, because they are how
 Gaia builds every epoch: the epoch's $G$ is the weighted mean of the CCDs, and its error is their scatter. So a
-large-error epoch is one where the CCDs disagree, and at $G\approx11$ such transits lose light in runs of days. The
-leading cause, from the flags, is saturation of the image's core in some CCDs. What is not settled, because of how the
+large-error epoch is one where the CCDs disagree. In these six stars such transits lose light in runs of days, and
+the leading cause, from the flags, is saturation of the image's core in some CCDs; over every star
+(Section~\ref{sec:drb_transit_flags}) the loss of light and most of the runs are gone, and no flag of the transit table
+marks the large-error transits. What is not settled, because of how the
 six stars were chosen: how often each kind occurs in a typical star at $G\approx11$, and whether close pairs explain the
 most extreme ones. Next: (i) the same for a random sample of quiet stars at $G$ 10.5--12 and of giants (at 50 stars a call,
 a few thousand stars is under a hundred calls, an hour or two); (ii) the flags in the transit table, which our raw batches
 on ceph keep (\texttt{phot\_ccd\_proc\_flags}, with bit 0 for a saturation correction and bit 7 for an outlier CCD),
 over all the quiet stars, as a cluster task. If the CCDs' disagreement is the marker, the noise model's term for the
 day scale can be tied to it, not to $\sigma$ alone (PLAN T1.30 (i)).
+
+\section{The transit flags over every star (study 124, 2026-12-08)}\label{sec:drb_transit_flags}
+\paragraph{Why.} The pilot of Section~\ref{sec:drb_ccd_pilot} looked at six extreme stars. It found that a large-error
+epoch is a transit whose nine AF CCDs disagree, and, in those six, that such transits lose light, come in runs and often
+have saturated samples. Two questions remained: does this hold for a typical star, and does a flag in the epoch table
+mark these transits, so that they could be cut or modelled? Our raw batches on ceph keep every flag of DR4's epoch
+table, for every star, so the cluster can answer both.
+
+\paragraph{What we did.} The cluster run \texttt{dr4-transit-flags-v0} (\texttt{tasks.transit\_flags}, 34 genx tasks of
+one core, a few minutes) read every transit of \tflQuietStars{} quiet stars (\tflQuietTransitsM{} million transits) and
+\tflGiantsStars{} pre-cut giants (\tflGiantsTransitsM{} million), outside the common windows. As before, a transit is
+\emph{large-error} when its relative error is over twice its star's median; \tflQuietLargeShare\,\% of the quiet
+stars' transits are, \tflGiantsLargeShare\,\% of the giants'. For each, by $G$ in 0.1\,mag: its flux against the star's
+median, whether the star's previous transit (within 5 days) was large-error, and 50 flags (each bit of
+\texttt{phot\_ccd\_proc\_flags} on any AF CCD and on the Sky Mapper, of \texttt{transit\_acq\_flags} and of
+\texttt{transit\_proc\_flags}), with the number of AF CCDs kept. Read with \texttt{transit-flags-figures} (tfl01--03,
+numbers \texttt{tfl}).
+
+\begin{figure}[htbp]
+\centering
+\drbFigure{1}{tfl01_large_share}
+\caption{tfl01, left: the share of large-error transits by $G$, for the quiet stars and the giants. Right: the mean
+flux of large-error and normal transits, relative to each star's median, for the quiet stars.}\label{fig:tfl01}
+\end{figure}
+
+\paragraph{Where the large-error transits are} (tfl01, left). Their share peaks at $G$ 11--11.5:
+\tflQuietPeakLarge\,\% of the quiet stars' transits and \tflGiantsPeakLarge\,\% of the giants'. It is
+\tflQuietBrightLarge\,\% at $G$ 9--11 and \tflQuietFaintLarge\,\% at 12--13. \textbf{Quiet dwarfs and giants have the
+same curve}, peak and all, though their own variability differs by orders of magnitude: the large errors come from the
+instrument at that brightness, not from the stars.
+
+\paragraph{They do not lose light} (tfl01, right). At the peak the quiet stars' large-error transits average
+\tflQuietPeakDeltaLarge\,ppt from the star's median (normal ones \tflQuietPeakDeltaNormal), and within a few ppt at
+every $G$. The pilot's \pcdPeakLargeBias\,ppt was a property of the six stars chosen. The giants' large-error transits
+are brighter than the median (\tflGiantsPeakDeltaLarge{} against \tflGiantsPeakDeltaNormal\,ppt at the peak): that is
+the giants' own signal, which a large error lets through.
+
+\begin{figure}[htbp]
+\centering
+\drbFigure{0.6}{tfl02_runs}
+\caption{tfl02, the chance that a quiet star's transit is large-error when its previous transit, within 5 days, was
+large-error (solid) or normal (dashed).}\label{fig:tfl02}
+\end{figure}
+
+\paragraph{Runs, but weak} (tfl02). At the peak a transit is large-error in \tflQuietPeakRunLarge\,\% of cases after a
+large-error transit and in \tflQuietPeakRunNormal\,\% after a normal one; at $G$ 12--13, \tflQuietFaintRunLarge{} against
+\tflQuietFaintRunNormal\,\%. Large-error transits cluster in time a little, at every $G$, but most of the peak is
+transits that are large-error on their own.
+
+\begin{figure}[htbp]
+\centering
+\drbFigure{1}{tfl03_flags}
+\caption{tfl03, the share of the quiet stars' large-error (red) and normal (grey) transits with four flags on, by
+$G$.}\label{fig:tfl03}
+\end{figure}
+
+\paragraph{The flags} (tfl03; quiet stars, the share of large-error / normal transits with the flag on):
+\begin{center}
+\small
+\begin{tabular}{@{}lcccc@{}}
+\toprule
+ & $G$ 9--11 & $G$ 11--11.5 & $G$ 11.5--12 & $G$ 12--13 \\
+\midrule
+large-error transits [\%] & \tflQuietBrightLarge & \tflQuietPeakLarge & \tflQuietMidLarge & \tflQuietFaintLarge \\
+an AF CCD rejected as an outlier [\%] & \tflQuietBrightOutlierL/\tflQuietBrightOutlierN & \tflQuietPeakOutlierL/\tflQuietPeakOutlierN & \tflQuietMidOutlierL/\tflQuietMidOutlierN & \tflQuietFaintOutlierL/\tflQuietFaintOutlierN \\
+an AF CCD left out of the mean [\%] & \tflQuietBrightLeftOutL/\tflQuietBrightLeftOutN & \tflQuietPeakLeftOutL/\tflQuietPeakLeftOutN & \tflQuietMidLeftOutL/\tflQuietMidLeftOutN & \tflQuietFaintLeftOutL/\tflQuietFaintLeftOutN \\
+the fainter window class [\%] & \tflQuietBrightWindowL/\tflQuietBrightWindowN & \tflQuietPeakWindowL/\tflQuietPeakWindowN & \tflQuietMidWindowL/\tflQuietMidWindowN & \tflQuietFaintWindowL/\tflQuietFaintWindowN \\
+fewer than 8 AF CCDs [\%] & \tflQuietBrightFewCcdL/\tflQuietBrightFewCcdN & \tflQuietPeakFewCcdL/\tflQuietPeakFewCcdN & \tflQuietMidFewCcdL/\tflQuietMidFewCcdN & \tflQuietFaintFewCcdL/\tflQuietFaintFewCcdN \\
+\bottomrule
+\end{tabular}
+\end{center}
+\begin{itemize}
+\item \textbf{An AF CCD rejected as an outlier} (\texttt{phot\_ccd\_proc\_flags} bit 7) is the only flag that is almost
+never on in normal transits. But it is on in only a fifth to a quarter of the large-error transits at $G$ 9--12, and
+\emph{least} at the peak. Cutting those transits would take the peak's large share from \tflQuietPeakLarge{} to
+\tflQuietPeakLargeCut\,\%.
+\item \textbf{An AF CCD left out of the mean} (bit 6) is on in most transits of both kinds; it differs most at the peak,
+but by \tflQuietPeakLeftOutL{} against \tflQuietPeakLeftOutN\,\%, not enough to cut on.
+\item \textbf{The window class} (\texttt{transit\_acq\_flags} bits 4--6) changes at $G\approx12.8$. Near the change,
+large-error transits are those given the fainter window more often (tfl03, lower left): a transit whose window was chosen
+for a fainter star than it is. This is a second, smaller source of large errors, at $G$ 12.5--13, not the peak.
+\item \textbf{Missing CCDs} are not the cause: fewer than 8 AF CCDs in \tflQuietPeakFewCcdL\,\% of large-error transits at
+the peak. (Eight of nine is common, about a fifth of all transits.)
+\item None of the other 46 flags differs by more than a few per cent at the peak. The per-CCD flag the pilot found
+strongest, samples cut for saturation, is in the per-CCD product only, not in the transit table.
+\end{itemize}
+
+\paragraph{What it means.} The large errors at $G\approx11$ are the instrument's: the same in dwarfs and giants, peaked
+at one brightness, unmarked by any flag of the transit table, and without a loss of light on average. They cannot be cut
+away; they have to be modelled, as the noise model does by giving large-error transits their error. Two things follow
+for the slow term of Section~\ref{sec:drb_noise_refit}: (i) since the large-error transits barely run, the day-scale
+correlation it measures is not a run of bad transits, and (ii) the case that it comes from the dwarfs' own activity is
+not helped by this run, which finds the transits' errors governed by brightness alone. What makes $G$ 11--11.5 special
+(a gate's or a window's boundary on board, saturation in some CCDs) the per-CCD sample will say, once ESA's archive serves
+it (Section~\ref{sec:drb_ccd_pilot}, \texttt{ccd-sample-fetch}).
 
 \section{What DR4 itself says of the stars that are not quiet (study 111)}\label{sec:drb_dr4_flags}
 Study 108 found \drbCatStars{} of the quiet stars not quiet; study 111 looked each of them up in DR4's own tables on the

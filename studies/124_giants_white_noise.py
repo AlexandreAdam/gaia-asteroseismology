@@ -54,6 +54,7 @@ Usage:
     gaia-seismo-jobs submit dr4-transit-flags-v0 --context --resources
     GAIA_SEISMO_ROOT=~/ceph/gaia-seismo python studies/124_giants_white_noise.py ccd-sample-fetch --part 0 --parts 2
                                                        # login node, tmux; and part 1 (inputs: the runs on ceph)
+    python studies/124_giants_white_noise.py transit-flags-figures    # tfl01-tfl03 from dr4-transit-flags-v0
     python studies/124_giants_white_noise.py noise-scale-figures      # nsc01, nsc02 from dr4-noise-scale-v0
     python studies/124_giants_white_noise.py noise-model-figures      # nsc04, nsc05: the forms compared
     python studies/124_giants_white_noise.py six-hour                 # nsc06: each field's scale from the 6 h pairs
@@ -1298,6 +1299,115 @@ TRANSIT_BATCHES = {"quiet": "dr4-mirror-quiet-v0/extract/quiet",        # the ca
                    "list": "dr4-mirror-v0/extract/list"}                 # the list, of which the pre-cut stars
 PRECUT_IDS = "dr4-mirror-late-v0/ap-merge/precut.npz"                    # the campaign's 2.78 × 10⁶ pre-cut stars
 TRANSIT_FLAG_BATCHES, TRANSIT_FLAG_PER_TASK = 256, 16                    # study 102's extract tasks; 16 tasks a stage
+
+
+TFL_FLAGS = (("pproc_af_b7", "an AF CCD rejected as an outlier"), ("pproc_af_b6", "an AF CCD left out of the mean"),
+             ("acq_b4", "the fainter window class"), ("n_obs_lt8", "fewer than 8 AF CCDs"))
+
+
+def transit_flags_load(root=None) -> dict:
+    """The two merges of ``dr4-transit-flags-v0`` (``quiet``, ``giants``), each ``flags.npz``'s arrays as a dict."""
+    root = Path(root) if root else support.DATA / "runs" / TRANSIT_FLAGS
+    return {s: dict(np.load(root / f"{s}-merge" / "flags.npz")) for s in ("quiet", "giants")}
+
+
+def transit_flags_figures(write: bool = True, root=None) -> dict:
+    """The transit flags read (DR4 book, "The transit flags over every star"; ``dr4-transit-flags-v0``). tfl01: the
+    share of large-error transits by G, quiet stars and giants, and their mean flux deviation against normal transits'.
+    tfl02: the runs, P(large | previous large) and P(large | previous normal), by G. tfl03: four flags' share of large
+    and of normal transits by G (quiet stars). Numbers ``tfl``. Bins with fewer than 50 stars are left out."""
+    import matplotlib.pyplot as plt
+    D = transit_flags_load(root)
+    q = D["quiet"]
+    g = 0.5 * (q["g_edges"][1:] + q["g_edges"][:-1])
+    names = list(q["features"])
+
+    def ok(d):
+        return d["stars"] >= 50
+
+    def large_share(d):
+        return d["transits"][:, 1] / np.maximum(d["transits"].sum(1), 1)
+
+    def flag_share(d, f):
+        if f == "n_obs_lt8":
+            return d["n_obs"][:, :8, :].sum(1) / np.maximum(d["transits"], 1)
+        return d["on"][:, names.index(f), :] / np.maximum(d["transits"], 1)
+
+    who = (("quiet", "quiet stars", ps.COLOURS[0]), ("giants", "giants", ps.COLOURS[3]))
+    with ps.style():
+        fig, axes = plt.subplots(1, 2, figsize=(ps.WIDTH, 3.0))
+        for s, lab, c in who:
+            d, m = D[s], ok(D[s])
+            axes[0].plot(g[m], 100 * large_share(d)[m], "o-", ms=3, color=c, label=lab)
+        axes[0].set_xlabel("$G$ [mag]")
+        axes[0].set_ylabel("Large-error transits [\\%]")
+        axes[0].legend(frameon=False)
+        m = ok(q)
+        for b, lab, c in ((1, "large-error", ps.COLOURS[3]), (0, "normal", ps.COLOURS[6])):
+            axes[1].plot(g[m], 1e3 * q["delta_all"][m, b] / np.maximum(q["transits"][m, b], 1), "o-", ms=3, color=c,
+                         label=lab)
+        axes[1].axhline(0, color="k", lw=0.8, ls=":")
+        axes[1].set_ylim(-5, 5)
+        axes[1].set_xlabel("$G$ [mag]")
+        axes[1].set_ylabel("Mean transit flux [ppt]")
+        axes[1].set_title("Quiet stars", fontsize=10)
+        axes[1].legend(frameon=False)
+        ps.save(fig, "tfl01_large_share.pdf", write)
+
+        fig, ax = plt.subplots(figsize=(0.6 * ps.WIDTH, 3.0))
+        a = q["after"]
+        for p_, lab, ls in ((1, "after a large-error transit", "-"), (0, "after a normal transit", "--")):
+            ax.plot(g[m], 100 * a[m, p_, 1] / np.maximum(a[m, p_].sum(1), 1), ls, marker="o", ms=3,
+                    color=ps.COLOURS[0], label=lab)
+        ax.set_xlabel("$G$ [mag]")
+        ax.set_ylabel("Chance of a large-error transit [\\%]")
+        ax.set_title("Quiet stars, previous transit within 5 days", fontsize=10)
+        ax.legend(frameon=False, fontsize=9)
+        ps.save(fig, "tfl02_runs.pdf", write)
+
+        fig, axes = plt.subplots(2, 2, figsize=(ps.WIDTH, 4.8), sharex=True)
+        for ax, (f, lab) in zip(axes.ravel(), TFL_FLAGS, strict=True):
+            sh = flag_share(q, f)
+            for b, l2, c in ((1, "large-error", ps.COLOURS[3]), (0, "normal", ps.COLOURS[6])):
+                ax.plot(g[m], 100 * sh[m, b], "o-", ms=3, color=c, label=l2)
+            ax.set_title(lab[0].upper() + lab[1:], fontsize=10)
+            ax.set_ylim(0, 100)
+        for ax in axes[1]:
+            ax.set_xlabel("$G$ [mag]")
+        for ax in axes[:, 0]:
+            ax.set_ylabel("Share of transits [\\%]")
+        axes[0, 0].legend(frameon=False)
+        ps.save(fig, "tfl03_flags.pdf", write)
+
+    nums = {}
+    bands = (("Bright", 9.0, 11.0), ("Peak", 11.0, 11.5), ("Mid", 11.5, 12.0), ("Faint", 12.0, 13.0))
+    for s, w in (("quiet", "Quiet"), ("giants", "Giants")):
+        d = D[s]
+        T = d["transits"]
+        nums[f"tfl{w}Stars"] = f"{int(d['stars'].sum()):,}".replace(",", "\\,")
+        nums[f"tfl{w}TransitsM"] = f"{T.sum() / 1e6:.0f}"
+        nums[f"tfl{w}LargeShare"] = f"{100 * T[:, 1].sum() / T.sum():.1f}"
+        for bw, lo, hi in bands:
+            b = (q["g_edges"][:-1] >= lo - 1e-9) & (q["g_edges"][:-1] < hi - 1e-9)
+            t = T[b].sum(0)
+            a = d["after"][b].sum(0)
+            nums[f"tfl{w}{bw}Large"] = f"{100 * t[1] / t.sum():.1f}"
+            nums[f"tfl{w}{bw}DeltaLarge"] = f"{1e3 * d['delta_all'][b, 1].sum() / t[1]:+.1f}"
+            nums[f"tfl{w}{bw}DeltaNormal"] = f"{1e3 * d['delta_all'][b, 0].sum() / t[0]:+.1f}"
+            nums[f"tfl{w}{bw}RunLarge"] = f"{100 * a[1, 1] / a[1].sum():.0f}"
+            nums[f"tfl{w}{bw}RunNormal"] = f"{100 * a[0, 1] / a[0].sum():.0f}"
+            for f, _ in TFL_FLAGS:
+                key = {"pproc_af_b7": "Outlier", "pproc_af_b6": "LeftOut", "acq_b4": "Window",
+                       "n_obs_lt8": "FewCcd"}[f]
+                on = (flag_share(d, f)[b] * T[b]).sum(0)
+                nums[f"tfl{w}{bw}{key}L"] = f"{100 * on[1] / t[1]:.0f}"
+                nums[f"tfl{w}{bw}{key}N"] = f"{100 * on[0] / t[0]:.0f}"
+            if s == "quiet":                                  # the large share with the outlier-flagged transits cut
+                o = (flag_share(d, "pproc_af_b7")[b] * T[b]).sum(0)
+                nums[f"tfl{w}{bw}LargeCut"] = f"{100 * (t[1] - o[1]) / (t.sum() - o.sum()):.1f}"
+    if write:
+        support.save_numbers(nums)
+    return nums
 
 
 def transit_flags_run(local: bool = False):
@@ -4055,6 +4165,8 @@ if __name__ == "__main__":
         ccd_pilot_fetch()
     elif sys.argv[1:2] == ["ccd-pilot-figures"]:        # pcd01–04: inside a transit
         print(json.dumps(ccd_pilot_figures(), indent=1))
+    elif sys.argv[1:2] == ["transit-flags-figures"]:    # tfl01–03: the flags over every star
+        transit_flags_figures()
     elif sys.argv[1:2] == ["noise-refit-figures"]:     # nrf01–06: the noise model refitted in full, read
         print(json.dumps(noise_refit_figures(), indent=1))
     elif sys.argv[1:2] == ["noise-model-figures"]:
