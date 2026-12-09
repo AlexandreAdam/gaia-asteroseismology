@@ -366,3 +366,67 @@ def test_slow_part_scaled_and_scored_on_held_out_stars():
     a, b = npt.heldout_score(P, truth), npt.heldout_score(P, npt.scaled_slow(truth, 0.5))
     assert a["nll"] < b["nll"]
     assert b["var_u"][-1] > a["var_u"][-1] and abs(a["var_u"][-1] - 1) < 0.1
+
+
+TRUTH_V5 = {"s": 1.1, "j": 3e-4, "kappa_w": 6e-4, "ell_w": 25.0, "drift": 2e-10, "tau_o": 2e-4, "nu": 1e9,
+            "white_big": 1e-3, "kappa_e1": 2e-3, "kappa_e2": 1e-3, "ell_e": 60.0, "kappa_r": 0.0, "ell_r": 1.0}
+
+
+def test_v5_simulated_pairs_have_the_model_variance():
+    """``simulate_v3`` and ``pair_variance`` agree under a v5 θ: the early term is shared by close early epochs."""
+    rng = np.random.default_rng(31)
+    t = mission_times(rng, 40)
+    sigma = np.full(t.size, 8e-4)
+    draws = np.array([npt.simulate_v3(t, sigma, TRUTH_V5, rng) for _ in range(6000)])
+    f, per = npt.fields(t), npt.period_of(t)
+    a, b = np.array([0, 0, 1, 5, 10, 30, 2]), np.array([1, 39, 30, 25, 35, 38, 4])
+    known = (f[a] > 0) & (f[b] > 0)
+    P = {"v0": sigma[a] ** 2 + sigma[b] ** 2, "lag": t[b] - t[a], "p": np.where(known, (f[a] != f[b]).astype(float), 0.5),
+         "bi": np.zeros(a.size), "bj": np.zeros(a.size), "pi": per[a], "pj": per[b]}
+    emp = np.var(draws[:, b] - draws[:, a], axis=0)
+    assert per.min() == 0 and emp[known] == pytest.approx(npt.pair_variance(TRUTH_V5, P)[known], rel=0.08)
+    # two early epochs 106.5 min apart share the term: no early variance in their difference
+    both = {**P, "lag": np.array([0.07]), "pi": np.array([0.0]), "pj": np.array([0.0]), "p": np.array([1.0]),
+            "v0": P["v0"][:1], "bi": np.zeros(1), "bj": np.zeros(1)}
+    v3 = TRUTH_V5 | {"kappa_e1": 0.0, "kappa_e2": 0.0}
+    assert npt.pair_variance(TRUTH_V5, both)[0] - npt.pair_variance(v3, both)[0] < 0.01 * TRUTH_V5["kappa_e1"] ** 2
+
+
+def test_fit_v5_recovers_the_early_term_beside_the_drift():
+    rng = np.random.default_rng(32)
+    P = _v4_pairs(rng, TRUTH_V5)
+    th = npt.fit_v5(P)
+    assert th["kappa_e1"] == pytest.approx(TRUTH_V5["kappa_e1"], rel=0.25)
+    assert th["kappa_e2"] == pytest.approx(TRUTH_V5["kappa_e2"], rel=0.5)
+    assert th["ell_e"] == pytest.approx(TRUTH_V5["ell_e"], rel=0.6)
+    assert th["s"] == pytest.approx(TRUTH_V5["s"], rel=0.1) and th["model"] == "v5"
+    z = npt.z_by_period(P, {"v5": th})["v5"]
+    for span in ("early", "late"):
+        var_u = [c["var_z"] for c in z[span] if c is not None]
+        assert abs(np.mean(var_u) - 1) < 0.08
+    d = npt.bootstrap_v3(P, P["star"], th, rng)
+    assert d["model"] == "v5" and set(npt.spread_v3([d, th])) == set(npt.NAMES_V5)
+
+
+def test_v5_run(monkeypatch):
+    """The refit v5: v5 on every epoch and injections, 2 genx jobs of 10 tasks."""
+    import importlib.util
+    from pathlib import Path
+
+    from gaia_asteroseismology.tasks import validate_run
+    monkeypatch.setenv("STUDY124_RUN", "noise-refit-v5")
+    spec = importlib.util.spec_from_file_location("s124", Path(__file__).parent.parent / "studies" /
+                                                  "124_giants_white_noise.py")
+    s124 = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(s124)
+    run = s124.run()
+    st = {s.name: s for s in run.stages}
+    assert run.name == "dr4-noise-refit-v5-v0" and list(st) == ["quiet-v5", "inject-v5"]
+    assert st["quiet-v5"].config["model"] == "v5" and "t_range" not in st["quiet-v5"].config
+    assert st["inject-v5"].config["inject"] is True and st["inject-v5"].config["replicas"] == 1
+    for s in run.stages:
+        assert s.config["epochs"] == "dr4-noise-refit-fov-v0/quiet-epochs/epochs.npz" and s.depends_on == ()
+        assert s.resources["partition"] == "genx" and s.resources["cpus_per_task"] == 1
+    assert st["quiet-v5"].resources["time"] == "05:00:00" and st["inject-v5"].resources["time"] == "03:00:00"
+    assert sum(s.count for s in run.stages) == 20
+    validate_run(run)

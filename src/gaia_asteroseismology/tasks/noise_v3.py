@@ -31,7 +31,10 @@
   takes the same two options. With ``model`` v4 (2026-12-09; DR4 book, "The drift lives in the early epochs") the
   fits are ``noise_parts.fit_v4`` (the drift replaced by a long-memory term, and the early epochs' white levels E₁,
   E₂ unless ``no_early``, for epochs after 2015-06 only) beside v3 on the same pairs, the held-out check also by
-  period (``noise_parts.z_by_period``), and injections drawn under ``INJECT_TRUTH_V4``.
+  period (``noise_parts.z_by_period``), and injections drawn under ``INJECT_TRUTH_V4``. With ``model`` v5 (2026-12-09;
+  v4 failed its checks: after 2015-06 the slow term is the drift, and the early excess is not white) the fits are
+  ``noise_parts.fit_v5`` (v3's drift kept, the early epochs given a correlated term of their own) beside v3, the
+  held-out check by period as for v4, and injections under ``INJECT_TRUTH_V5``.
 * ``noise-v3-quiet-excess --epochs E --flags F --sources S --instrument I --g-edges G``: index i takes G bin i, the
   same evolved quiet stars as ``noise-v3-quiet`` (``quiet_rows``; both halves, in the three colour cells
   ``EXCESS_COLOURS``) through the giants' excess estimator unchanged (``observations.slow_excess.pair_sums``: each
@@ -81,6 +84,8 @@ INJECT_TRUTH = {"s": 1.1, "j": 3e-4, "kappa_w": 4e-4, "ell_w": 25.0, "drift": 1e
                 "white_big": 1e-3, "kappa_r": 1e-3, "ell_r": 3.0}     # relative flux; D: 0.2 ppt² per 1000 d
 INJECT_TRUTH_V4 = {"s": 1.1, "j": 3e-4, "kappa_w": 4e-4, "ell_w": 25.0, "kappa_l": 8e-4, "ell_l": 600.0, "tau_o": 2e-4,
                    "nu": 1e9, "white_big": 1e-3, "early_1": 2e-3, "early_2": 1e-3, "kappa_r": 1e-3, "ell_r": 3.0}
+INJECT_TRUTH_V5 = {"s": 1.1, "j": 3e-4, "kappa_w": 4e-4, "ell_w": 25.0, "drift": 2e-10, "tau_o": 2e-4, "nu": 1e9,
+                   "white_big": 1e-3, "kappa_e1": 2e-3, "kappa_e2": 1e-3, "ell_e": 60.0, "kappa_r": 1e-3, "ell_r": 3.0}
 GIANT_CELLS = (                      # (G lo, hi, BP − RP lo, hi, |b| lo, hi)
     (9.0, 10.8, 1.0, 1.6, 0, 90), (10.8, 11.0, 1.0, 1.6, 0, 90), (11.0, 11.25, 1.0, 1.6, 0, 90),
     (11.25, 11.6, 1.0, 1.6, 0, 90), (11.6, 12.0, 1.0, 1.6, 0, 90), (12.0, 12.5, 1.0, 1.6, 0, 90),
@@ -216,7 +221,8 @@ def fit_and_check(tables: dict, with_r: bool, v1: bool, model: str = "v3", early
     """The fits on half 0 and the held-out check on half 1 (by lag; by σ quartile at short and long lags). ``v3``:
     ``v3``, ``v3r`` and v1's ``slow1`` if ``v1``, the main model ``v3r`` if ``with_r`` else ``v3``. ``v4``: ``v4`` (E
     fitted if ``early``), ``v4r`` if ``with_r``, and ``v3`` beside them on the same pairs, the main model ``v4r`` or
-    ``v4``; the held-out check also by period (``by_period``: pairs with an early epoch and pairs without)."""
+    ``v4``; the held-out check also by period (``by_period``: pairs with an early epoch and pairs without). ``v5``: as
+    ``v4`` with ``fit_v5``."""
     from ..star_inference import noise_parts as npt
     P = tables[0]
     if model == "v4":
@@ -224,6 +230,11 @@ def fit_and_check(tables: dict, with_r: bool, v1: bool, model: str = "v3", early
         if with_r:
             parts["v4r"] = npt.fit_v4(P, with_r=True, early=early)
         main = "v4r" if with_r else "v4"
+    elif model == "v5":
+        parts = {"v5": npt.fit_v5(P), "v3": npt.fit_v3(P)}
+        if with_r:
+            parts["v5r"] = npt.fit_v5(P, with_r=True)
+        main = "v5r" if with_r else "v5"
     else:
         parts = {"v3": npt.fit_v3(P), "v3r": npt.fit_v3(P, with_r=True)}
         if v1:
@@ -234,7 +245,7 @@ def fit_and_check(tables: dict, with_r: bool, v1: bool, model: str = "v3", early
     models = {main: parts[main], **{k: v for k, v in parts.items() if k != main}}
     check = npt.z_by_lag_v3(H, models, {"sigma_quartile": np.searchsorted(q, H["v0"])}) if H["d"].size else {}
     out = {"main": main, "parts": parts, "heldout": check, "sigma_quartile_edges": np.sqrt(q / 2).tolist()}
-    if model == "v4" and H["d"].size:
+    if model in ("v4", "v5") and H["d"].size:
         out["by_period"] = npt.z_by_period(H, models)
     return out
 
@@ -264,7 +275,7 @@ def noise_v3_quiet(ctx, epochs: str = "", flags: str = "", sources: str = "", in
                    r_range: str = R_RANGE, inject: bool = False, replicas: int = 2, drop_large: bool = False,
                    t_range: str = "", settle: float = 0.0, min_epochs: int = 30, model: str = "v3",
                    no_early: bool = False):
-    """One G bin's v3 (or ``model`` v4) parts from evolved quiet stars, their held-out check and bootstrap, or one
+    """One G bin's v3 (or ``model`` v4 or v5) parts from evolved quiet stars, their held-out check and bootstrap, or one
     injection (module docstring)."""
     from ..star_inference import noise_parts as npt
     if not (epochs and flags and sources and instrument and g_edges):
@@ -278,10 +289,10 @@ def noise_v3_quiet(ctx, epochs: str = "", flags: str = "", sources: str = "", in
     lo, hi = edges[b], edges[b + 1]
     rlo, rhi = _range(r_range)
     with_r = lo >= rlo - 1e-9 and hi <= rhi + 1e-9
-    if model not in ("v3", "v4"):
-        raise ValueError(f"model {model!r}: v3 or v4")
+    if model not in ("v3", "v4", "v5"):
+        raise ValueError(f"model {model!r}: v3, v4 or v5")
     early = not no_early
-    base = INJECT_TRUTH_V4 if model == "v4" else INJECT_TRUTH
+    base = {"v4": INJECT_TRUTH_V4, "v5": INJECT_TRUTH_V5}.get(model, INJECT_TRUTH)
     truth = {**base, "kappa_r": base["kappa_r"] if with_r else 0.0} if inject else None
     if truth is not None and model == "v4" and not early:
         truth.update(early_1=0.0, early_2=0.0)
@@ -294,7 +305,8 @@ def noise_v3_quiet(ctx, epochs: str = "", flags: str = "", sources: str = "", in
     ctx.output_dir.mkdir(parents=True, exist_ok=True)
     P = tables[0]
     if inject:
-        fit = npt.fit_v4(P, with_r=with_r, early=early) if model == "v4" else npt.fit_v3(P, with_r=with_r)
+        fit = (npt.fit_v4(P, with_r=with_r, early=early) if model == "v4" else
+               npt.fit_v5(P, with_r=with_r) if model == "v5" else npt.fit_v3(P, with_r=with_r))
         out = {"bin": b, "replica": rep, "g_range": [lo, hi], "t_range": t_range, "settle": settle, "truth": truth,
                "model": model, "early": early,
                "fit": fit, "fields": fields,

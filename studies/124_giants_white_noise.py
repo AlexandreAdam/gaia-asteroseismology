@@ -64,6 +64,8 @@ Usage:
     gaia-seismo-jobs submit dr4-noise-refit-periods-v0 --context --resources   # after the fov run's quiet-epochs
     STUDY124_RUN=noise-refit-v4 gaia-seismo-jobs plan studies/124_giants_white_noise.py --machine rusty  # v4
     gaia-seismo-jobs submit dr4-noise-refit-v4-v0 --context --resources
+    STUDY124_RUN=noise-refit-v5 gaia-seismo-jobs plan studies/124_giants_white_noise.py --machine rusty  # v5
+    gaia-seismo-jobs submit dr4-noise-refit-v5-v0 --context --resources
     GAIA_SEISMO_ROOT=~/ceph/gaia-seismo python studies/124_giants_white_noise.py ccd-sample-fetch --part 0 --parts 2
                                                        # login node, tmux; and part 1 (inputs: the runs on ceph)
     python studies/124_giants_white_noise.py transit-flags-figures    # tfl01-tfl03 from dr4-transit-flags-v0
@@ -142,7 +144,11 @@ estimator per period and injections in the first. 7 genx jobs, 70 tasks.
 **The quiet refit v4** (``noise_refit_v4_run``, ``STUDY124_RUN=noise-refit-v4``, ``dr4-noise-refit-v4-v0``; DR4 book,
 "The drift lives in the early epochs"): the drift replaced by a long-memory term and white levels for the epochs before
 2015-06, beside v3 on the same pairs; a cut at 2015-06, injections, and the excess estimator on the cut epochs. 4 genx
-jobs, 40 tasks.
+jobs, 40 tasks. Read 2026-12-09: it fails its checks (the long-memory term is the drift; the early excess is not white).
+
+**The quiet refit v5** (``noise_refit_v5_run``, ``STUDY124_RUN=noise-refit-v5``, ``dr4-noise-refit-v5-v0``; DR4 book,
+"The refit v4"): v3's drift kept and a correlated term for the epochs before 2015-06, beside v3 on the same pairs, and
+injections. 2 genx jobs, 20 tasks.
 """
 from __future__ import annotations
 
@@ -221,6 +227,8 @@ def run(local: bool = False):
         return noise_refit_periods_run(local)
     if os.environ.get("STUDY124_RUN") == "noise-refit-v4":
         return noise_refit_v4_run(local)
+    if os.environ.get("STUDY124_RUN") == "noise-refit-v5":
+        return noise_refit_v5_run(local)
     if os.environ.get("STUDY124_RUN") == "noise-parts-quiet":
         return noise_parts_quiet_run()
     if os.environ.get("STUDY124_RUN") == "noise-parts-rerun":
@@ -1869,6 +1877,52 @@ def noise_refit_v4_run(local: bool = False):
     return Run(NOISE_REFIT_V4, stages,
                description="Study 124: the quiet noise refit v4: early-mission levels and a long-memory term in "
                            "place of the drift, with a cut at 2015-06, injections and the excess estimator")
+
+
+NOISE_REFIT_V5 = "dr4-noise-refit-v5-v0"
+V5_QUIET_TIME, V5_INJECT_TIME = "05:00:00", "03:00:00"   # v4 on rusty: fits 6–39 min, a v4r bootstrap draw over 20 min
+                                                         # (G 11.25–12 ended its hour with no draw)
+
+
+def noise_refit_v5_run(local: bool = False):
+    """The quiet refit v5 (``NOISE_REFIT_V5``; ``STUDY124_RUN=noise-refit-v5``; Alexandre, 2026-12-09: "Drift +
+    correlated early"; DR4 book, "The refit v4"). v4 failed its checks: its long-memory term ran to the 5000 d bound
+    (after 2015-06 the slow term is the drift), and its white early levels gave the held-out early pairs the wrong shape
+    (var u 0.75–0.85 at 0.2–1 d, 1.10–1.19 at 30–300 d). v5 (``noise_parts.fit_v5``) keeps v3's drift and gives the
+    epochs before 2015-06-03 a correlated term of their own, a_{p(t)} x(t), x of correlation e^{−|τ|/ℓ_E}, with
+    a = κ_E1 before 2014-09-23 and κ_E2 to 2015-06-03. On the known-field run's quiet epochs, the same 10 G bins and
+    evolved stars, half fitted, half held out:
+
+    ==============  ======================  =================================================================
+    stage           task                    what it does
+    ==============  ======================  =================================================================
+    quiet-v5        noise-v3-quiet          every epoch; v5 (with κ_r at G 10.8–11.6) and v3 beside it on the
+                                            same pairs; held-out u by lag and by period (early pairs, late)
+    inject-v5       noise-v3-quiet          draws under ``INJECT_TRUTH_V5`` at the stars' own times and errors:
+                                            can the fit tell κ_E1, κ_E2, ℓ_E from the drift and the weeks term?
+    ==============  ======================  =================================================================
+
+    The cut (epochs from 2015-06) needs no new stage: ``dr4-noise-refit-v4-v0``'s quiet-v4-cut fitted v3 on it.
+    2 genx jobs, 20 tasks of 1 core (4 GB): quiet-v5 10 (5 h, ``V5_QUIET_TIME``: three fits and 8 bootstrap draws),
+    inject-v5 10 (3 h). Worst 80 core-hours, expected ~30; all at once, ~2–4 h of wall time. On ceph ~20 small JSON.
+    **Read** (fixed before the data), per G bin: (1) held-out var u for the pairs with an early epoch within 1 ± 0.15
+    in every lag bin (v4: 0.75–1.27), and the other lag bins as v3 (v5 changes nothing for later pairs); (2) v5's drift
+    within two bootstrap errors of v3's on the cut epochs (quiet-v4-cut's v3: the early term took the early excess and
+    nothing else); (3) κ_E1 ≥ κ_E2 > 0, and ℓ_E inside its bounds; (4) the injections recover every term within ~10 %;
+    (5) read, without a bar: v5 against v3 in −ln L on the same pairs."""
+    from gaia_asteroseismology.tasks import Run, Stage
+    fov = noise_refit_fov_run(local)
+    main = next(s for s in fov.stages if s.name == "quiet")
+    inject = next(s for s in fov.stages if s.name == "quiet-inject")
+    v5 = {"model": "v5"}
+    res = main.resources if local else {**main.resources, "time": V5_QUIET_TIME}
+    res_i = inject.resources if local else {**inject.resources, "time": V5_INJECT_TIME}
+    stages = (Stage("quiet-v5", main.task, {**main.config, **v5}, main.count, res),
+              Stage("inject-v5", inject.task, {**inject.config, **v5, "replicas": 1}, 1 if local else main.count,
+                    res_i))
+    return Run(NOISE_REFIT_V5, stages,
+               description="Study 124: the quiet noise refit v5: v3's drift and a correlated term for the epochs "
+                           "before 2015-06, with injections")
 
 
 FOV_EPOCHS_MEM, FOV_EPOCHS_TIME = "16G", "00:30:00"   # laptop: 50 of the 256 clean files, 48 588 stars, in 17 s and
