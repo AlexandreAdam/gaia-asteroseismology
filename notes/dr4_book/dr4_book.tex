@@ -2180,7 +2180,7 @@ The white part from the giants' 1.8\,h pairs in all 25 $G\times$colour bins ($G$
 stars do not reach (97\,\% of them bluer than 1.6, none brighter than $G$ 9.4). The fields' offset, the slow term and
 the tail from the quiet stars by $G$, on step 3's drift. And the quiet parts in three colour bins up to $BP-RP$ 1.8, to
 see whether the slow term, carried to the giants at their $G$, depends on colour; past 1.8 and below $G$ 9.5 it stays
-an extrapolation.
+an extrapolation. Read in Section~\ref{sec:drb_noise_refit}.
 
 \section{The instrument without the common windows (study 124, 2026-12-08)}\label{sec:drb_quiet_refit_v1}
 \paragraph{Why.} Every instrument fitted so far on the quiet stars (bright-v0, the base of \texttt{giants-v1}, the
@@ -2313,6 +2313,393 @@ refit), beside the reddest quiet stars' $j_0$ (v1, dots). A star's jitter is the
 $BP-RP$ 2.5 the floor is above the quiet stars' value at every $G$. At 1.6--2.5 the two cross. At 1--1.6 the floor is
 below, and the quiet stars' value stands.}\label{fig:qrv04}
 \end{figure}
+
+\section{The noise model refitted in full (study 124, 2026-12-08)}\label{sec:drb_noise_refit}
+\paragraph{Why.} Until now the noise model's parts came from prototypes: the quiet stars' parts with v1's 30-day drift
+(\texttt{dr4-noise-parts-quiet-v1}), and the giants' white part in two bins only (Section~\ref{sec:drb_calibration_run}).
+\texttt{dr4-noise-refit-v1} fits every part, on the instrument with the daily drift (\texttt{dr4-quiet-refit-v2}), from
+the stars that can measure it. It answers four questions, each with a go fixed before the run (runbook): does the free
+white curve MW beat M2 in every giant bin? Is the model calibrated on held-out stars, at 1.8\,h within $1\pm0.1$ and in
+every quartile of $\sigma$ within $\pm0.15$? Do injections of a known noise come back within their bootstrap errors? And
+is the slow term the same in every colour, within two bootstrap errors (else it needs a colour term)?
+
+\paragraph{What ran.} Six genx stages, 92 one-core tasks (study 124, \texttt{STUDY124\_RUN=noise-refit}; Alexandre,
+2026-12-08 15:51):
+\begin{itemize}
+\item \texttt{giants}: the white part in \nrfGiantBins{} bins, $G$ 8--13 by $BP-RP$ 1--6, from the giants' 1.8\,h pairs
+(their own signal barely changes in 1.8\,h). M2 and MW, held-out by $\sigma$ quartile, bootstrapped over stars.
+\item \texttt{giants-inject}: \nrfInjections{} injections, two in each bin. The real pairs are redrawn with a known M2
+noise, then fitted again.
+\item \texttt{quiet}: the quiet stars ($BP-RP<1.8$) in 8 $G$ bins, $G$ 9.5--13.5: the white part, the fields' offset,
+the slow term and the tail, with the windows out.
+\item \texttt{quiet-blue}, \texttt{-mid}, \texttt{-red}: the same in three colour bins ($BP-RP<1.0$, 1.0--1.3,
+1.3--1.8), each in three $G$ ranges. This is the colour check.
+\end{itemize}
+Read with study 124's \texttt{noise-refit-figures} (nrf01--nrf06, numbers \texttt{nrf}).
+
+\subsection*{The model, from first principles}
+Take one star's two epochs, $t_i$ and $t_j$, $\tau=|t_i-t_j|$ apart, and the difference of their fluxes,
+$D=y_i-y_j$. The star's mean cancels in $D$. What is left is noise, and the model says how big it is for each $\tau$:
+\begin{equation}
+\mathrm{Var}\,D \;=\; \underbrace{s\,(\sigma_i^2+\sigma_j^2) + 2j^2}_{\text{white}}
+\;+\; \underbrace{2\tau_o^2\,p_\times}_{\text{fields}}
+\;+\; \underbrace{2\kappa^2\left(1-e^{-\tau/\ell}\right)}_{\text{slow}} .
+\end{equation}
+Each part is a different kind of noise, and each shows at a different $\tau$:
+\begin{itemize}
+\item \textbf{White}: noise new at every epoch. $\sigma_i$ is Gaia's published error. $s$ scales it (Gaia's errors are
+too small) and $j$ adds a floor that does not depend on $\sigma$. It is the same at every $\tau$. For the giants the
+free curve MW replaces $s\sigma^2+j^2$: $\ln W$ linear by pieces in $\ln\sigma$, on four knots.
+\item \textbf{Fields}: Gaia sees a star through two fields of view, and each has its own offset, of size $\tau_o$.
+Two epochs in different fields differ by it, in the same field they do not. $p_\times$ is the chance the two are in
+different fields: 1 for the 1.8\,h pairs (always one field, then the other), $\tfrac12$ beyond.
+\item \textbf{Slow}: a wander of the star's flux (or of the instrument at the star) that remembers itself for a time
+$\ell$. At $\tau\ll\ell$ the two epochs share it and it cancels; at $\tau\gg\ell$ it adds $2\kappa^2$.
+\end{itemize}
+The pairs' differences are fitted with a Student-t of $\nu$ degrees of freedom around this variance: $\nu$ measures the
+tail. On the quiet stars, small $\nu$ means more pairs beyond $3\sigma$ than a Gaussian has.
+
+Figure~\ref{fig:nrf01} draws the model in two quiet bins, at the bin's median $\sigma$. Read it from the left. At
+1.8\,h Gaia's own error (grey) is about a third of the variance; the white excess (green) is the largest part; the
+fields' offset (orange) is small, and drops by half after the first lag. The slow term (blue) grows from a few days and
+is complete after a few hundred. The total, about 1.4\,ppt$^2$ per epoch, is a noise of about 1.2\,ppt where Gaia
+reports 0.6.
+
+\begin{figure}[htbp]
+\centering
+\drbFigure{1}{nrf01_parts_by_lag}
+\caption{nrf01, what each part adds to the noise of one epoch (half of $\mathrm{Var}\,D$) against the time between the
+two epochs, in a bright and a faint quiet bin, at the bin's median published error. The parts are stacked: Gaia's
+error (grey), the white excess (green), the fields' offset (orange), the slow term (blue).}\label{fig:nrf01}
+\end{figure}
+
+\subsection*{The quiet stars: the parts by $G$}
+\begin{center}
+\small
+\begin{tabular}{@{}lrcccccc@{}}
+\toprule
+$G$ & stars & $s$ & $j$ [ppt] & $\tau_o$ [ppt] & $\kappa$ [ppt] & $\ell$ [d] & $\nu$ \\
+\midrule
+\nrfGA & \nrfStarsA & \nrfSA & \nrfJA & \nrfTauOA$\pm$\nrfTauOErrA & \nrfKappaA$\pm$\nrfKappaErrA & \nrfEllA{} (\nrfEllErrA) & \nrfNuA \\
+\nrfGB & \nrfStarsB & \nrfSB & \nrfJB & \nrfTauOB$\pm$\nrfTauOErrB & \nrfKappaB$\pm$\nrfKappaErrB & \nrfEllB$\pm$\nrfEllErrB & \nrfNuB \\
+\nrfGC & \nrfStarsC & \nrfSC & \nrfJC & \nrfTauOC & \nrfKappaC$\pm$\nrfKappaErrC & bound & \nrfNuC \\
+\nrfGD & \nrfStarsD & \nrfSD & \nrfJD & \nrfTauOD$\pm$\nrfTauOErrD & \nrfKappaD$\pm$\nrfKappaErrD & \nrfEllD$\pm$\nrfEllErrD & \nrfNuD \\
+\nrfGE & \nrfStarsE & \nrfSE & \nrfJE & \nrfTauOE$\pm$\nrfTauOErrE & \nrfKappaE$\pm$\nrfKappaErrE & \nrfEllE{} (\nrfEllErrE) & \nrfNuE \\
+\nrfGF & \nrfStarsF & \nrfSF & \nrfJF & \nrfTauOF$\pm$\nrfTauOErrF & \nrfKappaF$\pm$\nrfKappaErrF & \nrfEllF$\pm$\nrfEllErrF & \nrfNuF \\
+\nrfGG & \nrfStarsG & \nrfSG & \nrfJG & \nrfTauOG$\pm$\nrfTauOErrG & \nrfKappaG$\pm$\nrfKappaErrG & \nrfEllG$\pm$\nrfEllErrG & \nrfNuG \\
+\nrfGH & \nrfStarsH & \nrfSH & \nrfJH & \nrfTauOH$\pm$\nrfTauOErrH & \nrfKappaH$\pm$\nrfKappaErrH & \nrfEllH$\pm$\nrfEllErrH & \nrfNuH \\
+\bottomrule
+\end{tabular}
+\end{center}
+Errors are an 8-draw bootstrap over stars; the injections below show such errors to be too small by a factor of about
+1.6. What the table says, part by part (nrf02):
+\begin{itemize}
+\item \textbf{Gaia's errors are 1.4 to 2.2 times too small} ($s$ = \nrfSLo--\nrfSHi{} in variance), with a floor $j$ of
+\nrfJLo--\nrfJHi\,ppt on top. $s$ peaks at $G$ 11--11.6, the configurations of $G\approx11$, where $j$ is
+smallest (\nrfJD\,ppt at \nrfGD): there the excess grows with $\sigma$ (Section~\ref{sec:drb_j_zero}).
+\item \textbf{The slow term is \nrfKappaLo--\nrfKappaHi\,ppt}, flat at about 0.55\,ppt to $G$ 12.5, then rising to
+\nrfKappaFaint\,ppt at $G$ 13--13.5. Its memory $\ell$ is \nrfEllLo--\nrfEllHi\,d. Where the slow term is small next to
+the white noise (bright $G$), $\kappa$ and $\ell$ trade off and $\ell$ is unbounded ($G$ \nrfGA{} and \nrfGE).
+\item \textbf{The fields' offset is \nrfTauOLo--\nrfTauOHi\,ppt}, growing slowly towards faint $G$.
+\item \textbf{The tail}: $\nu$ falls from \nrfNuB{} at $G$ \nrfGB{} to \nrfNuG{} at $G$ \nrfGG. These are pairs from many
+stars: part of the tail is stars that are noisier than their bin (per star and per epoch, $\nu\approx10$--20,
+Section~\ref{sec:drb_noise_detail}).
+\item \textbf{$G$ \nrfGC{} is not determined.} The slow term goes to \nrfKappaEleven\,ppt with $\ell$ at its bound
+($10^4$\,d: an offset per star, constant over the mission) and $\tau_o$ to 0. This is the day-scale excess of
+Section~\ref{sec:drb_day_scale}: noise in runs of large-error epochs, which no stationary kernel describes. The fit
+spends the slow term on it. Do not carry this bin's $\kappa$ into the likelihood; interpolate across it.
+\end{itemize}
+
+\paragraph{The daily drift changed nothing.} Against the prototype on the 30-day drift (open circles in nrf02), with
+$G$ \nrfGC{} left out: $\kappa$ moved by at most \nrfKappaChangeMax\,ppt, $\tau_o$ by \nrfTauOChangeMax\,ppt, $\nu$ by
+\nrfNuChangeMax, $s$ by less than 0.05; $j$ by up to \nrfJChangeMax\,ppt and $\ell$ by up to \nrfEllChangeMax\,d,
+inside their errors. The daily drift took out the first year's common mode (0.3--0.8\,ppt rms day to day,
+Section~\ref{sec:drb_quiet_refit_v1}), but that year holds 13\,\% of the epochs. So \textbf{the slow term is the stars'
+own (or the instrument's at each star), not a mode common to all stars}: the drift cannot remove it, and the likelihood
+needs it per star.
+
+\begin{figure}[htbp]
+\centering
+\drbFigure{1}{nrf02_quiet_parts}
+\caption{nrf02, the quiet stars' parts against $G$: the slow term $\kappa$, its memory $\ell$, the fields' offset
+$\tau_o$ and the tail $\nu$. Filled, this refit (daily drift), with bootstrap errors; open, the prototype (30-day
+drift). The cross, $G$ \nrfGC: the slow term there is the day-scale excess, $\ell$ at its bound.}\label{fig:nrf02}
+\end{figure}
+
+\paragraph{Calibrated on held-out stars.} Each bin is fitted on half its stars and checked on the other half. For each
+held-out pair, $u=\Phi^{-1}(F_\nu(z))$, where $z=D/\sqrt{\mathrm{Var}\,D}$ and $F_\nu$ is the model's own
+distribution: $u$ is Gaussian with variance 1 when the model is right, whatever its tail. nrf03 shows its variance at
+1.8\,h and at 1--8\,yr, for four noise models:
+\begin{itemize}
+\item \textbf{Gaia's errors alone}: \nrfReportedShortLo--\nrfReportedShortHi{} at 1.8\,h, \nrfReportedLongLo--\nrfReportedLongHi{}
+at years. The noise is two to four times Gaia's error variance.
+\item \textbf{Gaia's renormalised errors} (Section~\ref{sec:drb_renormalisation}): \nrfRenormShortLo--\nrfRenormShortHi{}
+and \nrfRenormLongLo--\nrfRenormLongHi. Right on average, wrong bin by bin, and wrong across $\sigma$: the variance in
+the highest quartile of $\sigma$ is \nrfRenormQRatioLo--\nrfRenormQRatioHi{} times that in the lowest.
+\item \textbf{Our white part alone}: right at 1.8\,h (\nrfWhiteShortLo--\nrfWhiteShortHi), too small at years
+(\nrfWhiteLongLo--\nrfWhiteLongHi): the slow term is real.
+\item \textbf{Our three parts}: \nrfOursShortLo--\nrfOursShortHi{} at 1.8\,h and \nrfOursLongLo--\nrfOursLongHi{} at
+years; over all 11 lag bins \nrfOursAllLo--\nrfOursAllHi. Across the quartiles of $\sigma$ the variance varies by a
+factor \nrfOursQRatioLo--\nrfOursQRatioHi{} (largest at $G$ 11.25--11.6).
+\end{itemize}
+Against the go: at 1.8\,h the faint bins pass (\nrfOursShortFaintLo--\nrfOursShortFaintHi); the bright ones
+(\nrfOursShortBrightLo--\nrfOursShortBrightHi) predict a noise up to 12\,\% too large in variance, at or just past the
+edge. That is the safe side: a star's noise slightly overestimated. Across $\sigma$ the quiet stars do not pass
+$\pm0.15$ in every bin: one $s$ and one $j$ per $G$ bin do not follow $\sigma$ exactly, which is what MW is for in the
+giants.
+
+\begin{figure}[htbp]
+\centering
+\drbFigure{1}{nrf03_calibration}
+\caption{nrf03, the held-out variance of $u$ (1 when calibrated) against $G$, for pairs 1.8\,h apart (left) and 1--8
+years apart (right), under Gaia's published errors (red), the renormalised errors (orange), our white part alone (grey)
+and our three parts (blue).}\label{fig:nrf03}
+\end{figure}
+
+\subsection*{The colour check: the slow term depends on colour}
+The giants are redder than nearly all quiet stars. If the slow term depends on colour, carrying it to the giants by $G$
+alone is wrong. Fitted in three colour bins:
+\begin{center}
+\small
+\begin{tabular}{@{}llccc@{}}
+\toprule
+$G$ & & $BP-RP<1.0$ & 1.0--1.3 & 1.3--1.8 \\
+\midrule
+9.5--11.6 & $\kappa$ [ppt] & \nrfBlueKappaA$\pm$\nrfBlueKappaErrA & \nrfMidKappaA$\pm$\nrfMidKappaErrA & \nrfRedKappaA$\pm$\nrfRedKappaErrA \\
+ & $\tau_o$ [ppt] & \nrfBlueTauOA$\pm$\nrfBlueTauOErrA & \nrfMidTauOA$\pm$\nrfMidTauOErrA & \nrfRedTauOA$\pm$\nrfRedTauOErrA \\
+ & $\nu$ & \nrfBlueNuA$\pm$\nrfBlueNuErrA & \nrfMidNuA$\pm$\nrfMidNuErrA & \nrfRedNuA$\pm$\nrfRedNuErrA \\
+ & stars & \nrfBlueStarsA & \nrfMidStarsA & \nrfRedStarsA \\
+\midrule
+11.6--12.5 & $\kappa$ & \nrfBlueKappaB$\pm$\nrfBlueKappaErrB & \nrfMidKappaB$\pm$\nrfMidKappaErrB & \nrfRedKappaB$\pm$\nrfRedKappaErrB \\
+ & $\tau_o$ & \nrfBlueTauOB$\pm$\nrfBlueTauOErrB & \nrfMidTauOB$\pm$\nrfMidTauOErrB & \nrfRedTauOB$\pm$\nrfRedTauOErrB \\
+ & $\nu$ & \nrfBlueNuB$\pm$\nrfBlueNuErrB & \nrfMidNuB$\pm$\nrfMidNuErrB & \nrfRedNuB$\pm$\nrfRedNuErrB \\
+\midrule
+12.5--13.5 & $\kappa$ & \nrfBlueKappaC$\pm$\nrfBlueKappaErrC & \nrfMidKappaC$\pm$\nrfMidKappaErrC & \nrfRedKappaC$\pm$\nrfRedKappaErrC \\
+ & $\tau_o$ & \nrfBlueTauOC$\pm$\nrfBlueTauOErrC & \nrfMidTauOC$\pm$\nrfMidTauOErrC & \nrfRedTauOC$\pm$\nrfRedTauOErrC \\
+ & $\nu$ & \nrfBlueNuC$\pm$\nrfBlueNuErrC & \nrfMidNuC$\pm$\nrfMidNuErrC & \nrfRedNuC$\pm$\nrfRedNuErrC \\
+\bottomrule
+\end{tabular}
+\end{center}
+\begin{itemize}
+\item \textbf{At faint $G$ the slow term grows with colour}: $\kappa$ = \nrfBlueKappaC, \nrfMidKappaC{} and
+\nrfRedKappaC\,ppt from blue to red at $G$ 12.5--13.5, 40\,\% from end to end, against errors of 0.01 (0.02 after the
+factor 1.6). \textbf{The go fails}: the slow term needs a colour term. At $G$ 11.6--12.5 the trend is the same
+(\nrfBlueKappaB, \nrfMidKappaB, \nrfRedKappaB), within larger errors.
+\item At bright $G$, $\kappa$ is not measured in any colour (errors as large as the values), and $\tau_o$ goes to 0:
+this $G$ bin includes 11--11.25, whose slow term takes the fields' place (above).
+\item \textbf{The fields' offset agrees} across colour within its errors at $G$ 11.6--13.5.
+\item \textbf{The tail differs at bright $G$}: $\nu$ = \nrfBlueNuA, \nrfMidNuA{} and \nrfRedNuA. Fainter, $\nu\approx4$
+in every colour.
+\item The held-out variance at years is \nrfBlueVarLongC--\nrfRedVarLongC{} at faint $G$, up to \nrfMidVarLongA{} at
+bright $G$ (1.0--1.3): calibrated to about 10--15\,\%.
+\end{itemize}
+For the giants, which start at $BP-RP$ 1: \textbf{the reddest quiet bin (1.3--1.8) is the best estimate of their slow
+term} at $G$ 11.6--13.5, about 1\,ppt, and redder than 1.8 or brighter than $G$ 11.6 it is an extrapolation. Next to a
+giant's own variability this term is small; it matters for the quietest giants and for the false detections at low S/N.
+
+\begin{figure}[htbp]
+\centering
+\drbFigure{1}{nrf04_colour_check}
+\caption{nrf04, the colour check: the slow term $\kappa$, the fields' offset $\tau_o$ and the tail $\nu$ of the quiet
+stars in three colour bins, for three ranges of $G$, with bootstrap errors. A colour term is needed if the points of
+one line differ by more than two errors: $\kappa$ at faint $G$, $\nu$ at bright $G$.}\label{fig:nrf04}
+\end{figure}
+
+\subsection*{The giants' white part}
+\begin{itemize}
+\item \textbf{MW beats M2 in \nrfGiantMWWins{} of \nrfGiantBins{} bins}, by up to \nrfGiantGainHi{} in held-out
+log-likelihood (most at $G$ 10.8--11.6, the configurations of $G\approx11$, where one power law in $\sigma$ fits worst).
+The exception is $G$ 9.5--10.8 at $BP-RP$ 3.2--6, where M2 wins by 75: one bin, and MW is calibrated there all the same.
+The go asked for every bin; by one bin, it fails, and MW is still the form to use.
+\item \textbf{Calibrated at 1.8\,h in every bin}: $\mathrm{Var}\,z$ = \nrfGiantVarLo--\nrfGiantVarHi, none outside
+$1\pm0.1$. Gaia's errors alone give \nrfGiantReportedLo--\nrfGiantReportedHi, the renormalised errors
+\nrfGiantRenormLo--\nrfGiantRenormHi.
+\item \textbf{Across $\sigma$}: the quartiles run \nrfGiantQLo--\nrfGiantQHi; \nrfGiantQOut{} bins have a quartile
+outside $\pm0.15$, by at most 0.01, both the lowest quartile of $\sigma$ in red bins (nrf05, right). The lowest quartile
+sits above 1 in most bins (1.02--1.16): MW underestimates the noise of the best-measured epochs by a few per cent, which
+the injections confirm.
+\end{itemize}
+
+\begin{figure}[htbp]
+\centering
+\drbFigure{1}{nrf05_giants}
+\caption{nrf05, the giants' 25 bins by $G$ and colour: MW's gain over M2 in held-out log-likelihood (left), the held-out
+$\mathrm{Var}\,z$ at 1.8\,h (middle) and the quartile of $\sigma$ furthest from 1 (right). In red, the values that fail
+the go: a negative gain, $\mathrm{Var}\,z$ outside $1\pm0.1$, a quartile outside $1\pm0.15$.}\label{fig:nrf05}
+\end{figure}
+
+\paragraph{The injections: MW's noise is low by about 4\,\% at the median $\sigma$.} Each injection is a bin's real
+pairs redrawn with a known M2 noise, then fitted like the data; we compare $\ln v$, the fitted variance, with the truth
+at the 10th, 50th and 90th percentile of the bin's $\sigma$ (nrf06). The median miss in variance is \nrfInjectMissTen,
+\nrfInjectMissFifty{} and \nrfInjectMissNinety\,\%. In units of the bootstrap error the pulls average
+\nrfInjectPullTen, \nrfInjectPullFifty{} and \nrfInjectPullNinety{} (widths \nrfInjectWidthTen, \nrfInjectWidthFifty,
+\nrfInjectWidthNinety); at the median $\sigma$, \nrfInjectBelowFifty{} of \nrfInjections{} fall low. M2 fitted to the
+same injections misses by \nrfInjectMtwoMissTen, \nrfInjectMtwoMissFifty{} and \nrfInjectMtwoMissNinety\,\%. So:
+\begin{itemize}
+\item \textbf{Both forms underestimate the noise at low and median $\sigma$} by 2--4\,\% in variance (1--2\,\% in the
+noise's size): a bias of the fit, since the truth is known. MW, with its four free knots, bends a little below the truth
+in the middle and above it at the top.
+\item \textbf{The bootstrap's errors are too small}: the pulls are \nrfInjectWidthTen--\nrfInjectWidthNinety{} wide
+about their means, where 1 is right.
+\item \textbf{The go fails}: the injections are not within their bootstrap. In size the bias is small (the giant bins'
+calibration on real stars is within 6\,\% at 1.8\,h), and of the same sign as the lowest quartile's excess above.
+\end{itemize}
+
+\begin{figure}[htbp]
+\centering
+\drbFigure{1}{nrf06_injections}
+\caption{nrf06, the \nrfInjections{} injections: fitted minus true $\ln v$ over its bootstrap error (left) and in per
+cent of the variance (right), at the 10th, 50th and 90th percentile of each bin's $\sigma$. A fit without bias, with
+right errors, gives curves centred on 0 and 1 wide on the left.}\label{fig:nrf06}
+\end{figure}
+
+\subsection*{The go, part by part, and what it means for the likelihood}
+\begin{center}
+\small
+\begin{tabular}{@{}p{0.34\textwidth}p{0.2\textwidth}p{0.36\textwidth}@{}}
+\toprule
+Go (fixed before the run) & Result & Reading \\
+\midrule
+MW over M2 in every bin & \nrfGiantMWWins{} of \nrfGiantBins & fails in one red bright bin; MW is calibrated there \\
+Held-out at 1.8\,h within $1\pm0.1$ & giants all; quiet \nrfOursShortLo--\nrfOursShortHi & bright quiet bins at the edge, on the safe side \\
+$\sigma$ quartiles within $\pm0.15$ & giants \nrfGiantQOut{} bins out by 0.01 & MW slightly low for the best-measured epochs \\
+Injections within their bootstrap & no: pulls \nrfInjectPullFifty{} at the median $\sigma$ & a 2--4\,\% bias; errors $\sim$1.6 too small \\
+Colour bins agree within $2\sigma$ & no: $\kappa$ at faint $G$, $\nu$ at bright $G$ & the slow term needs a colour term \\
+\bottomrule
+\end{tabular}
+\end{center}
+The model as it would enter a star's likelihood:
+\begin{enumerate}
+\item \textbf{White}: MW's curve $W(\sigma)$ from the giant bin of the star's $G$ and colour. The 2--4\,\% low bias at
+low and median $\sigma$ can be corrected from the injections, or left as known (it changes the noise by 1--2\,\%).
+\item \textbf{Fields}: $\tau_o$ by $G$, from the quiet table (\nrfTauOLo--\nrfTauOHi\,ppt). Colour does not change it.
+\item \textbf{Slow}: $\kappa$ and $\ell$ by $G$ and colour. For the giants, the reddest quiet bin's values at
+$G$ 11.6--13.5; brighter and redder, an extrapolation; never the $G$ 11--11.25 bin's.
+\item \textbf{Tail}: in the likelihood, the Gaussian with the Cauchy component, not the pairs' $\nu$ (which carries the
+spread between stars). The Student-t of $\nu\approx15$ per epoch is the ablation's arm (PLAN T1.31).
+\end{enumerate}
+\textbf{Open}: the day-scale term at $G\approx11$ (PLAN T1.30 (i), waiting on DR4's per-CCD flags); how to write the
+colour term (a slope in $BP-RP$ at each $G$, or the reddest bin's values for all giants); and whether to correct MW by
+the injections. These, and accepting the refit with three of its five gates failed (and one at the edge), are Alexandre's decisions. Wiring
+the model into the per-star likelihood, and retraining the network on simulations with it, come after.
+
+\section{Inside a transit: the per-CCD photometry (study 124, 2026-12-09)}\label{sec:drb_ccd_pilot}
+\paragraph{Why.} An epoch is not one measurement. As a star crosses one of Gaia's fields of view, its image drifts over
+nine AF CCDs in about 40\,s, and Gaia measures its flux on each. The epoch's $G$ is built from those nine. DR4 publishes
+them in a product of its own, \texttt{epoch\_photometry\_ccd} (data model \S11.2): the nine AF fluxes and errors, the
+Sky Mapper's flux, and the flags of each CCD's window, gates and image processing. Rusty's mirror does not hold it (only
+\texttt{EpochPhotometry} and \texttt{SyntheticPhotometryGspc} under \texttt{Photometry/}); ESA's archive serves it by
+DataLink. The question is the one left open in Section~\ref{sec:drb_day_scale}: what is a large-error epoch at
+$G\approx11$, and does a flag mark it?
+
+\paragraph{What we did.} A pilot of \pcdStars{} quiet stars, one anonymous DataLink call for each of the two products
+(about 130\,s each; study 124, \texttt{ccd-pilot-fetch}, on the laptop): six at $G$ 11.1--11.5, \textbf{chosen as the
+most extreme} (the largest share of large-error epochs among 3\,000 drawn), and three drawn at random at each of $G$
+10.0--10.5 and 12.5--13.0. \pcdTransits{} transits in all. An epoch is \emph{large-error} when its relative error is over
+twice its star's median, as in Section~\ref{sec:drb_day_scale}. Read with \texttt{ccd-pilot-figures} (pcd01--pcd04,
+numbers \texttt{pcd}). Because of how the six were chosen, they show what a large-error epoch can be, not how common
+each kind is: two of them have two image peaks in \pcdMultiPeakA{} and \pcdMultiPeakB\,\% of their transits (DR4's
+\texttt{ipd\_frac\_multi\_peak}), so they are probably close pairs.
+
+\paragraph{How Gaia builds an epoch.} In every one of the \pcdTransits{} transits:
+\begin{itemize}
+\item \textbf{The epoch's $G$ is the inverse-variance weighted mean of the AF fluxes}, to $10^{-6}$ (\pcdWeightedSame\,\%
+of transits; the plain mean agrees in only \pcdPlainSame\,\%).
+\item \textbf{The epoch's error is the scatter of the nine CCDs}: Gaia's transit error over the CCDs' standard
+deviation$/\sqrt{n}$ has median \pcdErrOverScatter{} (pcd03, left). It is not built from photon noise; it measures how
+far the nine disagree.
+\end{itemize}
+So \textbf{a large-error epoch is a transit whose CCDs disagree}. Each CCD's own error is about 1\,ppt in every group.
+
+\begin{figure}[htbp]
+\centering
+\drbFigure{1}{pcd01_one_star}
+\caption{pcd01, one of the six $G\approx11.2$ stars. Left, its transits over the mission (grey, normal; red,
+large-error), with Gaia's errors. Right, one run of transits within a day: each CCD's flux (dots) and the transit's $G$
+(black bar). Relative to the star's median flux.}\label{fig:pcd01}
+\end{figure}
+
+\paragraph{What the CCDs do in a large-error transit} (pcd01, pcd02):
+\begin{itemize}
+\item \textbf{The nine disagree by tens of ppt, against 1\,ppt of error each.} The median rms of a CCD about its
+transit's $G$ is \pcdPeakLargeCcdRms\,ppt in large-error transits at the peak, against \pcdPeakNormalCcdRms\,ppt in normal
+ones (\pcdBrightLargeCcdRms{} and \pcdFaintLargeCcdRms\,ppt in the few large-error transits of the other groups).
+\item Sometimes one CCD is far off; sometimes several, of both signs; sometimes the flux ramps from AF1 to AF9 within the
+40\,s.
+\item \textbf{The large-error transits are faint}: at the peak their flux averages \pcdPeakLargeBias\,ppt from the
+star's median (scatter \pcdPeakLargeSd), against \pcdPeakNormalBias{} for normal transits (pcd03, right). In the faint
+group the few large-error transits average \pcdFaintLargeBias. In the bright group they are not biased
+(\pcdBrightLargeBias). Light lost from the window does this; noise of both signs would not.
+\item \textbf{They come in runs}: in pcd01 the large-error transits gather on the same days (in the run on the right, five of
+the six transits of one day are large-error, and all five are several per cent faint), as Section~\ref{sec:drb_day_scale} found statistically.
+\end{itemize}
+A run of transits that each lose light is a step of the star's flux lasting the run. That is the day-scale excess's
+signature: a common offset over a few days, larger than the error. Its sign is mostly negative here, though
+Section~\ref{sec:drb_day_scale} found both signs over the quiet stars as a whole.
+
+\begin{figure}[htbp]
+\centering
+\drbFigure{1}{pcd02_inside_transits}
+\caption{pcd02, inside six normal (left) and six large-error transits (right) of the $G$ 11.1--11.5 stars: each AF
+CCD's flux against the transit's $G$.}\label{fig:pcd02}
+\end{figure}
+
+\begin{figure}[htbp]
+\centering
+\drbFigure{1}{pcd03_error_and_bias}
+\caption{pcd03, left: Gaia's transit error against the scatter of the transit's CCDs over $\sqrt{n}$, for the three
+groups (dotted, equal). Right: each transit's flux, relative to its star's median, against its error. Large errors go
+with faint transits at $G$ 11.1--11.5.}\label{fig:pcd03}
+\end{figure}
+
+\paragraph{The flags} (pcd04). Four per-CCD flags differ between large-error and normal transits (the share of transits
+with the flag on at least one AF CCD):
+\begin{center}
+\small
+\begin{tabular}{@{}lcccccc@{}}
+\toprule
+ & \multicolumn{2}{c}{$G$ 11.1--11.5} & \multicolumn{2}{c}{$G$ 10.0--10.5} & \multicolumn{2}{c}{$G$ 12.5--13.0} \\
+ & large & normal & large & normal & large & normal \\
+\midrule
+transits & \pcdPeakLargeN & \pcdPeakNormalN & \pcdBrightLargeN & \pcdBrightNormalN & \pcdFaintLargeN & \pcdFaintNormalN \\
+samples cut for saturation [\%] & \pcdPeakLargeSamplesCut & \pcdPeakNormalSamplesCut & \pcdBrightLargeSamplesCut & \pcdBrightNormalSamplesCut & \pcdFaintLargeSamplesCut & \pcdFaintNormalSamplesCut \\
+more than one gate [\%] & \pcdPeakLargeMoreThan & \pcdPeakNormalMoreThan & \pcdBrightLargeMoreThan & \pcdBrightNormalMoreThan & \pcdFaintLargeMoreThan & \pcdFaintNormalMoreThan \\
+fitted on part of the window [\%] & \pcdPeakLargeFittedOn & \pcdPeakNormalFittedOn & \pcdBrightLargeFittedOn & \pcdBrightNormalFittedOn & \pcdFaintLargeFittedOn & \pcdFaintNormalFittedOn \\
+rejected as an outlier [\%] & \pcdPeakLargeRejectedAs & \pcdPeakNormalRejectedAs & \pcdBrightLargeRejectedAs & \pcdBrightNormalRejectedAs & \pcdFaintLargeRejectedAs & \pcdFaintNormalRejectedAs \\
+\bottomrule
+\end{tabular}
+\end{center}
+\begin{itemize}
+\item \textbf{Samples cut for saturation} (\texttt{ccd\_proc\_flags} bit 8: some of the window's samples discarded as
+saturated, the flux then fitted to the rest) is the strongest. It is on in most large-error transits at the peak and in
+nearly all of them at $G$ 10--10.5, against about a third of normal ones. A star whose core saturates in some CCDs,
+because the gate chosen on board was too long for it, would lose light in those CCDs and not in the others: the CCDs
+disagree and the transit comes out faint.
+\item \textbf{More than one gate} (\texttt{ccd\_acq\_flags} bit 2) and \textbf{fitted on part of the window}
+(\texttt{ccd\_proc\_flags} bit 4) are about twice as common in large-error transits at the peak, but rare.
+\item \textbf{Rejected as an outlier} (\texttt{phot\_ccd\_proc\_flags} bit 7) is a consequence: it marks the CCDs that
+disagree. Gaia drops them from the star's mean photometry, but by DR4's data model not from the transit's $G$.
+\item \textbf{None of these separates the two kinds cleanly}: a third of normal transits also have samples cut for
+saturation. No flag gives the gate itself.
+\end{itemize}
+
+\begin{figure}[htbp]
+\centering
+\drbFigure{1}{pcd04_flags}
+\caption{pcd04, the share of large-error (red) and normal (grey) transits with each flag on at least one AF CCD, in the
+three groups.}\label{fig:pcd04}
+\end{figure}
+
+\paragraph{What it means, and what is next.} Two things are new and will hold beyond this pilot, because they are how
+Gaia builds every epoch: the epoch's $G$ is the weighted mean of the CCDs, and its error is their scatter. So a
+large-error epoch is one where the CCDs disagree, and at $G\approx11$ such transits lose light in runs of days. The
+leading cause, from the flags, is saturation of the image's core in some CCDs. What is not settled, because of how the
+six stars were chosen: how often each kind occurs in a typical star at $G\approx11$, and whether close pairs explain the
+most extreme ones. Next: (i) the same for a random sample of quiet stars at $G$ 10.5--12 and of giants (at 50 stars a call,
+a few thousand stars is under a hundred calls, an hour or two); (ii) the flags in the transit table, which our raw batches
+on ceph keep (\texttt{phot\_ccd\_proc\_flags}, with bit 0 for a saturation correction and bit 7 for an outlier CCD),
+over all the quiet stars, as a cluster task. If the CCDs' disagreement is the marker, the noise model's term for the
+day scale can be tied to it, not to $\sigma$ alone (PLAN T1.30 (i)).
 
 \section{What DR4 itself says of the stars that are not quiet (study 111)}\label{sec:drb_dr4_flags}
 Study 108 found \drbCatStars{} of the quiet stars not quiet; study 111 looked each of them up in DR4's own tables on the

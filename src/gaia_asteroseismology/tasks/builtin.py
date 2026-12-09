@@ -51,6 +51,8 @@
   and node count (study 47).
 * ``epoch-library``, ``training-set`` (``training``): the epoch library and the stored held-out sets of the amortized
   pipeline (M10.3).
+* ``transit-flags``, ``transit-flags-merge`` (``transit_flags``): DR4's per-transit flags against the large-error
+  epochs, over the quiet stars' raw batches (study 124).
 
 Symbols
 -------
@@ -144,4 +146,5 @@ from . import (  # noqa: E402,F401  (registers their tasks)
     template_injection,
     thermometer,
     training,
+    transit_flags,
 )

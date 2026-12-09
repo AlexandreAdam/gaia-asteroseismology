@@ -19,10 +19,13 @@ and metadata. Each DataLink call's product is the zip astroquery keeps with ``du
 a batch of ``per_file`` sources is one file, ``batch_<k>.zip`` (members stored, not recompressed):
 
     call_<j>.zip      the j-th call's DataLink zip, as served
-    manifest.json     release, structure, format; per call the sources asked for; the sources with no rows
+    manifest.json     release, structure, format, retrieval type (EPOCH_PHOTOMETRY, or EPOCH_PHOTOMETRY_CCD: G per
+                      CCD, the Sky Mapper, each CCD's flags; DR4 data model §11.2); per call the sources asked for; the
+                      sources with no rows
 
-Each call's zip is opened and checked before the batch is written (every member a table, one row per transit: no
-variable-length array column, DR3's one row per source; no source that was not asked for), and the batch is written to
+Each call's zip is opened and checked before the batch is written (every member a table, one row per transit: a
+``transit_id`` column, which DR3's one row per source lacks, array cells allowed, as DR4 serves its per-CCD columns; no
+source that was not asked for), and the batch is written to
 a temporary name and renamed, so an interrupted batch is fetched again, never read half-written. ``read_epoch_batch``
 gives a batch's columns (``gaia_epochs.as_columns``, concatenated), the reader's input (``gaia_epochs.epoch_rows``).
 
@@ -331,9 +334,11 @@ def fetch_epochs(ids, cache, per_call: int = DATALINK_MAX, per_file: int = 1000,
 
 
 # ---------------------------------------------------------------- DR4: the archive's products kept raw
-def load_raw_epochs(ids, release: str = DR4_RELEASE, structure: str = DR4_STRUCTURE, fmt: str = "votable") -> bytes:
-    """EPOCH_PHOTOMETRY for at most ``DATALINK_MAX`` sources, as served: the bytes of the call's DataLink zip
-    (astroquery writes it to the working directory with ``dump_to_file=True``, so the call runs in a temporary one)."""
+def load_raw_epochs(ids, release: str = DR4_RELEASE, structure: str = DR4_STRUCTURE, fmt: str = "votable",
+                    retrieval_type: str = "EPOCH_PHOTOMETRY") -> bytes:
+    """One DataLink product (``retrieval_type``: EPOCH_PHOTOMETRY, or EPOCH_PHOTOMETRY_CCD for G per CCD, DR4 data model
+    §11.2) for at most ``DATALINK_MAX`` sources, as served: the bytes of the call's DataLink zip (astroquery writes it
+    to the working directory with ``dump_to_file=True``, so the call runs in a temporary one)."""
     import os
     import tempfile
 
@@ -344,7 +349,7 @@ def load_raw_epochs(ids, release: str = DR4_RELEASE, structure: str = DR4_STRUCT
     with tempfile.TemporaryDirectory() as tmp:
         os.chdir(tmp)
         try:
-            Gaia.load_data(ids=[int(i) for i in ids], retrieval_type="EPOCH_PHOTOMETRY", data_release=release,
+            Gaia.load_data(ids=[int(i) for i in ids], retrieval_type=retrieval_type, data_release=release,
                            data_structure=structure, format=fmt, valid_data=False, dump_to_file=True)
             zips = sorted(Path(tmp).glob("datalink_output_*.zip"))
             if len(zips) != 1:
@@ -374,14 +379,15 @@ def _tables_in(product: bytes) -> list:
 
 
 def _checked_sources(product: bytes, asked) -> np.ndarray:
-    """The sources with rows in one call's product, after the checks of the module docstring (raises)."""
+    """The sources with rows in one call's product, after the checks of the module docstring (raises). One row per
+    transit is told by a ``transit_id`` column, not by the absence of array cells: DR4 serves its per-CCD columns
+    (``phot_ccd_proc_flags``; the AF fluxes of EPOCH_PHOTOMETRY_CCD) as variable-length arrays, one per transit."""
     tables = _tables_in(product)
     found = []
     for t in tables:
-        ragged = [c for c in t.colnames if t[c].dtype.kind == "O"]
-        if ragged:
-            raise ValueError(f"variable-length array columns {ragged[:3]}: one row per source (DR3's layout), not "
-                             f"one row per transit (check DR4_STRUCTURE)")
+        if "transit_id" not in t.colnames:
+            raise ValueError("a table without transit_id: one row per source (DR3's layout), not one row per transit "
+                             "(check DR4_STRUCTURE)")
         if "source_id" not in t.colnames:
             raise ValueError("a DataLink table without source_id")
         found.append(np.asarray(t["source_id"], np.int64))
@@ -392,18 +398,23 @@ def _checked_sources(product: bytes, asked) -> np.ndarray:
     return sid
 
 
-def fetch_raw_epochs(ids, cache, per_call: int = DATALINK_MAX, per_file: int = 1000, load=load_raw_epochs,
+def fetch_raw_epochs(ids, cache, per_call: int = DATALINK_MAX, per_file: int = 1000, load=None,
                      tries: int = 20, wait: float = 30.0, release: str = DR4_RELEASE,
                      structure: str = DR4_STRUCTURE, fmt: str = "votable", part: int = 0,
-                     parts: int = 1) -> list[Path]:
+                     parts: int = 1, retrieval_type: str = "EPOCH_PHOTOMETRY") -> list[Path]:
     """Every source's epoch photometry kept as served (module docstring): ``per_call`` sources a DataLink call
     (``load(ids)`` → the call's zip bytes), ``per_file`` sources a batch ``cache/batch_<k>.zip``; a batch already there
     is skipped, an interrupted one fetched again. With ``parts`` > 1, only the batches k ≡ ``part`` (mod ``parts``):
     several processes share one fetch, each batch numbered as in a single one (the ids are sorted first). Returns
-    every batch's path, fetched by this process or not."""
+    every batch's path, fetched by this process or not. ``retrieval_type`` names the product (``load_raw_epochs``),
+    recorded in each batch's manifest; ``load`` defaults to ``load_raw_epochs`` for it."""
+    import functools
     import json
     import zipfile
     from datetime import datetime, timezone
+    if load is None:
+        load = functools.partial(load_raw_epochs, release=release, structure=structure, fmt=fmt,
+                                 retrieval_type=retrieval_type)
     if per_call > per_file:
         raise ValueError("per_call must not exceed per_file")
     if not 0 <= part < parts:
@@ -427,7 +438,7 @@ def fetch_raw_epochs(ids, cache, per_call: int = DATALINK_MAX, per_file: int = 1
             products.append(product)
             asked.append(chunk)
         with_rows = np.concatenate(found)
-        manifest = dict(release=release, structure=structure, format=fmt, retrieval_type="EPOCH_PHOTOMETRY",
+        manifest = dict(release=release, structure=structure, format=fmt, retrieval_type=retrieval_type,
                         valid_data=False, batch=k, fetched_utc=datetime.now(timezone.utc).isoformat(),
                         calls=[[int(i) for i in a] for a in asked],
                         no_epochs=[int(i) for i in np.setdiff1d(batch, with_rows)])

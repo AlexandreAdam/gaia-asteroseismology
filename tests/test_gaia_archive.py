@@ -112,6 +112,19 @@ def test_dr3_layout_and_unasked_sources_are_refused(dr4_table, tmp_path):
     assert not list((tmp_path / "a").glob("batch_*")) and not list((tmp_path / "b").glob("batch_*"))
 
 
+def test_per_transit_array_cells_are_accepted_and_the_product_recorded(dr4_table, tmp_path):
+    """DR4 serves per-CCD cells as variable-length arrays (phot_ccd_proc_flags; EPOCH_PHOTOMETRY_CCD's nine AF fluxes),
+    one row per transit: accepted (a transit_id column tells the layout), and the batch records the retrieval type."""
+    from astropy.table import Table
+    ids = np.unique(np.asarray(dr4_table["source_id"], np.int64))[:2]
+    rows = dr4_table[np.isin(dr4_table["source_id"], ids)]
+    ccd = Table({"source_id": rows["source_id"], "transit_id": rows["transit_id"],
+                 "af_flux": np.array([np.ones(9 - (i % 2)) for i in range(len(rows))], object)})
+    (path,) = archive.fetch_raw_epochs(ids, tmp_path, per_call=2, per_file=2, load=lambda i: zipped(ccd), wait=0,
+                                       retrieval_type="EPOCH_PHOTOMETRY_CCD")
+    assert archive.batch_manifest(path)["retrieval_type"] == "EPOCH_PHOTOMETRY_CCD"
+
+
 def test_one_call_returns_the_datalink_zip_astroquery_keeps(monkeypatch, tmp_path):
     """``load_raw_epochs`` against a stand-in for astroquery (importing the real one contacts the archive): the call
     asks for every row (valid_data=False) and the zip it leaves in the working directory comes back byte for byte,
@@ -131,6 +144,8 @@ def test_one_call_returns_the_datalink_zip_astroquery_keeps(monkeypatch, tmp_pat
 
     monkeypatch.setitem(sys.modules, "astroquery.gaia", types.SimpleNamespace(Gaia=Gaia))
     monkeypatch.chdir(tmp_path)
+    assert archive.load_raw_epochs([3, 1, 2], retrieval_type="EPOCH_PHOTOMETRY_CCD") == served
+    assert asked["retrieval_type"] == "EPOCH_PHOTOMETRY_CCD"
     assert archive.load_raw_epochs([3, 1, 2]) == served
     assert asked["valid_data"] is False and asked["dump_to_file"] is True and asked["ids"] == [3, 1, 2]
     assert asked["data_release"] == archive.DR4_RELEASE and asked["retrieval_type"] == "EPOCH_PHOTOMETRY"

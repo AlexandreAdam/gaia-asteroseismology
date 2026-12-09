@@ -50,6 +50,9 @@ Usage:
     gaia-seismo-jobs submit dr4-quiet-refit-v2 --context --resources
     STUDY124_RUN=noise-refit gaia-seismo-jobs plan studies/124_giants_white_noise.py --machine rusty  # after refit-v2
     gaia-seismo-jobs submit dr4-noise-refit-v1 --context --resources
+    STUDY124_RUN=transit-flags gaia-seismo-jobs plan studies/124_giants_white_noise.py --machine rusty  # flags
+    gaia-seismo-jobs submit dr4-transit-flags-v0 --context --resources
+    python studies/124_giants_white_noise.py ccd-sample-fetch --part 0 --parts 2   # login node, tmux; and part 1
     python studies/124_giants_white_noise.py noise-scale-figures      # nsc01, nsc02 from dr4-noise-scale-v0
     python studies/124_giants_white_noise.py noise-model-figures      # nsc04, nsc05: the forms compared
     python studies/124_giants_white_noise.py six-hour                 # nsc06: each field's scale from the 6 h pairs
@@ -145,6 +148,8 @@ def run(local: bool = False):
         return quiet_refit_v1_run(local, QUIET_REFIT_V2, drift_bin=1.0)
     if os.environ.get("STUDY124_RUN") == "quiet-refit":
         return quiet_refit_run(local)
+    if os.environ.get("STUDY124_RUN") == "transit-flags":
+        return transit_flags_run(local)
     if os.environ.get("STUDY124_RUN") == "noise-refit":
         return noise_refit_run(local)
     if os.environ.get("STUDY124_RUN") == "noise-parts-quiet":
@@ -821,6 +826,566 @@ REFIT_INSTRUMENT = f"{QUIET_REFIT_V2}/unflagged/instrument.npz"   # the drift wi
 COLOUR_SPLIT_G = "9.5,11.6,12.5,13.5"      # the colour split's G bins: coarse, the red quiet stars are few
 COLOUR_SPLIT = (("blue", -10.0, 1.0), ("mid", 1.0, 1.3), ("red", 1.3, 1.8))   # BP − RP, as the held-out check's
 REFIT_FIT_TIME = "03:00:00"                # the prototype's giants: M2 and MW in 45–57 min a bin, injections 41–65
+
+
+def _refit_bins(stage: str, run: str = NOISE_REFIT) -> list[dict]:
+    """One stage's bin files of a noise run as fetched, by bin."""
+    files = sorted((support.DATA / "runs" / run / stage).glob("bin_*.json"))
+    return sorted((json.loads(f.read_text()) for f in files), key=lambda r: (r["bin"], r.get("replica", 0)))
+
+
+def _var_u(r: dict, model: str) -> np.ndarray:
+    """A quiet bin's held-out var u by lag under one model (NaN where a lag bin had too few pairs)."""
+    return np.array([np.nan if x is None else x for x in r["heldout"][model]["gaussianised"]["var_z"]])
+
+
+def _cross_field(tau):
+    """p×, the chance two epochs τ apart are in different fields: 1 at the 1.8 h lag, ½ beyond (the pair model's)."""
+    return np.where(np.asarray(tau) < 0.09, 1.0, 0.5)
+
+
+def noise_refit_figures(write: bool = True) -> dict:
+    """The noise model refitted in full (``NOISE_REFIT``; DR4 book, "The noise model refitted"). nrf01: what each part
+    adds to a pair's variance against the time between its epochs, in a bright and a faint quiet bin (the model, at the
+    bin's median σ). nrf02: the quiet stars' parts against G (κ, ℓ, τ_o, ν), beside the windows-out prototype
+    (``NOISE_PARTS_QUIET``, on v1's 30-day drift). nrf03: the held-out var u at 1.8 h and at 1–8 yr against G under
+    Gaia's errors, the renormalised errors, our white part and our three parts. nrf04: the colour check (κ, τ_o, ν by
+    colour in three G ranges). nrf05: the giants' 25 bins (MW's held-out gain over M2, var z at 1.8 h, its worst σ
+    quartile). nrf06: the injections' pulls of ln v. Numbers ``nrf``."""
+    import matplotlib.pyplot as plt
+    quiet = _refit_bins("quiet")
+    proto = {r["bin"]: r for r in _refit_bins("quiet", NOISE_PARTS_QUIET)}
+    colour = {name: _refit_bins(f"quiet-{name}") for name, *_ in COLOUR_SPLIT}
+    giants, inject = _refit_bins("giants"), _refit_bins("giants-inject")
+    edges = np.asarray(quiet[0]["lag_edges"])
+    mid = np.sqrt(edges[:-1] * edges[1:])
+    gm = np.array([np.mean(r["g_range"]) for r in quiet])
+    th = [r["parts"]["slow1"] for r in quiet]
+    er = [r["errors"]["slow1"] for r in quiet]
+    eleven = [i for i, r in enumerate(quiet) if r["g_range"] == [11.0, 11.25]]   # the day-scale excess: ℓ to its bound
+    nums = {}
+    with ps.style():
+        # nrf01: the parts of a pair's variance against lag
+        fig, axes = plt.subplots(1, 2, figsize=(ps.WIDTH, 3.1), sharey=True)
+        tau = np.geomspace(0.05, 3000, 400)
+        for ax, b in zip(axes, (0, 6), strict=True):
+            r, t = quiet[b], quiet[b]["parts"]["slow1"]
+            sig = r["sigma_quartile_edges"][1]                         # the bin's median reported error
+            parts = [("Gaia's reported error", np.full(tau.size, sig**2), ps.COLOURS[6]),
+                     ("white excess", np.full(tau.size, (t["s"] - 1) * sig**2 + t["j"] ** 2), ps.COLOURS[1]),
+                     ("field offset", t["tau_o"] ** 2 * _cross_field(tau), ps.COLOURS[2]),
+                     ("slow term", t["kappa"] ** 2 * (1 - np.exp(-tau / t["ell"])), ps.COLOURS[0])]
+            base = np.zeros(tau.size)
+            for label, v, c in parts:                          # per epoch: half the pair's variance [ppt²]
+                ax.fill_between(tau, 1e6 * base, 1e6 * (base + v), color=c, alpha=0.75, lw=0, label=label)
+                base = base + v
+            ax.set_xscale("log")
+            ax.set_xlabel("Time between the two epochs [d]")
+            ax.set_title(f"$G$ {r['g_range'][0]}--{r['g_range'][1]}")
+        axes[0].set_ylabel("Variance per epoch [ppt$^2$]")
+        axes[1].legend(frameon=False, fontsize=9, loc="upper left")
+        ps.save(fig, "nrf01_parts_by_lag.pdf", write)
+        # nrf02: the parts against G, refit beside the prototype
+        fig, axes = plt.subplots(2, 2, figsize=(ps.WIDTH, 4.6), sharex=True)
+        for ax, key, label, sc in zip(axes.flat, ("kappa", "ell", "tau_o", "nu"),
+                                      ("Slow term $\\kappa$ [ppt]", "Its memory $\\ell$ [d]",
+                                       "Field offset $\\tau_o$ [ppt]", "Tail $\\nu$"), (1e3, 1, 1e3, 1), strict=True):
+            v = np.array([t[key] * sc for t in th])
+            e = np.array([min(x[key] * sc, 1e4) for x in er])
+            ok = np.array([i not in eleven for i in range(len(quiet))])
+            pv = np.array([proto[r["bin"]]["parts"]["slow1"][key] * sc for r in quiet])
+            ax.plot(gm, pv, "o", mfc="none", color=ps.COLOURS[5], label="before (30-day drift)", ms=6)
+            ax.errorbar(gm[ok], v[ok], e[ok], fmt="o", color=ps.COLOURS[0], label="refit (daily drift)", ms=4,
+                        capsize=2)
+            ax.plot(gm[~ok], v[~ok], "x", color=ps.COLOURS[3], ms=7, label="$G$ 11--11.25: not determined")
+            ax.set_ylabel(label)
+            if key == "ell":
+                ax.set_yscale("log")
+                ax.set_ylim(5, 2e4)
+        for ax in axes[1]:
+            ax.set_xlabel("$G$ [mag]")
+        axes[1, 1].legend(frameon=False, fontsize=8, loc="upper right")
+        ps.save(fig, "nrf02_quiet_parts.pdf", write)
+        # nrf03: held-out calibration against G
+        fig, axes = plt.subplots(1, 2, figsize=(ps.WIDTH, 3.0), sharey=True)
+        for ax, k, title in zip(axes, (0, len(mid) - 1), ("1.8 hours apart", "1--8 years apart"), strict=True):
+            for m, label, c in NP_MODELS:
+                ax.plot(gm, [_var_u(r, m)[k] for r in quiet], "o-", color=ps.COLOURS[c], label=label, ms=4)
+            ax.axhline(1, color="k", lw=0.8, ls=":")
+            ax.set_yscale("log")
+            ax.set_xlabel("$G$ [mag]")
+            ax.set_title(title)
+        axes[0].set_ylabel("Held-out variance of $u$")
+        axes[0].set_yticks([0.5, 1, 2, 4], ["0.5", "1", "2", "4"])
+        axes[0].yaxis.set_minor_formatter(plt.NullFormatter())
+        h, lab = axes[0].get_legend_handles_labels()
+        fig.legend(h, lab, loc="upper center", ncol=4, frameon=False, fontsize=9, bbox_to_anchor=(0.5, 1.08))
+        ps.save(fig, "nrf03_calibration.pdf", write)
+        # nrf04: the colour check
+        fig, axes = plt.subplots(1, 3, figsize=(ps.WIDTH, 2.9))
+        cmid = {"blue": 0.85, "mid": 1.15, "red": 1.55}
+        granges = [tuple(r["g_range"]) for r in colour["blue"]]
+        for gi, gr in enumerate(granges):
+            for ax, key, label, sc in zip(axes, ("kappa", "tau_o", "nu"),
+                                          ("Slow term $\\kappa$ [ppt]", "Field offset $\\tau_o$ [ppt]", "Tail $\\nu$"),
+                                          (1e3, 1e3, 1), strict=True):
+                x = [cmid[n] for n in colour]
+                y = [colour[n][gi]["parts"]["slow1"][key] * sc for n in colour]
+                e = [colour[n][gi]["errors"]["slow1"][key] * sc for n in colour]
+                ax.errorbar(np.array(x) + 0.02 * (gi - 1), y, e, fmt="o-", color=ps.COLOURS[gi], ms=4, capsize=2,
+                            label=f"$G$ {gr[0]}--{gr[1]}")
+                ax.set_xlabel("$BP-RP$ [mag]")
+                ax.set_ylabel(label)
+        axes[0].set_ylim(0, 2.0)
+        axes[0].legend(frameon=False, fontsize=8)
+        ps.save(fig, "nrf04_colour_check.pdf", write)
+        # nrf05: the giants' bins
+        if giants:
+            ge = sorted({tuple(r["g_range"]) for r in giants})
+            ce = sorted({tuple(r["colour_range"]) for r in giants})
+            gain, vz, worst = (np.full((len(ge), len(ce)), np.nan) for _ in range(3))
+            for r in giants:
+                i, j = ge.index(tuple(r["g_range"])), ce.index(tuple(r["colour_range"]))
+                fm = r["forms"]
+                gain[i, j] = fm["MW"]["heldout_ll"] - fm["M2"]["heldout_ll"]
+                c = fm["MW"]["c1"]
+                vz[i, j] = c["lag"][0][0]
+                q = np.array([x[0] for x in c["sigma_quartile"][0]])
+                worst[i, j] = q[np.argmax(np.abs(q - 1))]
+            fig, axes = plt.subplots(1, 3, figsize=(ps.WIDTH, 2.9), sharey=True)
+            for ax, a, title, fmt in zip(axes, (gain, vz, worst),
+                                         ("MW's gain over M2", "Var $z$ at 1.8 h", "worst $\\sigma$ quartile"),
+                                         (".0f", ".2f", ".2f"), strict=True):
+                ax.imshow(np.ones_like(a), cmap="Greys", vmin=0, vmax=10, aspect="auto", origin="lower")
+                for i in range(len(ge)):
+                    for j in range(len(ce)):
+                        if np.isfinite(a[i, j]):
+                            bad = (title.startswith("MW") and a[i, j] < 0) or \
+                                (title.startswith("Var") and abs(a[i, j] - 1) > 0.1) or \
+                                (title.startswith("worst") and abs(a[i, j] - 1) > 0.15)
+                            ax.text(j, i, f"{a[i, j]:{fmt}}", ha="center", va="center", fontsize=8,
+                                    color=ps.COLOURS[3] if bad else "k", weight="bold" if bad else "normal")
+                ax.set_xticks(range(len(ce)), [f"{c[0]:g}--{c[1]:g}" for c in ce], rotation=45, fontsize=8)
+                ax.set_xlabel("$BP-RP$")
+                ax.set_title(title, fontsize=10)
+            axes[0].set_yticks(range(len(ge)), [f"{g[0]:g}--{g[1]:g}" for g in ge])
+            axes[0].set_ylabel("$G$ [mag]")
+            ps.save(fig, "nrf05_giants.pdf", write)
+        # nrf06: the injections
+        if inject:
+            pulls = np.array([(np.array(r["forms"]["MW"]["ln_v"]) - np.array(r["truth"]["ln_v"]))
+                              / np.array(r["forms"]["MW"]["ln_v_err"]) for r in inject])
+            diff = np.array([np.array(r["forms"]["MW"]["ln_v"]) - np.array(r["truth"]["ln_v"]) for r in inject])
+            fig, axes = plt.subplots(1, 2, figsize=(ps.WIDTH, 2.9))
+            for k, label in enumerate(("10th", "50th", "90th")):
+                axes[0].hist(pulls[:, k], bins=np.linspace(-6, 6, 25), histtype="step", lw=1.5, color=ps.COLOURS[k],
+                             label=f"{label} percentile of $\\sigma$")
+                axes[1].hist(100 * diff[:, k], bins=np.linspace(-15, 15, 31), histtype="step", lw=1.5,
+                             color=ps.COLOURS[k])
+            axes[0].set_xlabel("Pull of $\\ln v$ [bootstrap errors]")
+            axes[1].set_xlabel("Miss in variance [\\%]")
+            axes[0].set_ylabel("Injections")
+            axes[0].legend(frameon=False, fontsize=8)
+            ps.save(fig, "nrf06_injections.pdf", write)
+    # numbers
+    ok = [i for i in range(len(quiet)) if i not in eleven]
+    for key, w, sc, fmt in (("kappa", "Kappa", 1e3, ".2f"), ("ell", "Ell", 1, ".0f"), ("tau_o", "TauO", 1e3, ".2f"),
+                            ("nu", "Nu", 1, ".1f"), ("s", "S", 1, ".1f"), ("j", "J", 1e3, ".2f")):
+        v = np.array([th[i][key] * sc for i in ok])
+        nums[f"nrf{w}Lo"], nums[f"nrf{w}Hi"] = f"{v.min():{fmt}}", f"{v.max():{fmt}}"
+        d = np.array([abs(th[i][key] - proto[quiet[i]["bin"]]["parts"]["slow1"][key]) * sc for i in ok])
+        nums[f"nrf{w}ChangeMax"] = f"{d.max():{fmt}}"
+    nums["nrfKappaFaint"] = f"{1e3 * th[-1]['kappa']:.2f}"
+    nums["nrfKappaEleven"] = f"{1e3 * th[eleven[0]]['kappa']:.1f}" if eleven else "--"
+    for i, r in enumerate(quiet):
+        nums[f"nrfG{NP_WORDS[i]}"] = f"{r['g_range'][0]}--{r['g_range'][1]}"
+        for key, w, sc, fmt in (("kappa", "Kappa", 1e3, ".2f"), ("ell", "Ell", 1, ".0f"),
+                                ("tau_o", "TauO", 1e3, ".2f"), ("nu", "Nu", 1, ".1f"), ("s", "S", 1, ".2f"),
+                                ("j", "J", 1e3, ".2f")):
+            e = er[i][key] * sc
+            nums[f"nrf{w}{NP_WORDS[i]}"] = f"{th[i][key] * sc:{fmt}}"
+            nums[f"nrf{w}Err{NP_WORDS[i]}"] = f"{e:{fmt}}" if e < 1e3 else "unbounded"
+        nums[f"nrfStars{NP_WORDS[i]}"] = f"{r['stars_fitted']:,}".replace(",", "\\,")
+        nums[f"nrfTwoSlowGain{NP_WORDS[i]}"] = f"{th[i]['nll'] - r['parts']['slow2']['nll']:.0f}"
+    allv = {m: np.array([_var_u(r, m) for r in quiet]) for m, *_ in NP_MODELS}
+    for m, w in (("reported", "Reported"), ("renormalised", "Renorm"), ("slow1", "Ours"), ("white", "White")):
+        a = allv[m]
+        nums[f"nrf{w}ShortLo"], nums[f"nrf{w}ShortHi"] = f"{np.nanmin(a[:, 0]):.2f}", f"{np.nanmax(a[:, 0]):.2f}"
+        nums[f"nrf{w}LongLo"], nums[f"nrf{w}LongHi"] = f"{np.nanmin(a[:, -1]):.2f}", f"{np.nanmax(a[:, -1]):.2f}"
+    a = allv["slow1"]
+    bright = [i for i, r in enumerate(quiet) if r["g_range"][1] <= 11.6]
+    faint = [i for i, r in enumerate(quiet) if r["g_range"][0] >= 11.6]
+    nums["nrfOursShortBrightLo"], nums["nrfOursShortBrightHi"] = (f"{x:.2f}" for x in
+                                                                  (np.nanmin(a[bright, 0]), np.nanmax(a[bright, 0])))
+    nums["nrfOursShortFaintLo"], nums["nrfOursShortFaintHi"] = (f"{x:.2f}" for x in
+                                                                (np.nanmin(a[faint, 0]), np.nanmax(a[faint, 0])))
+    nums["nrfOursAllLo"], nums["nrfOursAllHi"] = f"{np.nanmin(a):.2f}", f"{np.nanmax(a):.2f}"
+    for m, w in (("slow1", "Ours"), ("renormalised", "Renorm")):     # the spread over σ quartiles, 1.8–7 h pairs
+        rat = [max(x["var_z"] for x in r["heldout"][m]["sigma_quartile"]["short"])
+               / min(x["var_z"] for x in r["heldout"][m]["sigma_quartile"]["short"]) for r in quiet]
+        nums[f"nrf{w}QRatioLo"], nums[f"nrf{w}QRatioHi"] = f"{min(rat):.1f}", f"{max(rat):.1f}"
+    names = {"blue": "Blue", "mid": "Mid", "red": "Red"}
+    for n, w in names.items():
+        for gi, r in enumerate(colour[n]):
+            for key, k, sc, fmt in (("kappa", "Kappa", 1e3, ".2f"), ("tau_o", "TauO", 1e3, ".2f"),
+                                    ("nu", "Nu", 1, ".1f")):
+                e = r["errors"]["slow1"][key] * sc
+                nums[f"nrf{w}{k}{NP_WORDS[gi]}"] = f"{r['parts']['slow1'][key] * sc:{fmt}}"
+                nums[f"nrf{w}{k}Err{NP_WORDS[gi]}"] = f"{e:{fmt}}"
+            nums[f"nrf{w}Stars{NP_WORDS[gi]}"] = f"{r['stars_fitted']:,}".replace(",", "\\,")
+            nums[f"nrf{w}VarLong{NP_WORDS[gi]}"] = f"{_var_u(r, 'slow1')[-1]:.2f}"
+    nums["nrfGiantBins"] = str(len(giants))
+    nums["nrfInjections"] = str(len(inject))
+    if giants:
+        g = np.array([r["forms"]["MW"]["heldout_ll"] - r["forms"]["M2"]["heldout_ll"] for r in giants])
+        v = np.array([r["forms"]["MW"]["c1"]["lag"][0][0] for r in giants])
+        q = np.array([[x[0] for x in r["forms"]["MW"]["c1"]["sigma_quartile"][0]] for r in giants])
+        nums["nrfGiantMWWins"] = str(int(np.sum(g > 0)))
+        nums["nrfGiantGainLo"], nums["nrfGiantGainHi"] = f"{g.min():.0f}", f"{g.max():.0f}"
+        nums["nrfGiantVarLo"], nums["nrfGiantVarHi"] = f"{v.min():.2f}", f"{v.max():.2f}"
+        nums["nrfGiantVarOut"] = str(int(np.sum(np.abs(v - 1) > 0.1)))
+        nums["nrfGiantQLo"], nums["nrfGiantQHi"] = f"{q.min():.2f}", f"{q.max():.2f}"
+        nums["nrfGiantQOut"] = str(int(np.sum(np.any(np.abs(q - 1) > 0.15, axis=1))))
+        rep = np.array([r["error_models"]["reported"]["var_z"] for r in giants])
+        ren = np.array([r["error_models"]["renormalised"]["var_z"] for r in giants])
+        nums["nrfGiantReportedLo"], nums["nrfGiantReportedHi"] = f"{rep.min():.1f}", f"{rep.max():.1f}"
+        nums["nrfGiantRenormLo"], nums["nrfGiantRenormHi"] = f"{ren.min():.2f}", f"{ren.max():.2f}"
+    if inject:
+        pulls = np.concatenate([(np.array(r["forms"]["MW"]["ln_v"]) - np.array(r["truth"]["ln_v"]))
+                                / np.array(r["forms"]["MW"]["ln_v_err"]) for r in inject])
+        diff = np.concatenate([np.array(r["forms"]["MW"]["ln_v"]) - np.array(r["truth"]["ln_v"]) for r in inject])
+        nums["nrfInjectPullMean"], nums["nrfInjectPullWidth"] = f"{pulls.mean():.2f}", f"{pulls.std():.2f}"
+        nums["nrfInjectMissMax"] = f"{100 * np.abs(diff).max():.0f}"
+        nums["nrfInjectMissMedian"] = f"{100 * np.median(np.abs(diff)):.1f}"
+        pq = np.array([(np.array(r["forms"]["MW"]["ln_v"]) - np.array(r["truth"]["ln_v"]))
+                       / np.array(r["forms"]["MW"]["ln_v_err"]) for r in inject])
+        dq = np.array([np.array(r["forms"][f]["ln_v"]) - np.array(r["truth"]["ln_v"]) for r in inject
+                       for f in ("MW",)])
+        d2 = np.array([np.array(r["forms"]["M2"]["ln_v"]) - np.array(r["truth"]["ln_v"]) for r in inject])
+        for k, w in enumerate(("Ten", "Fifty", "Ninety")):
+            nums[f"nrfInjectPull{w}"], nums[f"nrfInjectWidth{w}"] = f"{pq[:, k].mean():+.1f}", f"{pq[:, k].std():.1f}"
+            nums[f"nrfInjectMiss{w}"] = f"{100 * np.median(dq[:, k]):+.1f}"
+            nums[f"nrfInjectMtwoMiss{w}"] = f"{100 * np.median(d2[:, k]):+.1f}"
+        nums["nrfInjectBelowFifty"] = str(int(np.sum(pq[:, 1] < 0)))
+    if write:
+        support.save_numbers(nums)
+    return nums
+
+
+CCD_PILOT = support.DATA / "runs" / "ccd-pilot-local"     # 12 quiet stars' per-CCD photometry, by DataLink (laptop)
+CCD_PILOT_GROUPS = (("peak", 11.1, 11.5, 6, True), ("bright", 10.0, 10.5, 3, False), ("faint", 12.5, 13.0, 3, False))
+
+
+def ccd_pilot_fetch(epochs=None, seed: int = 1):
+    """The per-CCD pilot's stars and their DR4 photometry, at transit and CCD level (DR4 data model §11.1, §11.2;
+    DataLink retrieval types EPOCH_PHOTOMETRY and EPOCH_PHOTOMETRY_CCD, one anonymous call each). The stars, from the
+    campaign's quiet epochs (``dr4-campaign-v0/quiet/epochs.npz``, BP − RP < 1.3): at G 11.1–11.5 the six with the
+    largest share of large-error epochs (σ over twice the star's median) among 3 000 drawn, and three drawn at random at
+    G 10.0–10.5 and at 12.5–13.0 for comparison (``CCD_PILOT_GROUPS``). Writes ``stars.json`` and the two zips as served."""
+    import os
+    import shutil
+    import tempfile
+    import time
+
+    from astroquery.gaia import Gaia
+    CCD_PILOT.mkdir(parents=True, exist_ok=True)
+    if not (CCD_PILOT / "stars.json").exists():
+        d = np.load(epochs or support.DATA / "runs" / "dr4-campaign-v0" / "quiet" / "epochs.npz")
+        G, sid, bp, sig, ok = d["G"], d["source_id"], d["bp_rp"], d["sigma"], d["mask"].astype(bool)
+        rng = np.random.default_rng(seed)
+
+        def large_share(k):
+            x = sig[k][ok[k]]
+            return float(np.mean(x > 2 * np.median(x))) if x.size > 30 else -1.0
+        chosen = {}
+        for name, lo, hi, n, top in CCD_PILOT_GROUPS:
+            idx = np.flatnonzero((G > lo) & (G < hi) & (bp < 1.3))
+            idx = rng.choice(idx, min(3000, idx.size), replace=False)
+            f = np.array([large_share(k) for k in idx])
+            idx, f = idx[f >= 0], f[f >= 0]
+            pick = idx[np.argsort(f)[::-1][:n]] if top else rng.choice(idx, n, replace=False)
+            chosen[name] = [dict(source_id=int(sid[k]), G=float(G[k]), bp_rp=float(bp[k]), large=large_share(k))
+                            for k in pick]
+        (CCD_PILOT / "stars.json").write_text(json.dumps(chosen, indent=1))
+    ids = [x["source_id"] for v in json.loads((CCD_PILOT / "stars.json").read_text()).values() for x in v]
+    for kind in ("EPOCH_PHOTOMETRY", "EPOCH_PHOTOMETRY_CCD"):
+        dest = CCD_PILOT / f"{kind.lower()}.zip"
+        for attempt in range(6):                       # the archive resets a connection now and then
+            if dest.exists():
+                break
+            here, tmp = Path.cwd(), tempfile.mkdtemp()
+            try:
+                os.chdir(tmp)
+                Gaia.load_data(ids=ids, retrieval_type=kind, data_release="Gaia DR4", data_structure="DATAMODEL_GAIA",
+                               format="votable", valid_data=False, dump_to_file=True)
+                shutil.move(next(Path(tmp).glob("datalink_output_*.zip")), dest)
+            except ConnectionError:
+                time.sleep(20 * (attempt + 1))
+            finally:
+                os.chdir(here)
+
+
+def ccd_pilot_load() -> tuple[dict, dict]:
+    """The pilot's transits, one row each, the CCD table joined to the transit table by ``transit_id``: ``af`` (n, 9)
+    the AF1–AF9 fluxes and ``afe`` their errors, ``g``, ``ge`` the transit's G flux and error, ``t`` its time, ``fov``
+    and ``row`` from ``transit_id``, ``sm_mag``, the flag arrays ``acq`` (transit_acq_flags), ``cacq`` (ccd_acq_flags,
+    SM then AF1–9), ``cproc`` (ccd_proc_flags' first set, SM then AF1–9), ``pproc`` (phot_ccd_proc_flags, SM, AF1–9,
+    BP, RP); ``group`` and ``large`` (σ/F over twice the star's median). Returns it and the stars."""
+    import io
+    import zipfile
+
+    from astropy.io.votable import parse
+
+    def table(name):
+        z = zipfile.ZipFile(CCD_PILOT / name)
+        return parse(io.BytesIO(z.read(z.namelist()[0]))).get_first_table().to_table()
+
+    def cells(col, n, fill, dtype):
+        out = np.full((len(col), n), fill, dtype)
+        for i, x in enumerate(col):
+            if x is np.ma.masked or x is None:
+                continue
+            a = np.ma.asarray(x)
+            out[i, :min(n, a.size)] = np.ma.filled(a[:n].astype(dtype), fill)
+        return out
+
+    def plain(col):
+        return np.ma.filled(np.ma.asarray(col).astype(float), np.nan)
+    c, e = table("epoch_photometry_ccd.zip"), table("epoch_photometry.zip")
+    at = {t: i for i, t in enumerate(np.asarray(e["transit_id"]))}
+    j = np.array([at[t] for t in np.asarray(c["transit_id"])])
+    tid = np.asarray(c["transit_id"])
+    out = dict(source_id=np.asarray(c["source_id"]), transit_id=tid, sm_mag=plain(c["sm_mag"]),
+               af=cells(c["af_flux"], 9, np.nan, float), afe=cells(c["af_flux_error"], 9, np.nan, float),
+               acq=np.asarray(c["transit_acq_flags"]).astype(int), cacq=cells(c["ccd_acq_flags"], 10, 0, int) & 0xFF,
+               cproc=cells(c["ccd_proc_flags"], 10, 0, int), pproc=cells(c["phot_ccd_proc_flags"], 12, 0, int),
+               g=plain(e["g_flux"])[j], ge=plain(e["g_flux_error"])[j], t=plain(e["g_obs_time"])[j],
+               fov=1 + ((tid >> 15) & 3), row=(tid >> 12) & 7)
+    stars = json.loads((CCD_PILOT / "stars.json").read_text())
+    group = {x["source_id"]: name for name, v in stars.items() for x in v}
+    out["group"] = np.array([group[s] for s in out["source_id"]])
+    out["large"] = np.zeros(len(tid), bool)
+    out["rel"] = np.full(len(tid), np.nan)                    # the transit's flux over the star's median, minus 1
+    for sid in group:
+        m = (out["source_id"] == sid) & np.isfinite(out["g"])
+        r = out["ge"][m] / out["g"][m]
+        out["large"][np.flatnonzero(m)] = r > 2 * np.median(r)
+        out["rel"][np.flatnonzero(m)] = out["g"][m] / np.median(out["g"][m]) - 1
+    return out, stars
+
+
+PCD_FLAGS = (("cproc", 8, "samples cut for saturation"), ("cacq", 2, "more than one gate"),
+             ("cproc", 4, "fitted on part of the window"), ("pproc", 7, "rejected as an outlier"))
+
+
+def ccd_pilot_figures(write: bool = True) -> dict:
+    """The per-CCD pilot read (DR4 book, "Inside a transit: the per-CCD photometry"). pcd01: one G ≈ 11.2 star, its
+    transits over the mission and, inside a run of large-error transits, its nine AF fluxes. pcd02: each CCD against its transit's G (their
+    inverse-variance weighted mean, which G is exactly), in normal and large-error transits. pcd03: Gaia's transit error against the nine CCDs' scatter, and each transit's flux
+    against its error. pcd04: the flags in large-error and normal transits. Numbers ``pcd``."""
+    import matplotlib.pyplot as plt
+    C, stars = ccd_pilot_load()
+    peak = stars["peak"][0]["source_id"]
+    n_ccd = np.sum(np.isfinite(C["af"]), 1)
+    scatter = np.nanstd(C["af"], 1, ddof=1) / np.sqrt(n_ccd) / C["g"]          # the nine CCDs' scatter over √n, relative
+    err = C["ge"] / C["g"]
+    w = 1 / C["afe"] ** 2
+    wmean = np.nansum(w * C["af"], 1) / np.nansum(np.where(np.isfinite(C["af"]), w, 0), 1)   # Gaia's G, exactly
+    resid = 1e3 * (C["af"] / wmean[:, None] - 1)                              # each CCD against its transit's G [ppt]
+    groups = (("peak", "$G$ 11.1--11.5", ps.COLOURS[3]), ("bright", "$G$ 10.0--10.5", ps.COLOURS[0]),
+              ("faint", "$G$ 12.5--13.0", ps.COLOURS[1]))
+    nums = {}
+    with ps.style():
+        # pcd01: one star over the mission and inside a run
+        m = (C["source_id"] == peak) & np.isfinite(C["g"])
+        o = np.flatnonzero(m)[np.argsort(C["t"][m])]
+        fig, axes = plt.subplots(1, 2, figsize=(ps.WIDTH, 3.0), gridspec_kw={"width_ratios": [1.6, 1]})
+        ax = axes[0]
+        for big, c, lab in ((False, ps.COLOURS[6], "normal transits"), (True, ps.COLOURS[3], "large-error transits")):
+            k = o[C["large"][o] == big]
+            ax.errorbar(ps.bjd(C["t"][k]), 1e3 * C["rel"][k], 1e3 * err[k], fmt="o", ms=3, color=c, lw=0.8, label=lab)
+        ps.time_axis(ax)
+        ax.set_ylabel("Transit flux [ppt]")
+        ax.legend(frameon=False, fontsize=8, loc="lower right")
+        run = o[(C["t"][o] > 2574.9) & (C["t"][o] < 2576.1)]
+        ax = axes[1]
+        for i, k in enumerate(run):
+            x = 24 * (C["t"][k] - C["t"][run[0]])
+            y = 1e3 * (C["af"][k] / np.median(C["g"][m]) - 1)
+            ax.plot(np.full(9, x) + np.linspace(-0.25, 0.25, 9), y, "o", ms=3,
+                    color=ps.COLOURS[3] if C["large"][k] else ps.COLOURS[6])
+            ax.plot(x, 1e3 * C["rel"][k], "k_", ms=12, mew=2)
+        ax.set_xlabel("Hours since the run's first transit")
+        ax.set_ylabel("Flux on each CCD [ppt]")
+        ps.save(fig, "pcd01_one_star.pdf", write)
+        # pcd02: inside transits
+        fig, axes = plt.subplots(1, 2, figsize=(ps.WIDTH, 3.0), sharey=True)
+        rng = np.random.default_rng(3)
+        for ax, big, title in zip(axes, (False, True), ("Normal transits", "Large-error transits"), strict=True):
+            k = np.flatnonzero((C["group"] == "peak") & (C["large"] == big) & (n_ccd >= 8))
+            for i, kk in enumerate(rng.choice(k, 6, replace=False)):
+                ax.plot(range(1, 10), resid[kk], "o-", ms=3, lw=1, color=ps.COLOURS[i % 5])
+            ax.axhline(0, color="k", lw=0.8, ls=":")
+            ax.set_xticks(range(1, 10), [f"AF{i}" for i in range(1, 10)], rotation=45, fontsize=8)
+            ax.set_title(title)
+        axes[0].set_ylabel("CCD flux against the transit's $G$ [ppt]")
+        ps.save(fig, "pcd02_inside_transits.pdf", write)
+        # pcd03: the error is the nine CCDs' scatter; large-error transits are faint
+        fig, axes = plt.subplots(1, 2, figsize=(ps.WIDTH, 3.1))
+        for g, lab, c in groups:
+            k = (C["group"] == g) & (n_ccd >= 3) & np.isfinite(err)
+            axes[0].loglog(1e3 * scatter[k], 1e3 * err[k], ".", ms=3, color=c, label=lab)
+            axes[1].semilogx(1e3 * err[k], 1e3 * C["rel"][k], ".", ms=3, color=c)
+        lim = [0.1, 100]
+        axes[0].plot(lim, lim, "k:", lw=1)
+        axes[0].set_xlabel("Nine CCDs' scatter$/\\sqrt{n}$ [ppt]")
+        axes[0].set_ylabel("Gaia's transit error [ppt]")
+        axes[0].legend(frameon=False, fontsize=8, markerscale=3)
+        axes[1].axhline(0, color="k", lw=0.8, ls=":")
+        axes[1].set_ylim(-120, 60)
+        axes[1].set_xlabel("Gaia's transit error [ppt]")
+        axes[1].set_ylabel("Transit flux [ppt]")
+        ps.save(fig, "pcd03_error_and_bias.pdf", write)
+        # pcd04: flags
+        fig, axes = plt.subplots(1, 3, figsize=(ps.WIDTH, 3.0), sharey=True)
+        for ax, (g, lab, c) in zip(axes, groups, strict=True):
+            for b, big in enumerate((False, True)):
+                k = (C["group"] == g) & (C["large"] == big) & np.isfinite(C["g"])
+                share = [np.mean(np.any(((C[a][k][:, 1:10] >> bit) & 1) == 1, 1)) for a, bit, _ in PCD_FLAGS]
+                ax.barh(np.arange(len(PCD_FLAGS)) + 0.2 * (1 - 2 * b), share, 0.4,
+                        color=ps.COLOURS[3] if big else ps.COLOURS[6], label="large-error" if big else "normal")
+            ax.set_title(lab, fontsize=10)
+            ax.set_xlabel("Share of transits")
+            ax.set_xlim(0, 1)
+        axes[0].set_yticks(range(len(PCD_FLAGS)), [w for *_, w in PCD_FLAGS], fontsize=9)
+        axes[0].invert_yaxis()
+        axes[2].legend(frameon=False, fontsize=8, loc="lower right")
+        ps.save(fig, "pcd04_flags.pdf", write)
+    # numbers
+    ok = np.isfinite(err) & (n_ccd >= 3)
+    nums["pcdStars"] = str(len(set(C["source_id"])))
+    nums["pcdTransits"] = str(int(np.sum(np.isfinite(C["g"]))))
+    nums["pcdErrOverScatter"] = f"{np.median(err[ok] / scatter[ok]):.2f}"
+    nums["pcdWeightedSame"] = f"{100 * np.mean(np.abs(C['g'][ok] / wmean[ok] - 1) < 1e-6):.0f}"   # G = weighted mean
+    nums["pcdPlainSame"] = f"{100 * np.mean(np.abs(C['g'][ok] / np.nanmean(C['af'][ok], 1) - 1) < 1e-4):.0f}"
+    for g, w in (("peak", "Peak"), ("bright", "Bright"), ("faint", "Faint")):
+        for big, b in ((True, "Large"), (False, "Normal")):
+            k = (C["group"] == g) & (C["large"] == big) & np.isfinite(C["g"])
+            nums[f"pcd{w}{b}N"] = str(int(k.sum()))
+            nums[f"pcd{w}{b}Bias"] = f"{1e3 * np.mean(C['rel'][k]):+.1f}"
+            nums[f"pcd{w}{b}Sd"] = f"{1e3 * np.std(C['rel'][k]):.1f}"
+            nums[f"pcd{w}{b}CcdRms"] = f"{np.nanmedian(np.sqrt(np.nanmean(resid[k] ** 2, 1))):.1f}"
+            nums[f"pcd{w}{b}CcdErr"] = f"{1e3 * np.nanmedian(C['afe'][k] / C['af'][k]):.1f}"
+            for a, bit, word in PCD_FLAGS:
+                key = "".join(x.capitalize() for x in word.split()[:2])
+                nums[f"pcd{w}{b}{key}"] = f"{100 * np.mean(np.any(((C[a][k][:, 1:10] >> bit) & 1) == 1, 1)):.0f}"
+    astro = support.DATA / "runs" / "dr4-quiet-flags-v0" / "merge" / "AllSourceAstrometry.npz"
+    if astro.exists():                                        # DR4's share of transits with two image peaks
+        a = np.load(astro)
+        at = {sid: i for i, sid in enumerate(a["source_id"])}
+        mp = sorted((int(a["ipd_frac_multi_peak"][at[x["source_id"]]]) for x in stars["peak"]), reverse=True)
+        nums["pcdMultiPeakA"], nums["pcdMultiPeakB"], nums["pcdMultiPeakC"] = (str(x) for x in mp[:3])
+    k = np.flatnonzero(C["group"] == "peak")
+    nums["pcdPeakLargeShare"] = f"{100 * np.mean(C['large'][k]):.0f}"
+    if write:
+        support.save_numbers(nums)
+    return nums
+
+
+TRANSIT_FLAGS = "dr4-transit-flags-v0"   # DR4's per-transit flags against the large-error epochs (2026-12-09)
+TRANSIT_BATCHES = {"quiet": "dr4-mirror-quiet-v0/extract/quiet",        # the campaign's 309 820 quiet stars
+                   "list": "dr4-mirror-v0/extract/list"}                 # the list, of which the pre-cut stars
+PRECUT_IDS = "dr4-mirror-late-v0/ap-merge/precut.npz"                    # the campaign's 2.78 × 10⁶ pre-cut stars
+TRANSIT_FLAG_BATCHES, TRANSIT_FLAG_PER_TASK = 256, 16                    # study 102's extract tasks; 16 tasks a stage
+
+
+def transit_flags_run(local: bool = False):
+    """DR4's per-transit flags against the large-error epochs (``TRANSIT_FLAGS``; ``STUDY124_RUN=transit-flags``;
+    Alexandre, 2026-12-09: "build both to be run on the cluster"; ``tasks.transit_flags``; DR4 book, "Inside a transit").
+    The per-CCD pilot found a large-error epoch to be a transit whose nine CCDs disagree, faint at G ≈ 11 and in runs,
+    with "samples cut for saturation" its strongest per-CCD flag. This run asks the same of the flags the epoch table
+    keeps (``phot_ccd_proc_flags`` per CCD: bit 0 a saturation correction, bit 7 an outlier CCD; ``transit_acq_flags``:
+    the AF window; ``transit_proc_flags``; ``g_n_obs``), over every star, by G in 0.1 mag:
+
+    ==============  ===================  ==================================================================
+    stage           task                 what it does
+    ==============  ===================  ==================================================================
+    quiet           transit-flags        the quiet stars' 256 raw batches, 16 tasks of 16 batches
+    quiet-merge     transit-flags-merge  their sums, shares and mean flux deviation
+    giants          transit-flags        the list's 256 raw batches, the pre-cut stars only
+    giants-merge    transit-flags-merge  the same
+    ==============  ===================  ==================================================================
+
+    4 genx jobs, 34 tasks of 1 core. Measured on the laptop: a list-sized batch (~10⁶ transits) in under a second, ~1 GB;
+    the read from ceph dominates (a list batch ~0.5 GB, a quiet batch ~40 MB). 4 GB and 30 min a task, worst 17 core-hours;
+    expected minutes. Writes 34 small npz and their summaries (~1 MB each). Reading: by G, each feature's share of large
+    against normal transits and its mean deviation; whether a flag marks the large-error transits at G 10.8–11.6 (the
+    pilot's 37 % against 2 % for an outlier CCD, from 12 stars), and P(large | previous large) against P(large | previous
+    normal) for the runs."""
+    from gaia_asteroseismology.tasks import Run, Stage
+    n = 1 if local else -(-TRANSIT_FLAG_BATCHES // TRANSIT_FLAG_PER_TASK)
+    res = {} if local else {"partition": "genx", "cpus_per_task": 1, "mem": "4G", "time": "00:30:00",
+                            "environment": CPU_ENV}
+    small = {} if local else {**res, "mem": "2G", "time": "00:15:00"}
+    opts = {"n_batches": 1 if local else TRANSIT_FLAG_BATCHES, "per_task": 1 if local else TRANSIT_FLAG_PER_TASK}
+    return Run(TRANSIT_FLAGS, (
+        Stage("quiet", "transit-flags", {**opts, "batches": TRANSIT_BATCHES["quiet"]}, count=n, resources=res),
+        Stage("quiet-merge", "transit-flags-merge", {"from_stage": "quiet", "from_count": n}, resources=small,
+              depends_on=("quiet",)),
+        Stage("giants", "transit-flags", {**opts, "batches": TRANSIT_BATCHES["list"], "ids": PRECUT_IDS}, count=n,
+              resources=res),
+        Stage("giants-merge", "transit-flags-merge", {"from_stage": "giants", "from_count": n}, resources=small,
+              depends_on=("giants",)),
+    ), description="Study 124: DR4's per-transit flags against the large-error epochs, quiet stars and pre-cut giants")
+
+
+CCD_SAMPLE = "data/dr4_ccd/sample"        # the per-CCD sample's raw batches, under the project folder (login node)
+CCD_SAMPLE_GROUPS = (("quiet", 10.5, 12.0, 2000), ("quiet", 9.5, 10.5, 500), ("quiet", 12.0, 13.5, 500),
+                     ("giants", 8.0, 13.0, 1000))
+QUIET_SOURCES = "dr4-mirror-quiet-v0/merge/quiet_sources.npz"
+
+
+def ccd_sample_ids(root=None, seed: int = 2026) -> np.ndarray:
+    """The per-CCD sample (``CCD_SAMPLE_GROUPS``): quiet stars drawn at random by G (2 000 at 10.5–12, where the
+    day-scale excess is, 500 either side) from the campaign's quiet sources, and 1 000 pre-cut stars at G 8–13 (the
+    giants) from ``PRECUT_IDS``; written once to ``CCD_SAMPLE/ids.npz`` (``source_id``, ``group``, ``g``) and read back
+    after, so every part of a fetch asks for the same stars."""
+    root = Path(root) if root else support.ROOT
+    out = root / CCD_SAMPLE / "ids.npz"
+    if out.exists():
+        with np.load(out) as f:
+            return np.asarray(f["source_id"], np.int64)
+    rng = np.random.default_rng(seed)
+    src = {"quiet": np.load(root / QUIET_SOURCES), "giants": np.load(root / PRECUT_IDS)}
+    sid, grp, gmag = [], [], []
+    for name, lo, hi, n in CCD_SAMPLE_GROUPS:
+        g = np.asarray(src[name]["phot_g_mean_mag"], float)
+        k = np.flatnonzero((g >= lo) & (g < hi))
+        k = rng.choice(k, min(n, k.size), replace=False)
+        sid.append(np.asarray(src[name]["source_id"], np.int64)[k])
+        grp.append(np.full(k.size, name))
+        gmag.append(g[k])
+    sid, grp, gmag = np.concatenate(sid), np.concatenate(grp), np.concatenate(gmag)
+    _, first = np.unique(sid, return_index=True)                 # a star in two groups asked for once
+    first = np.sort(first)
+    out.parent.mkdir(parents=True, exist_ok=True)
+    np.savez(out, source_id=sid[first], group=grp[first], g=gmag[first])
+    return sid[first]
+
+
+def ccd_sample_fetch(part: int = 0, parts: int = 1, root=None, load=None, wait: float = 30.0):
+    """The per-CCD sample's DR4 photometry, on a login node in tmux, as study 82's fetch (Alexandre; ESA's archive by
+    DataLink, anonymous, 50 stars a call; resumable; ``part`` of ``parts`` processes): for the stars of
+    ``ccd_sample_ids``, EPOCH_PHOTOMETRY_CCD (the nine AF fluxes, the Sky Mapper, each CCD's flags) into
+    ``CCD_SAMPLE/ccd/batch_<k>.zip`` and EPOCH_PHOTOMETRY (the transit's G, error and flags) into ``CCD_SAMPLE/fov``,
+    500 stars a batch. ~4 000 stars: 80 calls a product; the pilot's call of 12 stars took ~130 s."""
+    from gaia_asteroseismology.observations import gaia_archive as archive
+    root = Path(root) if root else support.ROOT
+    ids = ccd_sample_ids(root)
+    kw = {} if load is None else {"load": load}
+    for kind, sub in (("EPOCH_PHOTOMETRY_CCD", "ccd"), ("EPOCH_PHOTOMETRY", "fov")):
+        archive.fetch_raw_epochs(ids, root / CCD_SAMPLE / sub, per_file=500, part=part, parts=parts, wait=wait,
+                                 retrieval_type=kind, **kw)
 
 
 def noise_refit_run(local: bool = False):
@@ -3479,6 +4044,16 @@ if __name__ == "__main__":
         noise_parts_figures()
     elif sys.argv[1:2] == ["blending-test"]:     # do blends drive the quiet stars' noise (DR4 book table)
         blending_test()
+    elif sys.argv[1:2] == ["ccd-sample-fetch"]:         # the per-CCD sample, login node in tmux (Alexandre)
+        args = sys.argv[2:]
+        ccd_sample_fetch(int(args[args.index("--part") + 1]) if "--part" in args else 0,
+                         int(args[args.index("--parts") + 1]) if "--parts" in args else 1)
+    elif sys.argv[1:2] == ["ccd-pilot-fetch"]:          # 12 quiet stars' per-CCD photometry by DataLink (laptop)
+        ccd_pilot_fetch()
+    elif sys.argv[1:2] == ["ccd-pilot-figures"]:        # pcd01–04: inside a transit
+        print(json.dumps(ccd_pilot_figures(), indent=1))
+    elif sys.argv[1:2] == ["noise-refit-figures"]:     # nrf01–06: the noise model refitted in full, read
+        print(json.dumps(noise_refit_figures(), indent=1))
     elif sys.argv[1:2] == ["noise-model-figures"]:
         noise_model_figures()
     else:
