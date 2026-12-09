@@ -123,3 +123,22 @@ def test_study_124_slow_excess_run_is_wired_as_planned(monkeypatch):
     for s in run.stages:
         assert s.resources["partition"] == "genx" and s.resources["cpus_per_task"] == 1
     validate_run(run)
+
+
+def test_slow_two_terms_leaves_out_empty_lag_bins():
+    """An excess run on part of the mission reads 0 in its empty long-lag bins: with ``pairs`` they are left out, and
+    the drift and weeks terms come back from the filled bins (dr4-noise-refit-periods-v0, 2026-12-09)."""
+    import importlib.util
+    from pathlib import Path
+    spec = importlib.util.spec_from_file_location("s124", Path(__file__).parent.parent / "studies" /
+                                                  "124_giants_white_noise.py")
+    s124 = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(s124)
+    lag = np.sqrt(slow.LAG_EDGES[1:] * slow.LAG_EDGES[:-1])
+    e = 0.3 + 2 * 2e-4 * lag + 2 * 0.3 ** 2 * (1 - np.exp(-lag / 20.0))
+    pairs = np.full(lag.size, 5e4)
+    e[-2:], pairs[-2:] = 0.0, 0.0                   # no pairs past 1000 d
+    f = s124.slow_two_terms(e, np.full(lag.size, 0.01), pairs)
+    assert f["D"] == pytest.approx(2e-4, rel=0.05) and f["kappa_w"] == pytest.approx(0.3, rel=0.05)
+    assert f["errors"] is None                      # 4 filled bins for 4 parameters: no errors
+    assert s124.slow_two_terms(e, np.full(lag.size, 0.01))["D"] < 1e-4    # the zeros pull it down without them

@@ -70,6 +70,11 @@ Usage:
     python studies/124_giants_white_noise.py noise-model-concept      # nmt01-nmt02: the model's terms, what a giant adds
     python studies/124_giants_white_noise.py noise-refit-v3-figures   # nrv01-nrv02: the refit v3 read in full
     python studies/124_giants_white_noise.py instrument-events        # evt01: the common drift and Gaia's events
+    python studies/124_giants_white_noise.py noise-refit-fov-figures  # nfv01-nfv02: the refit on known fields read
+    python studies/124_giants_white_noise.py noise-refit-periods-figures  # npd01-npd02: the refit by mission period
+    python studies/124_giants_white_noise.py ccd-sample-figures   # ccs01-ccs04: the gate and saturation from the CCDs
+    python studies/124_giants_white_noise.py saturation-relation-figures  # csr01: the error ratio for the CCDs
+    python studies/124_giants_white_noise.py early-epochs-figures # eep01-eep03: does the drift live in the early epochs
     python studies/124_giants_white_noise.py noise-scale-figures      # nsc01, nsc02 from dr4-noise-scale-v0
     python studies/124_giants_white_noise.py noise-model-figures      # nsc04, nsc05: the forms compared
     python studies/124_giants_white_noise.py six-hour                 # nsc06: each field's scale from the 6 h pairs
@@ -2159,6 +2164,842 @@ def noise_refit_v3_figures(write: bool = True) -> dict:
 
 # Gaia's instrument events in DR4's span, from the literature review (notes/dr4_book/literature_calibration.tex,
 # "A drift common to all stars, and the known events": Prusti et al. 2016; the DR4 documentation, Table 1.13)
+NFV_COLOURS = {"blue": "Blue", "mid": "Mid", "red": "Red"}   # the colour check's stages
+NFV_YEARS = (1, 4)     # the year separations whose field-offset covariance is the lasting part (5: few stars)
+
+
+def _fov_bins(stage: str) -> dict:
+    """A stage of the known-fields run by G range: bin files, or the excess files for ``quiet-excess``."""
+    d = support.DATA / "runs" / NOISE_REFIT_FOV / stage
+    pat = "excess_*.json" if stage == "quiet-excess" else "*_*.json"
+    out = {}
+    for f in sorted(d.glob(pat)):
+        r = json.loads(f.read_text())
+        out.setdefault(tuple(r["g_range"]), []).append(r)
+    return out
+
+
+def field_offset_split(r: dict) -> dict:
+    """A quiet bin's field offset 2τ_o² split three ways [ppt²], from its year-by-year field offsets (``fields`` /
+    ``offset_years``, ``noise_parts.field_offset_years``): the lasting part, the covariance of a star's yearly
+    Δ = (field 2 − field 1) over years 1–4 apart (mean, 2τ_p²); the common part, the mean over stars of each year's Δ,
+    squared and averaged (μ², the same for every star: a calibration, absorbed by τ_o when the pairs' mean is 0); and the
+    rest, renewed within a year (2τ_y²). ``sound`` is False where a separation's covariance error exceeds 0.03 ppt²
+    (bins where a few stars' Δ run wild)."""
+    t = r["parts"][r["main"]]
+    oy = r["fields"]["offset_years"]
+    cov = [c for c in oy["cov_by_separation"] if NFV_YEARS[0] <= c["separation"] <= NFV_YEARS[1]]
+    lasting = 1e6 * float(np.mean([c["cov"] for c in cov]))
+    sound = all(c["error"] is not None and 1e6 * c["error"] < 0.03 for c in cov)
+    mu2 = 1e6 * float(np.nanmean(np.square([np.nan if x is None else x for x in oy["mean_delta"]])))
+    total = 2e6 * t["tau_o"] ** 2
+    return {"total": total, "lasting": lasting, "common": mu2, "renewed": total - lasting - mu2, "sound": sound,
+            "mu": float(np.sqrt(mu2))}
+
+
+def noise_refit_fov_figures(write: bool = True) -> dict:
+    """The quiet refit on DR4's known fields read (``NOISE_REFIT_FOV``; DR4 book, "The refit on known fields";
+    Alexandre, 2026-12-09: "Write the fov results in the book, and the new form of the variance"). nfv01: against G,
+    the drift from the pair likelihood and from the excess estimator on the same quiet stars (``slow_two_terms``), and
+    the injections' recovered drift; and the held-out var u at 1–3 d with every transit and without the large-error
+    ones (``quiet-cut``). nfv02: the field offset 2τ_o² by G, split into its lasting, common and renewed parts
+    (``field_offset_split``). Numbers ``nfv``, the colour check's (``quiet-blue``/``-mid``/``-red``) too."""
+    import matplotlib.pyplot as plt
+    quiet = {g: v[0] for g, v in _fov_bins("quiet").items()}
+    old = {tuple(r["g_range"]): r for r in _refit_bins("quiet", NOISE_REFIT_V3)}
+    cut = {g: v[0] for g, v in _fov_bins("quiet-cut").items()}
+    exc = {g: v[0] for g, v in _fov_bins("quiet-excess").items()}
+    inj = _fov_bins("quiet-inject")
+    gs = sorted(quiet)
+    gm = np.array([np.mean(g) for g in gs])
+    gw = np.array([(g[1] - g[0]) / 2 for g in gs])
+    nums = {}
+    lik = np.array([2e9 * quiet[g]["parts"][quiet[g]["main"]]["drift"] for g in gs])
+    ex = [slow_two_terms(exc[g]["raw"]["e_all"], exc[g]["raw"]["e_err_all"]) for g in gs]
+    exd = np.array([2e3 * x["D"] for x in ex])
+    exe = np.array([2e3 * (x["errors"] or {}).get("D", np.nan) for x in ex])
+    exk = np.array([x["kappa_w"] for x in ex])
+    exdr = np.array([2e3 * slow_two_terms(exc[g]["drift_removed"]["e_all"], exc[g]["drift_removed"]["e_err_all"])["D"]
+                     for g in gs])
+    inj_ratio = {g: [r["fit"][k] / r["truth"][k] for r in inj[g] for k in ("s", "j", "kappa_w", "ell_w", "drift", "tau_o")]
+                 for g in gs}
+    inj_drift = np.array([np.median([r["fit"]["drift"] / r["truth"]["drift"] for r in inj[g]]) for g in gs])
+    truth_drift = 2e9 * inj[gs[0]][0]["truth"]["drift"]
+    gc = sorted(cut)
+    U13 = lambda r: _var_u(r, r["main"])[5]       # 1–3 d
+    U031 = lambda r: _var_u(r, r["main"])[4]      # 0.3–1 d
+    split = {g: field_offset_split(quiet[g]) for g in gs}
+    with ps.style():
+        fig, axes = plt.subplots(1, 2, figsize=(ps.WIDTH, 3.2))
+        ax = axes[0]
+        ax.errorbar(gm, lik, xerr=gw, fmt="o", ms=5, color=ps.COLOURS[0], capsize=0, label="pair likelihood")
+        ax.errorbar(gm + 0.03, exd, exe, fmt="s", ms=5, mfc="white", color=ps.COLOURS[1], capsize=0,
+                    label="excess estimator")
+        ax.plot(gm, inj_drift * truth_drift, "x", ms=6, color="0.3", label="injected 0.2, recovered")
+        ax.set(xlabel="$G$ [mag]", ylabel=r"drift [ppt$^2$ per 1000\,d]", ylim=(0, None))
+        ax.set_title("Same quiet stars, two estimators", fontsize=10)
+        ax.legend(frameon=False, fontsize=8, loc="upper left")
+        ax = axes[1]
+        gcm = np.array([np.mean(g) for g in gc])
+        ax.plot(gcm, [U13(quiet[g]) for g in gc], "o-", color=ps.COLOURS[0], label="every transit")
+        ax.plot(gcm, [U13(cut[g]) for g in gc], "s--", mfc="white", color=ps.COLOURS[1],
+                label=r"$\sigma > 2\times$ median dropped")
+        ax.axhspan(0.9, 1.1, color="0.92", lw=0, zorder=0)
+        ax.axhline(1, color="0.5", lw=1)
+        ax.set(xlabel="$G$ [mag]", ylabel=r"held-out var $u$ at 1--3\,d", ylim=(0.9, 1.48))
+        ax.set_title(r"The $G\approx11$ feature", fontsize=10)
+        ax.legend(frameon=False, fontsize=8, loc="upper right")
+        ps.save(fig, "nfv01_drift_and_cut.pdf", write)
+        fig, ax = plt.subplots(figsize=(ps.WIDTH * 0.7, 3.2))
+        good = [g for g in gs if split[g]["sound"]]
+        x = np.arange(len(good))
+        parts = (("lasting", "lasts the mission"), ("common", "same for every star"), ("renewed", "renewed within a year"))
+        bottom = np.zeros(len(good))
+        for k, (key, label) in enumerate(parts):
+            v = np.array([max(split[g][key], 0.0) for g in good])
+            ax.bar(x, v, bottom=bottom, color=ps.COLOURS[k], label=label, width=0.7)
+            bottom += v
+        ax.set_xticks(x, [f"{g[0]:g}--{g[1]:g}" for g in good], rotation=30, ha="right")
+        ax.set(xlabel="$G$ [mag]", ylabel=r"field offset $2\tau_o^2$ [ppt$^2$]")
+        ax.legend(frameon=False, fontsize=8, loc="upper left")
+        ps.save(fig, "nfv02_field_offset_split.pdf", write)
+    # numbers
+    for i, g in enumerate(gs):
+        w = "ABCDEFGHIJ"[i]
+        r, o = quiet[g], old[g]
+        t, to = r["parts"][r["main"]], o["parts"][o["main"]]
+        nums[f"nfv{w}G"] = f"{g[0]:g}--{g[1]:g}"
+        nums[f"nfv{w}Tauo"] = f"{1e3 * t['tau_o']:.2f}"
+        nums[f"nfv{w}TauoOld"] = f"{1e3 * to['tau_o']:.2f}"
+        nums[f"nfv{w}Drift"] = f"{lik[i]:.2f}"
+        nums[f"nfv{w}DriftExcess"] = f"{exd[i]:.2f}"
+        nums[f"nfv{w}KappaW"] = f"{1e3 * t['kappa_w']:.2f}"
+        nums[f"nfv{w}KappaWExcess"] = f"{exk[i]:.2f}"
+        nums[f"nfv{w}SixHour"] = f"{_var_u(r, r['main'])[3]:.2f}"
+        nums[f"nfv{w}SixHourOld"] = f"{_var_u(o, o['main'])[3]:.2f}"
+        sp = split[g]
+        for k in ("total", "lasting", "common", "renewed"):
+            nums[f"nfv{w}Off{k.capitalize()}"] = f"{sp[k]:.3f}"
+        nums[f"nfv{w}OffMu"] = f"{sp['mu']:.2f}"
+        nums[f"nfv{w}OffSound"] = "yes" if sp["sound"] else "no"
+        nums[f"nfv{w}LastShare"] = f"{100 * sp['lasting'] / sp['total']:.0f}"
+        nums[f"nfv{w}CommonShare"] = f"{100 * sp['common'] / sp['total']:.0f}"
+    for i, g in enumerate(gc):
+        w = "ABCDE"[i]
+        nums[f"nfvCut{w}G"] = f"{g[0]:g}--{g[1]:g}"
+        nums[f"nfvCut{w}UThree"] = f"{U031(quiet[g]):.2f}, {U13(quiet[g]):.2f}"
+        nums[f"nfvCut{w}UThreeCut"] = f"{U031(cut[g]):.2f}, {U13(cut[g]):.2f}"
+        nums[f"nfvCut{w}PairsKept"] = f"{100 * cut[g]['pairs_fitted'] / quiet[g]['pairs_fitted']:.0f}"
+        nums[f"nfvCut{w}EllR"] = f"{cut[g]['parts']['v3r'].get('ell_r', 0.0):.0f}"
+    half = [r["fields"]["share_pairs_at_half"] for r in quiet.values()]
+    withf = [r["fields"]["share_with_field"] for r in quiet.values()]
+    nums["nfvPairsAtHalf"] = f"{max(half):.2f}"
+    nums["nfvShareWithField"] = f"{100 * min(withf):.0f}"
+    dt = [abs(quiet[g]["parts"][quiet[g]["main"]]["tau_o"] / old[g]["parts"][old[g]["main"]]["tau_o"] - 1) for g in gs]
+    nums["nfvTauoChangeMax"] = f"{100 * max(dt):.0f}"
+    six = [_var_u(quiet[g], quiet[g]["main"])[3] for g in gs]
+    nums["nfvSixHourLo"], nums["nfvSixHourHi"] = f"{min(six):.2f}", f"{max(six):.2f}"
+    ratio = lik / exd
+    nums["nfvDriftRatioLo"], nums["nfvDriftRatioHi"] = f"{ratio.min():.1f}", f"{ratio.max():.1f}"
+    nums["nfvDriftExcessLo"], nums["nfvDriftExcessHi"] = f"{np.min(exd):.2f}", f"{np.max(exd):.2f}"
+    nums["nfvDriftLikLo"], nums["nfvDriftLikHi"] = f"{np.min(lik):.2f}", f"{np.max(lik):.2f}"
+    nums["nfvDriftRemovedChangeMax"] = f"{np.max(np.abs(exdr - exd)):.2f}"
+    nums["nfvInjDriftTruth"] = f"{truth_drift:.2f}"
+    nums["nfvInjWorst"] = f"{100 * max(abs(x - 1) for v in inj_ratio.values() for x in v):.0f}"
+    nums["nfvInjDriftWorst"] = f"{100 * np.max(np.abs(inj_drift - 1)):.0f}"
+    nums["nfvInjectionsPerBin"] = str(len(inj[gs[0]]))
+    good = [split[g] for g in gs if split[g]["sound"]]
+    ls = [100 * s["lasting"] / s["total"] for s in good]
+    nums["nfvLastShareLo"], nums["nfvLastShareHi"] = f"{min(ls):.0f}", f"{max(ls):.0f}"
+    nums["nfvSoundBins"] = str(len(good))
+    old_col = {c: {tuple(r["g_range"]): r for r in _refit_bins(f"quiet-{c}", NOISE_REFIT_V3)} for c in NFV_COLOURS}
+    for c, cw in NFV_COLOURS.items():
+        for g, v in _fov_bins(f"quiet-{c}").items():
+            r, o = v[0], old_col[c][g]
+            t, to = r["parts"][r["main"]], o["parts"][o["main"]]
+            gw_ = "Bright" if g[1] <= 12.9 + 1e-9 else "Faint"
+            sp = field_offset_split(r)
+            key = f"nfvCol{cw}{gw_}"
+            nums[f"{key}Tauo"] = f"{1e3 * t['tau_o']:.2f}"
+            nums[f"{key}TauoOld"] = f"{1e3 * to['tau_o']:.2f}"
+            nums[f"{key}KappaW"] = f"{1e3 * t['kappa_w']:.2f}"
+            nums[f"{key}Drift"] = f"{2e9 * t['drift']:.2f}"
+            nums[f"{key}LastShare"] = f"{100 * sp['lasting'] / sp['total']:.0f}" if sp["sound"] else "--"
+            nums[f"{key}OffMu"] = f"{sp['mu']:.2f}"
+            nums[f"{key}Sound"] = "yes" if sp["sound"] else "no"
+            dk = max(abs(t[k] / to[k] - 1) for k in ("kappa_w", "drift", "s", "j"))
+            nums[f"{key}OtherChange"] = f"{100 * dk:.0f}"
+    if write:
+        support.replace_numbers("nfv", nums)
+    return nums
+
+
+NPD_PERIODS = {"p1": "One", "p2": "Two", "p3": "Three"}   # the periods run's periods and their number-key names
+
+
+def _periods_bins(stage: str) -> dict:
+    """A stage of the periods run by G range."""
+    out = {}
+    for f in sorted((support.DATA / "runs" / NOISE_REFIT_PERIODS / stage).glob("*_*.json")):
+        r = json.loads(f.read_text())
+        out.setdefault(tuple(r["g_range"]), []).append(r)
+    return out
+
+
+def noise_refit_periods_figures(write: bool = True) -> dict:
+    """The quiet refit per period of the mission read (``NOISE_REFIT_PERIODS``; DR4 book, "The refit by mission
+    period"; Alexandre, 2026-12-09: "Yes, add a section"). Periods p1 (to the 2015-06-03 decontamination), p2 (to
+    2016-08-22), p3 (after), against the whole mission's known-fields refit (``NOISE_REFIT_FOV``). npd01: against G, the
+    drift from the pair likelihood and from the excess estimator (``slow_two_terms``, lag bins of fewer than
+    ``SLOW_MIN_PAIRS`` pairs left out), whole mission and p3; and the held-out var u at 1–3 d per period. npd02: the
+    excess against lag in one G bin, per period and over the mission. Numbers ``npd``."""
+    import matplotlib.pyplot as plt
+    mission = {g: v[0] for g, v in _fov_bins("quiet").items()}
+    mexc = {g: v[0] for g, v in _fov_bins("quiet-excess").items()}
+    quiet = {p: {g: v[0] for g, v in _periods_bins(f"quiet-{p}").items()} for p in NPD_PERIODS}
+    exc = {p: {g: v[0] for g, v in _periods_bins(f"excess-{p}").items()} for p in NPD_PERIODS}
+    inj = _periods_bins("inject-p1")
+    gs = sorted(mission)
+    gm = np.array([np.mean(g) for g in gs])
+    gw = np.array([(g[1] - g[0]) / 2 for g in gs])
+    lik_d = lambda r: 2e9 * r["parts"][r["main"]]["drift"]
+    exc_f = lambda r: slow_two_terms(r["raw"]["e_all"], r["raw"]["e_err_all"], r["raw"]["pairs_all"])
+    U13 = lambda r: _var_u(r, r["main"])[5]
+    lik = {"all": np.array([lik_d(mission[g]) for g in gs])}
+    exd = {"all": np.array([2e3 * exc_f(mexc[g])["D"] for g in gs])}
+    for p in NPD_PERIODS:
+        lik[p] = np.array([lik_d(quiet[p][g]) for g in gs])
+        exd[p] = np.array([2e3 * exc_f(exc[p][g])["D"] for g in gs])
+    nfit = {p: int(np.sum((np.arange(10) >= 4) & (np.asarray(exc[p][gs[0]]["raw"]["pairs_all"]) >= SLOW_MIN_PAIRS)))
+            for p in NPD_PERIODS}
+    show = gs[5]                      # G 12.0–12.5: many stars, no G ≈ 11 feature
+    nums = {}
+    with ps.style():
+        fig, axes = plt.subplots(1, 2, figsize=(ps.WIDTH, 3.2))
+        ax = axes[0]
+        for key, c, lab in (("all", ps.COLOURS[0], "whole mission"), ("p3", ps.COLOURS[2], "after 2016-08")):
+            ax.errorbar(gm, lik[key], xerr=gw, fmt="o-", ms=5, color=c, capsize=0, label=f"likelihood, {lab}")
+            ax.plot(gm, exd[key], "s--", ms=5, mfc="white", color=c, label=f"excess, {lab}")
+        ax.set(xlabel="$G$ [mag]", ylabel=r"drift [ppt$^2$ per 1000\,d]", ylim=(0, None))
+        ax.set_title("Two estimators, two spans", fontsize=10)
+        ax.legend(frameon=False, fontsize=7, loc="upper left")
+        ax = axes[1]
+        for k, (p, lab) in enumerate((("p1", "to 2015-06"), ("p2", "2015-06 to 2016-08"), ("p3", "after 2016-08"))):
+            ax.plot(gm, [U13(quiet[p][g]) for g in gs], "o-", ms=4, color=ps.COLOURS[k], label=lab)
+        ax.plot(gm, [U13(mission[g]) for g in gs], "k--", lw=1.2, label="whole mission")
+        ax.axhspan(0.9, 1.1, color="0.92", lw=0, zorder=0)
+        ax.axhline(1, color="0.5", lw=1)
+        ax.set(xlabel="$G$ [mag]", ylabel=r"held-out var $u$ at 1--3\,d")
+        ax.set_title(r"The $G\approx11$ feature by period", fontsize=10)
+        ax.legend(frameon=False, fontsize=7, loc="upper right")
+        ps.save(fig, "npd01_drift_and_feature.pdf", write)
+        fig, ax = plt.subplots(figsize=(ps.WIDTH * 0.7, 3.2))
+        lag = np.sqrt(slow.LAG_EDGES[1:] * slow.LAG_EDGES[:-1])
+        for k, (p, lab) in enumerate((("p1", "to 2015-06"), ("p2", "2015-06 to 2016-08"), ("p3", "after 2016-08"))):
+            r = exc[p][show]["raw"]
+            m = np.asarray(r["pairs_all"]) >= SLOW_MIN_PAIRS
+            ax.errorbar(lag[m], np.asarray(r["e_all"])[m], np.asarray(r["e_err_all"])[m], fmt="o-", ms=4,
+                        color=ps.COLOURS[k], capsize=0, label=lab)
+        r = mexc[show]["raw"]
+        ax.plot(lag, r["e_all"], "k--", lw=1.2, label="whole mission")
+        ax.set_xscale("log")
+        ax.set(xlabel="time between epochs [d]", ylabel=r"excess variance [ppt$^2$]", ylim=(0, None))
+        ax.set_title(rf"Quiet stars, $G$ {show[0]:g}--{show[1]:g}", fontsize=10)
+        ax.legend(frameon=False, fontsize=8, loc="upper left")
+        ps.save(fig, "npd02_excess_by_period.pdf", write)
+    for i, g in enumerate(gs):
+        w = "ABCDEFGHIJ"[i]
+        nums[f"npd{w}G"] = f"{g[0]:g}--{g[1]:g}"
+        for p, pw in NPD_PERIODS.items():
+            r = quiet[p][g]
+            t = r["parts"][r["main"]]
+            nums[f"npd{w}Drift{pw}"] = f"{lik[p][i]:.2f}"
+            nums[f"npd{w}Excess{pw}"] = f"{exd[p][i]:.2f}"
+            nums[f"npd{w}U{pw}"] = f"{U13(r):.2f}"
+            nums[f"npd{w}S{pw}"] = f"{t['s']:.2f}"
+            nums[f"npd{w}Tauo{pw}"] = f"{1e3 * t['tau_o']:.2f}"
+        nums[f"npd{w}UAll"] = f"{U13(mission[g]):.2f}"
+        nums[f"npd{w}RatioThree"] = f"{lik['p3'][i] / exd['p3'][i]:.1f}"
+    lo_hi = lambda v, f: (f"{np.min(v):{f}}", f"{np.max(v):{f}}")
+    nums["npdDriftThreeLo"], nums["npdDriftThreeHi"] = lo_hi(lik["p3"], ".2f")
+    nums["npdExcessThreeLo"], nums["npdExcessThreeHi"] = lo_hi(exd["p3"], ".2f")
+    nums["npdRatioThreeLo"], nums["npdRatioThreeHi"] = lo_hi(lik["p3"] / exd["p3"], ".1f")
+    nums["npdRatioAllLo"], nums["npdRatioAllHi"] = lo_hi(lik["all"] / exd["all"], ".1f")
+    nums["npdDriftOneLo"], nums["npdDriftOneHi"] = lo_hi(lik["p1"], ".1f")
+    nums["npdDriftTwoLo"], nums["npdDriftTwoHi"] = lo_hi(lik["p2"], ".2f")
+    ir = [r["fit"]["drift"] / r["truth"]["drift"] for v in inj.values() for r in v]
+    nums["npdInjDriftLo"], nums["npdInjDriftHi"] = lo_hi(ir, ".1f")
+    nums["npdInjDriftTruth"] = f"{2e9 * next(iter(inj.values()))[0]['truth']['drift']:.2f}"
+    it = [r["fit"]["tau_o"] / r["truth"]["tau_o"] - 1 for v in inj.values() for r in v]
+    nums["npdInjTauoWorst"] = f"{100 * np.max(np.abs(it)):.0f}"
+    feat = [i for i, g in enumerate(gs) if 11.0 - 1e-9 <= g[0] and g[1] <= 11.6 + 1e-9]
+    for p, pw in NPD_PERIODS.items():
+        nums[f"npdFeature{pw}Lo"], nums[f"npdFeature{pw}Hi"] = lo_hi([U13(quiet[p][gs[i]]) for i in feat], ".2f")
+        nums[f"npdLagBins{pw}"] = str(nfit[p])
+        e310 = [exc[p][g]["raw"]["e_all"][4] for g in gs]
+        nums[f"npdThreeTen{pw}Lo"], nums[f"npdThreeTen{pw}Hi"] = lo_hi(e310, ".1f")
+        nums[f"npdStars{pw}"] = f"{sum(quiet[p][g]['stars_fitted'] + quiet[p][g]['stars_held_out'] for g in gs):,}".replace(",", "\\,")
+    nums["npdShowG"] = f"{show[0]:g}--{show[1]:g}"
+    fall = 100 * (1 - lik["p3"] / lik["all"])
+    nums["npdDriftFallLo"], nums["npdDriftFallHi"] = lo_hi(fall, ".0f")
+    most = lik["p1"][lik["p1"] > 1.0]
+    nums["npdDriftOneMostN"] = str(most.size)
+    nums["npdDriftOneMostLo"], nums["npdDriftOneMostHi"] = lo_hi(most, ".0f")
+    bright = [g for g in gs if g[1] <= 12.0 + 1e-9]
+    spread = lambda k: max(np.ptp([quiet[p][g]["parts"][quiet[p][g]["main"]][k] for p in NPD_PERIODS])
+                           / mission[g]["parts"][mission[g]["main"]][k] for g in bright)
+    nums["npdSSpreadBright"] = f"{100 * spread('s'):.0f}"
+    nums["npdTauoSpreadBright"] = f"{100 * spread('tau_o'):.0f}"
+    if write:
+        support.replace_numbers("npd", nums)
+    return nums
+
+
+CCS_SM_BINS = ((10.5, 10.8), (10.8, 11.1), (11.1, 11.4), (11.4, 11.7), (11.7, 12.0))   # the sample's quiet range
+CCS_SHARE_EDGES = (0, 0.01, 0.2, 0.4, 0.6, 0.8, 0.99, 1.01)    # a transit's share of AF2–9 CCDs saturated
+
+
+def ccd_sample_load() -> dict:
+    """The per-CCD sample's batches fetched so far (``data/dr4_ccd/sample/ccd/batch_*.zip``), read by
+    ``ccd_photometry.read_zip`` and concatenated."""
+    from gaia_asteroseismology.observations import ccd_photometry as cp
+    files = sorted((support.ROOT / CCD_SAMPLE / "ccd").glob("batch_*.zip"))
+    if not files:
+        raise FileNotFoundError(f"no batch under {support.ROOT / CCD_SAMPLE / 'ccd'}")
+    parts = [cp.read_zip(f) for f in files]
+    out = {k: np.concatenate([x[k] for x in parts]) for k in parts[0]}
+    out["batches"] = len(files)
+    return out
+
+
+def _star_relative(sid, x) -> np.ndarray:
+    """x over its star's median, minus 1."""
+    out = np.full(len(x), np.nan)
+    for s in np.unique(sid):
+        m = sid == s
+        out[m] = x[m] / np.nanmedian(x[m]) - 1
+    return out
+
+
+def _lag_correlation(sid, t, v, lag_edges, min_n: int = 30, min_sd: float = 0.05) -> np.ndarray:
+    """The mean over stars of v's normalised product between a star's transits, by lag bin."""
+    acc = [[] for _ in range(len(lag_edges) - 1)]
+    for s in np.unique(sid):
+        m = (sid == s) & np.isfinite(t) & np.isfinite(v)
+        if m.sum() < min_n or np.std(v[m]) < min_sd:
+            continue
+        x, tt = v[m] - v[m].mean(), t[m]
+        i, j = np.triu_indices(tt.size, 1)
+        lag, pr = np.abs(tt[j] - tt[i]), x[i] * x[j] / x.var()
+        for b in range(len(lag_edges) - 1):
+            k = (lag >= lag_edges[b]) & (lag < lag_edges[b + 1])
+            if k.any():
+                acc[b].append(pr[k].mean())
+    return np.array([np.mean(a) if a else np.nan for a in acc])
+
+
+CCS_EXAMPLE = 732901195144105984     # a quiet star at Sky Mapper 11.04–11.19, at the 11.13 gate (batch 0)
+
+
+def _ccs_example_figure(C, q, gated, sat, write: bool) -> dict:
+    """ccs00: one star's CCD-level data at the 11.13 gate. Top: its transits' exposure index over the mission (two
+    levels: gated and full integration) and their flux, by gate and saturated share. Bottom: the nine AF fluxes inside
+    four of its transits (gated; full, none saturated; full, part saturated; full, all saturated), saturated CCDs
+    filled. Returns its numbers."""
+    import matplotlib.pyplot as plt
+
+    from gaia_asteroseismology.observations import ccd_photometry as cp
+    m = np.flatnonzero(C["source_id"] == CCS_EXAMPLE)
+    if m.size == 0:
+        return {}
+    t = np.nanmedian(C["t"][m], 1)
+    o = np.argsort(t)
+    m, t = m[o], t[o]
+    F, E, n = cp.transit_flux(C["af"][m], C["afe"][m])
+    med = np.median(F)
+    rel = 1e3 * (F / med - 1)
+    satm = sat[m]                                                    # AF1–9
+    fin = np.isfinite(C["af"][m])
+    share = satm[:, 1:].sum(1) / np.maximum(fin[:, 1:].sum(1), 1)    # AF2–9, as elsewhere
+    g = gated[m]
+    kinds = (("gated", g & (share < 0.01)), ("full, none saturated", ~g & (share < 0.01)),
+             ("full, part saturated", ~g & (share > 0.3) & (share < 0.7)), ("full, all saturated", ~g & (share > 0.99)))
+    pick = []
+    for _, k in kinds:                                               # the transit nearest its kind's median flux
+        idx = np.flatnonzero(k & (n >= 8))
+        pick.append(idx[np.argmin(np.abs(rel[idx] - np.median(rel[idx])))] if idx.size else None)
+    cat_col = {"none": "0.55", "part": ps.COLOURS[1], "all": ps.COLOURS[3]}
+    cat = np.where(share < 0.01, "none", np.where(share > 0.99, "all", "part"))
+    with ps.style():
+        fig = plt.figure(figsize=(ps.WIDTH, 5.6))
+        outer = fig.add_gridspec(2, 1, hspace=0.5)
+        top = outer[0].subgridspec(1, 2, wspace=0.35)
+        bottom = outer[1].subgridspec(1, 4, wspace=0.1)
+        ax = fig.add_subplot(top[0])
+        ax.plot(ps.bjd(t[g]), q[m][g], "o", ms=4, color=ps.COLOURS[0], label="gated")
+        ax.plot(ps.bjd(t[~g]), q[m][~g], "s", ms=4, mfc="white", color="0.3", label="full integration")
+        ax.set(xlabel=r"BJD$_{\rm TCB}-2\,450\,000$", ylabel=r"error$/\sqrt{\rm flux}$", ylim=(0.5, 1.8))
+        ax.set_title("Each transit's integration", fontsize=10)
+        ax.legend(frameon=False, fontsize=7, loc="upper right", ncol=2)
+        ax = fig.add_subplot(top[1])
+        for c_, lab in (("none", "none saturated"), ("part", "part saturated"), ("all", "all saturated")):
+            for gg, mk in ((True, "o"), (False, "s")):
+                k = (cat == c_) & (g == gg)
+                if k.any():
+                    ax.plot(ps.bjd(t[k]), rel[k], mk, ms=4, color=cat_col[c_], label=lab if not gg else None)
+        ax.axhline(0, color="k", lw=0.8, ls=":")
+        ax.set(xlabel=r"BJD$_{\rm TCB}-2\,450\,000$", ylabel="transit flux [ppt]")
+        ax.set_title("Each transit's flux (circles gated)", fontsize=10)
+        ax.legend(frameon=False, fontsize=7, loc="upper left")
+        for j, ((lab, _), k) in enumerate(zip(kinds, pick, strict=True)):
+            ax = fig.add_subplot(bottom[j])
+            if k is None:
+                ax.set_axis_off()
+                continue
+            y = 1e3 * (C["af"][m[k]] / med - 1)
+            ye = 1e3 * C["afe"][m[k]] / med
+            x = np.arange(1, 10)
+            sk = satm[k]
+            ax.errorbar(x[~sk], y[~sk], ye[~sk], fmt="o", ms=4, mfc="white", color="0.3", capsize=0)
+            ax.errorbar(x[sk], y[sk], ye[sk], fmt="s", ms=4, color=ps.COLOURS[3], capsize=0)
+            ax.axhline(rel[k], color=ps.COLOURS[0], lw=1.5, ls="--")
+            ax.axhline(0, color="k", lw=0.8, ls=":")
+            ax.set_xticks([1, 3, 5, 7, 9], ["AF1", "AF3", "AF5", "AF7", "AF9"], fontsize=7)
+            ax.set_ylim(-14, 18)
+            ax.set_title(lab.replace(", ", ",\n"), fontsize=9)
+            if j:
+                ax.tick_params(labelleft=False)
+            else:
+                ax.set_ylabel("CCD flux [ppt]")
+        fig.text(0.5, 0.005, "red squares: saturation removed; dashed: the transit's $G$; dotted: the star's median",
+                 ha="center", fontsize=8)
+        ps.save(fig, "ccs00_one_star.pdf", write)
+    nums = {"ccsExG": f"{np.median(C['sm_mag'][m]):.2f}", "ccsExTransits": str(m.size),
+            "ccsExGated": str(int(g.sum())), "ccsExFull": str(int((~g).sum())),
+            "ccsExGatedSat": str(int(np.sum(g & (share > 0.01)))),
+            "ccsExFullAll": str(int(np.sum(~g & (share > 0.99)))),
+            "ccsExFullPart": str(int(np.sum(~g & (share > 0.01) & (share <= 0.99)))),
+            "ccsExFullNone": str(int(np.sum(~g & (share < 0.01)))),
+            "ccsExAllFlux": f"{np.median(rel[~g & (share > 0.99)]):+.1f}",
+            "ccsExNoneFlux": f"{np.median(rel[share < 0.01]):+.1f}"}
+    return nums
+
+
+def ccd_sample_figures(write: bool = True) -> dict:
+    """The per-CCD sample read (DR4 book, "The gate and the saturation correction, read from the CCDs"; Alexandre,
+    2026-12-09: "plot in detail what you found, how you read the gate from the ccd level information, how you find
+    saturation, and what this implies, and also which flags you use and why they are wrong"). ccs01: the gate read off
+    the CCDs, q's median against the Sky Mapper magnitude with the steps found, and q's two levels near the 11.1 step.
+    ccs02: the flags against the magnitude (the share of transits with each) and what each flagged CCD's flux does
+    against its transit's G; ccs00: one star at the 11.13 gate, its CCDs inside four transits. ccs03: a transit's flux and error against its share of saturated CCDs. ccs04: how long a
+    star's saturated share and gate setting last, by lag. Numbers ``ccs``."""
+    import matplotlib.pyplot as plt
+
+    from gaia_asteroseismology.observations import ccd_photometry as cp
+    C = ccd_sample_load()
+    sid, sm = C["source_id"], C["sm_mag"]
+    t = np.nanmedian(np.where(np.isfinite(C["t"]), C["t"], np.nan), 1)
+    fin = np.isfinite(C["af"][:, 1:])                                  # AF2–9
+    qk = cp.exposure_index(C["af"], C["afe"])
+    q = cp.transit_index(C["af"], C["afe"])
+    steps = cp.gate_steps(sm, q, lo=10.0, hi=12.6)
+    which, gated = cp.gate_state(sm, q, steps)
+    sat = cp.saturated(C["ccd_proc"])[:, 1:] & fin                     # AF2–9
+    outl = cp.bit(C["phot_proc"][:, cp.AF29], cp.OUTLIER) & fin
+    satcorr = cp.bit(C["phot_proc"][:, cp.AF29], cp.SATURATION_CORRECTION) & fin
+    multi = cp.bit(C["ccd_acq"][:, cp.AF29], cp.MULTI_GATE) & fin
+    F, E, n = cp.transit_flux(C["af"], C["afe"])
+    res = 1e3 * (C["af"] / F[:, None] - 1)[:, 1:]                       # each AF2–9 CCD against its transit's G [ppt]
+    rel = 1e3 * _star_relative(sid, F)
+    erel = _star_relative(sid, E / F) + 1
+    share = sat.sum(1) / np.maximum(fin.sum(1), 1)
+    qr = qk[:, 1:9] / q[:, None]
+    odd = fin & ((qr > 1.2) | (qr < 0.83))                              # a CCD read with another gate than its transit
+    nums = {}
+    with ps.style():
+        # ccs01: the gate from the CCDs
+        fig, axes = plt.subplots(1, 2, figsize=(ps.WIDTH, 3.2), gridspec_kw={"width_ratios": [1.5, 1]})
+        ax = axes[0]
+        c, med = cp.q_profile(sm, q, lo=10.0, hi=12.6)
+        c1, med1 = cp.q_profile(sm, qk[:, 0], lo=10.0, hi=12.6)
+        ax.plot(c, med, "o-", ms=3, color=ps.COLOURS[0], label="AF2--AF9")
+        ax.plot(c1, med1, "s--", ms=3, mfc="white", color=ps.COLOURS[1], label="AF1")
+        for st in steps:
+            ax.axvline(st, color="0.6", lw=1, ls=":")
+        ax.set(xlabel="Sky Mapper magnitude", ylabel=r"CCD error$/\sqrt{\mathrm{flux}}$ [$\sqrt{e^-\,s^{-1}}$]")
+        ax.set_title("A gate shortens the integration", fontsize=10)
+        ax.legend(frameon=False, fontsize=8)
+        ax = axes[1]
+        s11 = steps[int(np.argmin(np.abs(np.asarray(steps) - 11.1)))]
+        near = np.abs(sm - s11) < 0.2
+        hb = np.linspace(0.4, 1.4, 41)
+        ax.hist(q[near & gated], hb, color=ps.COLOURS[3], alpha=0.8, label="gated")
+        ax.hist(q[near & ~gated], hb, color=ps.COLOURS[6], alpha=0.8, label="full integration")
+        ax.set(xlabel=r"transit's error$/\sqrt{\mathrm{flux}}$", ylabel="transits")
+        ax.set_title(rf"Sky Mapper {s11 - 0.2:.1f}--{s11 + 0.2:.1f}", fontsize=10)
+        ax.legend(frameon=False, fontsize=8)
+        ps.save(fig, "ccs01_gate_from_ccds.pdf", write)
+        # ccs02: the flags and what they mark
+        fig, axes = plt.subplots(1, 2, figsize=(ps.WIDTH, 3.2))
+        edges = np.arange(10.0, 12.61, 0.1)
+        cen = 0.5 * (edges[1:] + edges[:-1])
+        kb = np.digitize(sm, edges) - 1
+
+        def by_sm(v):
+            return np.array([np.mean(v[kb == i]) if np.sum(kb == i) > 50 else np.nan for i in range(cen.size)])
+        ax = axes[0]
+        for v, lab, col in ((sat.any(1), "saturation removed", ps.COLOURS[3]),
+                            (multi.any(1), "more than one gate", ps.COLOURS[0]),
+                            (outl.any(1), "rejected as outlier", ps.COLOURS[1]),
+                            (satcorr.any(1), "saturation correction", "0.4")):
+            ax.plot(cen, 100 * by_sm(v), "o-", ms=3, color=col, label=lab)
+        for st in steps:
+            ax.axvline(st, color="0.6", lw=1, ls=":")
+        ax.set(xlabel="Sky Mapper magnitude", ylabel="transits with the flag on an AF CCD [\\%]", ylim=(0, 72))
+        ax.legend(frameon=False, fontsize=7, loc="upper right")
+        ax = axes[1]
+        for v, lab, col in ((sat, "saturation removed", ps.COLOURS[3]), (fin & ~sat & ~outl, "no flag", "0.4"),
+                            (outl, "rejected as outlier", ps.COLOURS[1]), (odd, "another gate than its transit", ps.COLOURS[0])):
+            y = np.array([np.median(res[(kb == i)[:, None] & v]) if np.sum((kb == i)[:, None] & v) > 30 else np.nan
+                          for i in range(cen.size)])
+            ax.plot(cen, y, "o-", ms=3, color=col, label=lab)
+        ax.axhline(0, color="k", lw=0.8, ls=":")
+        ax.set(xlabel="Sky Mapper magnitude", ylabel="CCD flux against the transit's $G$ [ppt]", ylim=(-18, 9))
+        ax.legend(frameon=False, fontsize=7, loc="upper left", ncol=2)
+        ps.save(fig, "ccs02_flags.pdf", write)
+        # ccs03: the transit against its saturated share
+        fig, axes = plt.subplots(1, 2, figsize=(ps.WIDTH, 3.2))
+        sc = [0.5 * (a + b) for a, b in zip(CCS_SHARE_EDGES[:-1], CCS_SHARE_EDGES[1:], strict=True)]
+        sc[0], sc[-1] = 0.0, 1.0
+        for k, (lo, hi) in enumerate(CCS_SM_BINS):
+            m = (sm >= lo) & (sm < hi) & (n >= 6)
+            fl, er = [], []
+            for a, b in zip(CCS_SHARE_EDGES[:-1], CCS_SHARE_EDGES[1:], strict=True):
+                kk = m & (share >= a) & (share < b)
+                fl.append(np.median(rel[kk]) if kk.sum() > 30 else np.nan)
+                er.append(np.median(erel[kk]) if kk.sum() > 30 else np.nan)
+            lab = f"{lo:g}--{hi:g}"
+            axes[0].plot(sc, fl, "o-", ms=3, color=ps.COLOURS[k], label=lab)
+            axes[1].plot(sc, er, "o-", ms=3, color=ps.COLOURS[k], label=lab)
+        axes[0].axhline(0, color="k", lw=0.8, ls=":")
+        axes[0].set(xlabel="share of the transit's CCDs saturated", ylabel="transit flux against the star's median [ppt]")
+        axes[1].axhline(1, color="k", lw=0.8, ls=":")
+        axes[1].set(xlabel="share of the transit's CCDs saturated", ylabel="transit error over the star's median")
+        axes[0].legend(frameon=False, fontsize=7, title="Sky Mapper", title_fontsize=7)
+        ps.save(fig, "ccs03_saturated_share.pdf", write)
+        # ccs04: how long they last
+        lag_edges = np.array([0.05, 0.1, 0.3, 1, 3, 10, 30, 100, 300, 3000])
+        lagc = np.sqrt(lag_edges[1:] * lag_edges[:-1])
+        bright = (sm > 10.8) & (sm < 11.6)
+        cs = _lag_correlation(sid[bright], t[bright], share[bright], lag_edges)
+        g11 = which == int(np.argmin(np.abs(np.asarray(steps) - 11.1)))
+        cg = _lag_correlation(sid[g11], t[g11], gated[g11].astype(float), lag_edges, min_sd=0.2)
+        fig, ax = plt.subplots(figsize=(ps.WIDTH * 0.7, 3.2))
+        ax.semilogx(lagc, cs, "o-", color=ps.COLOURS[3], label="saturated share, $G$ 10.8--11.6")
+        ax.semilogx(lagc, cg, "s--", mfc="white", color=ps.COLOURS[0], label=f"gate setting, step {s11:.2f}")
+        ax.axhline(0, color="k", lw=0.8, ls=":")
+        ax.set(xlabel="time between transits [d]", ylabel="correlation between a star's transits")
+        ax.legend(frameon=False, fontsize=8)
+        ps.save(fig, "ccs04_how_long.pdf", write)
+    # numbers
+    nums["ccsBatches"] = str(C["batches"])
+    nums["ccsStars"] = str(len(np.unique(sid)))
+    nums["ccsTransits"] = f"{len(sid):,}".replace(",", "\\,")
+    for i, st in enumerate(steps):
+        nums[f"ccsStep{'ABCDEFGH'[i]}"] = f"{st:.2f}"
+    nums["ccsSteps"] = str(len(steps))
+    on = np.nanmedian(q[(sm > s11 - 0.15) & (sm < s11)])
+    off = np.nanmedian(q[(sm > s11) & (sm < s11 + 0.15)])
+    nums["ccsStepRatio"] = f"{on / off:.2f}"
+    nums["ccsTimeRatio"] = f"{(on / off) ** 2:.1f}"
+    shs = [np.mean(sat.any(1)[(sm >= lo) & (sm < hi)]) for lo, hi in CCS_SM_BINS]
+    nums["ccsSatShareLo"], nums["ccsSatShareHi"] = f"{100 * min(shs):.0f}", f"{100 * max(shs):.0f}"
+    nums["ccsSatCcdBiasLo"] = f"{np.nanmin([np.median(res[(kb == i)[:, None] & sat]) for i in range(cen.size) if np.sum((kb == i)[:, None] & sat) > 30]):.1f}"
+    nums["ccsSatCcdBiasHi"] = f"{np.nanmax([np.median(res[(kb == i)[:, None] & sat]) for i in range(cen.size) if np.sum((kb == i)[:, None] & sat) > 30]):.1f}"
+    nums["ccsOutlierBias"] = f"{-np.median(res[outl]):.0f}"          # how far below, written with a minus sign
+    nums["ccsOutlierShare"] = f"{100 * outl[fin].mean():.1f}"
+    nums["ccsSatCorrShare"] = f"{100 * satcorr[fin].mean():.0f}"
+    nums["ccsSatCorrTransits"] = str(int(satcorr.any(1).sum()))
+    nums["ccsMultiGateHi"] = f"{100 * np.nanmax(by_sm(multi.any(1))):.1f}"
+    nums["ccsOddShare"] = f"{100 * odd[fin].mean():.0f}"
+    nums["ccsMultiGivenOdd"] = f"{100 * multi[odd].mean():.1f}"
+    nums["ccsMultiGivenNormal"] = f"{100 * multi[fin & ~odd].mean():.1f}"
+    nums["ccsOddBias"] = f"{np.median(res[odd]):.1f}"
+    allsat = (share > 0.99) & (n >= 6) & (sm >= 10.8) & (sm < 12.0)
+    nums["ccsAllSatFlux"] = f"{np.median(rel[allsat]):+.1f}"
+    nums["ccsAllSatErr"] = f"{np.median(erel[allsat]):.1f}"
+    nosat = (share < 0.01) & (n >= 6) & (sm >= 10.8) & (sm < 12.0)
+    nums["ccsNoSatFlux"] = f"{np.median(rel[nosat]):+.1f}"
+    nums["ccsNoSatErr"] = f"{np.median(erel[nosat]):.2f}"
+    i13, i30 = int(np.searchsorted(lag_edges, 1)), len(lagc) - 1
+    nums["ccsSatCorrDays"] = f"{cs[i13]:.2f}"
+    nums["ccsSatCorrLong"] = f"{cs[i30]:+.2f}"
+    nums["ccsGateCorrDays"] = f"{cg[i13]:.2f}"
+    nums["ccsGateCorrLong"] = f"{cg[i30]:+.2f}"
+    offs = []
+    for s_ in np.unique(sid[g11]):
+        m = (sid == s_) & g11 & np.isfinite(rel)
+        if m.sum() >= 30 and 3 <= gated[m].sum() <= m.sum() - 3:
+            offs.append(np.median(rel[m & gated]) - np.median(rel[m & ~gated]))
+    nums["ccsGateOffset"] = f"{np.median(offs):+.1f}"
+    nums.update(_ccs_example_figure(C, q, gated, cp.saturated(C["ccd_proc"]) & np.isfinite(C["af"]), write))
+    nums["ccsGateMixed"] = str(len(offs))
+    if write:
+        support.replace_numbers("ccs", nums)
+    return nums
+
+
+def _signed_tenth(x: float) -> str:
+    """x to 0.1 with its sign, and a plain 0.0 where it rounds to zero."""
+    v = f"{x:+.1f}"
+    return "0.0" if v in ("+0.0", "-0.0") else v
+
+
+CSR_RELATION = support.DATA / "runs" / "ccd-sample-local" / "saturation_relation.json"   # the fitted b(G, r)
+
+
+def saturation_relation_figures(write: bool = True) -> dict:
+    """Can the epoch table stand in for the CCDs (DR4 book, "The gate and the saturation correction, read from the
+    CCDs"; Alexandre, 2026-12-09: "let's build that relation")? On the per-CCD sample (``ccd_sample_load``), with
+    ``saturation_offset``: the mean flux offset by Sky Mapper magnitude and error ratio, b(G, r), the epoch table's
+    stand-in, against the oracle by saturated share, b_s(G, s), which needs the CCDs. csr01: b against r; the saturated
+    share against r; and the covariance between a star's transits at 0.3–3 d that each removes, with errors from
+    resampling stars. csr02: the binned offsets against the two-parameter form b = A max(0, 1 − (r₀/r)²), one (A, r₀)
+    for every magnitude (Alexandre, 2026-12-09: "Yes, adopt it"). Writes the relation, the form and the oracle to
+    ``CSR_RELATION``. Numbers ``csr``."""
+    import matplotlib.pyplot as plt
+
+    from gaia_asteroseismology.observations import ccd_photometry as cp
+    from gaia_asteroseismology.observations import saturation_offset as so
+    C = ccd_sample_load()
+    sid, sm = C["source_id"], C["sm_mag"]
+    t = np.nanmedian(np.where(np.isfinite(C["t"]), C["t"], np.nan), 1)
+    fin = np.isfinite(C["af"])
+    sat = cp.saturated(C["ccd_proc"]) & fin
+    share = sat[:, 1:].sum(1) / np.maximum(fin[:, 1:].sum(1), 1)
+    F, E, n = cp.transit_flux(C["af"], C["afe"])
+    rel, ratio, err = so.star_relative(sid, F, E, np.isfinite(F) & np.isfinite(E) & (n >= 6))
+    ok = so.usable(rel, ratio, sm)
+    relation = so.fit(sm, ratio, rel, ok)
+    oracle = so.fit(sm, share, rel, ok, x_edges=so.S_EDGES)
+    share_by_r = so.fit(sm, ratio, share, ok)
+    b, bs = so.apply(relation, sm, ratio), so.apply(oracle, sm, share)
+    form = so.fit_form(ratio, rel, err, ok)
+    bf = np.where(ok, so.apply_form(form, ratio), 0.0)
+    wf = np.where(ok, 1 / (np.nan_to_num(err) ** 2 + so.FORM_FLOOR), 0.0)
+    table_drop = float(np.sum(wf * np.nan_to_num(rel) ** 2) - np.sum(wf * np.nan_to_num(rel - b) ** 2))
+    if write:
+        CSR_RELATION.parent.mkdir(parents=True, exist_ok=True)
+        CSR_RELATION.write_text(json.dumps({"relation": relation, "form": form, "oracle": oracle,
+                                            "batches": int(C["batches"])}, indent=1))
+    ge, re_ = np.asarray(so.G_EDGES), np.asarray(so.R_EDGES)
+    rc = 0.5 * (re_[1:] + re_[:-1])
+    res = []
+    for a in range(len(ge) - 1):
+        m = ok & (sm >= ge[a]) & (sm < ge[a + 1])
+        cov = so.lag_covariance(sid, t, [rel, rel - b, rel - bs, rel - bf], err, m, (0.3, 3.0))
+        c, bt = so.estimate(cov), so.bootstrap(cov)
+        res.append({"raw": c[0], "raw_e": bt[:, 0].std(), "ratio": c[0] - c[1], "ratio_e": (bt[:, 0] - bt[:, 1]).std(),
+                    "oracle": c[0] - c[2], "oracle_e": (bt[:, 0] - bt[:, 2]).std(),
+                    "form": c[0] - c[3], "form_e": (bt[:, 0] - bt[:, 3]).std(), "stars": len(cov["weights"])})
+    labels = [f"{ge[a]:g}--{ge[a + 1]:g}" for a in range(len(ge) - 1)]
+    with ps.style():
+        fig, axes = plt.subplots(1, 3, figsize=(ps.WIDTH, 3.1))
+        for a, lab in enumerate(labels):
+            nn = np.asarray(relation["n"][a]) >= so.MIN_CELL
+            axes[0].plot(rc[nn], np.asarray(relation["offset"][a])[nn], "o-", ms=4, color=ps.COLOURS[a], label=lab)
+            axes[1].plot(rc[nn], np.asarray(share_by_r["offset"][a])[nn], "o-", ms=4, color=ps.COLOURS[a], label=lab)
+        axes[0].axhline(0, color="k", lw=0.8, ls=":")
+        axes[0].set(xlabel="error ratio", ylabel="mean transit flux [ppt]")
+        axes[0].legend(frameon=False, fontsize=7, title="Sky Mapper", title_fontsize=7)
+        axes[1].set(xlabel="error ratio", ylabel="share of CCDs saturated", ylim=(0, 1))
+        x = np.arange(len(labels))
+        axes[2].errorbar(x - 0.12, [r_["ratio"] for r_ in res], [r_["ratio_e"] for r_ in res], fmt="o", ms=5,
+                         color=ps.COLOURS[0], capsize=2, label="from the error (epoch table)")
+        axes[2].errorbar(x + 0.12, [r_["oracle"] for r_ in res], [r_["oracle_e"] for r_ in res], fmt="s", ms=5,
+                         color=ps.COLOURS[3], capsize=2, label="from the CCDs' flags")
+        axes[2].axhline(0, color="k", lw=0.8, ls=":")
+        axes[2].set_xticks(x, labels, fontsize=8)
+        axes[2].set(xlabel="Sky Mapper magnitude", ylabel=r"day-scale covariance removed [ppt$^2$]")
+        axes[2].legend(frameon=False, fontsize=7, loc="upper left")
+        fig.tight_layout()
+        ps.save(fig, "csr01_error_stands_in.pdf", write)
+        fig, axes = plt.subplots(1, 3, figsize=(ps.WIDTH, 2.9), sharey=True)
+        edges = np.array([0.6, 0.85, 1.0, 1.15, 1.3, 1.5, 1.75, 2.0, 2.5, 3.0, 4.0, 6.0])
+        xs = np.linspace(0.6, 6.0, 300)
+        for a, ax in enumerate(axes):
+            m = ok & (sm >= ge[a]) & (sm < ge[a + 1])
+            k = np.digitize(ratio, edges) - 1
+            cen, mu, er = [], [], []
+            for j in range(len(edges) - 1):
+                s_ = m & (k == j)
+                if s_.sum() < so.MIN_CELL:
+                    continue
+                v = np.sum(wf[s_] * rel[s_]) / wf[s_].sum()
+                cen.append(np.sqrt(edges[j] * edges[j + 1])), mu.append(v)
+                er.append(np.sqrt(np.sum(wf[s_] * (rel[s_] - v) ** 2) / wf[s_].sum() / s_.sum()))
+            ax.errorbar(cen, mu, er, fmt="o", ms=4, color="k", capsize=0, label="transits")
+            ax.plot(xs, so.apply_form(form, xs), color=ps.COLOURS[1], lw=2, label="two-parameter form")
+            ax.axhline(0, color="0.6", lw=0.8)
+            ax.set_xscale("log")
+            ax.set_xticks([1, 2, 3, 5], ["1", "2", "3", "5"])
+            ax.xaxis.set_minor_formatter(plt.NullFormatter())
+            ax.set_title(f"Sky Mapper {labels[a]}", fontsize=10)
+            ax.set_xlabel("error ratio")
+        axes[0].set_ylabel("mean transit flux [ppt]")
+        axes[0].legend(frameon=False, fontsize=8, loc="upper left")
+        fig.tight_layout()
+        ps.save(fig, "csr02_simple_form.pdf", write)
+    nums = {"csrBatches": str(C["batches"]), "csrStars": str(len(np.unique(sid[ok]))),
+            "csrTransits": f"{int(ok.sum()):,}".replace(",", "\\,")}
+    for a, w in enumerate("ABC"):
+        r_ = res[a]
+        nums[f"csr{w}G"] = labels[a]
+        nums[f"csr{w}Stars"] = str(r_["stars"])
+        for k in ("raw", "ratio", "oracle", "form"):
+            nums[f"csr{w}{k.capitalize()}"] = f"{r_[k]:.2f}"
+            nums[f"csr{w}{k.capitalize()}Err"] = f"{r_[k + '_e']:.2f}"
+        hi = np.asarray(relation["offset"][a])[(rc > 2) & (rc < 4)]
+        nums[f"csr{w}OffsetHigh"] = f"{np.max(hi):+.1f}"
+        nums[f"csr{w}ShareHigh"] = f"{np.max(np.asarray(share_by_r['offset'][a])[(rc > 2) & (rc < 4)]):.2f}"
+    for a, w in enumerate("ABC"):                     # the relation's table: offset [ppt], share and transits per cell
+        for j, rw in enumerate("ABCDEFGHI"):
+            nn = relation["n"][a][j]
+            nums[f"csr{w}Cell{rw}"] = _signed_tenth(relation["offset"][a][j]) if nn >= so.MIN_CELL else "--"
+            nums[f"csr{w}Share{rw}"] = f"{share_by_r['offset'][a][j]:.2f}" if nn >= so.MIN_CELL else "--"
+            nums[f"csr{w}N{rw}"] = str(nn)
+    for j, rw in enumerate("ABCDEFGHI"):
+        nums[f"csrEdge{rw}"] = f"{so.R_EDGES[j]:g}--{so.R_EDGES[j + 1]:g}"
+    for a, w in enumerate("ABC"):                     # the oracle's table, by saturated share
+        for j, sw in enumerate("ABCDEFG"):
+            nums[f"csr{w}Oracle{sw}"] = _signed_tenth(oracle["offset"][a][j]) if oracle["n"][a][j] >= so.MIN_CELL else "--"
+    nums["csrFormAmp"] = f"{form['amplitude']:.1f}"
+    nums["csrFormThreshold"] = f"{form['threshold']:.2f}"
+    nums["csrFormFloor"] = f"{so.FORM_FLOOR:g}"
+    nums["csrFormChi"] = f"{form['chi2_drop']:,.0f}".replace(",", "\\,")
+    nums["csrTableChi"] = f"{table_drop:,.0f}".replace(",", "\\,")
+    nums["csrTableCells"] = str(int(np.sum(np.asarray(relation["n"]) >= so.MIN_CELL)))
+    nums["csrMinCell"] = str(so.MIN_CELL)
+    nums["csrMaxRel"] = f"{so.MAX_REL:g}"
+    nums["csrRecovered"] = f"{100 * res[1]['ratio'] / res[1]['oracle']:.0f}"
+    nums["csrLeftOut"] = f"{100 * np.mean(np.isfinite(ratio) & (ratio >= so.R_EDGES[-1])):.0f}"
+    if write:
+        support.replace_numbers("csr", nums)
+    return nums
+
+
+EEP_G = (("bright", 10.0, 11.6), ("mid", 11.6, 12.5), ("faint", 12.5, 13.5))     # the drift test's G groups
+EEP_SAMPLE = support.DATA / "runs" / "early-epochs-local" / "sample.npz"         # 4 000 quiet stars per G bin (laptop)
+EEP_PERIODS = ("before 2014-09", "2014-09 to 2015-06", "2015-06 to 2016-08", "after 2016-08")
+
+
+def early_epochs_sample(n_per_bin: int = 4000, seed: int = 7) -> dict:
+    """A seeded sample of the campaign's quiet stars (``dr4-campaign-v0/quiet/epochs.npz``), ``n_per_bin`` in each of
+    five G bins from 10 to 13.5, cached at ``EEP_SAMPLE`` (the full file is 2.8 GB)."""
+    if EEP_SAMPLE.exists():
+        return dict(np.load(EEP_SAMPLE))
+    d = np.load(support.DATA / "runs" / "dr4-campaign-v0" / "quiet" / "epochs.npz")
+    G, rng = d["G"], np.random.default_rng(seed)
+    bins = ((10.0, 10.8), (10.8, 11.6), (11.6, 12.5), (12.5, 13.0), (13.0, 13.5))
+    idx = np.sort(np.concatenate([rng.choice(np.flatnonzero((G >= a) & (G < b)), n_per_bin, replace=False)
+                                  for a, b in bins]))
+    out = {k: d[k][idx] for k in ("source_id", "G", "bp_rp", "y", "sigma", "mask", "t")}
+    EEP_SAMPLE.parent.mkdir(parents=True, exist_ok=True)
+    np.savez(EEP_SAMPLE, **out)
+    return out
+
+
+def early_epochs_figures(write: bool = True) -> dict:
+    """Does the drift live in the early epochs (DR4 book, "The drift lives in the early epochs"; Alexandre, 2026-12-09:
+    "I feel like we read too fast that the drift origin is not in those epochs before the decontamination events")?
+    On a sample of quiet stars (``early_epochs_sample``), with ``epoch_excess``: eep01, each epoch's excess about its
+    star's level after 2016-08-22, by time. eep02: pairs at matched lags (300–1000 d) by the period of their earlier
+    epoch, the later one after 2016-08-22. eep03: the pair excess against lag with every epoch and as the early periods
+    are dropped. Numbers ``eep``."""
+    import matplotlib.pyplot as plt
+
+    from gaia_asteroseismology.observations import epoch_excess as ee
+    d = early_epochs_sample()
+    G, T, Y, S, M = d["G"], d["t"], d["y"], d["sigma"], d["mask"].astype(bool)
+    tb = np.arange(1666.0, 3700.0, 60.0)
+    lag_edges = np.array([3.0, 10.0, 30.0, 100.0, 300.0, 1000.0, 1500.0, 2100.0])
+    lagc = np.sqrt(lag_edges[1:] * lag_edges[:-1])
+    MID, LONG, NEXT = 4, 6, 5                      # 300–1000 d, 1500–2100 d, 1000–1500 d
+    prof, pairs = {}, {}
+    for name, lo, hi in EEP_G:
+        k = (G >= lo) & (G < hi)
+        prof[name] = ee.epoch_profile(T[k], Y[k], S[k], M[k], tb)
+        pairs[name] = ee.pair_classes(T[k], Y[k], S[k], M[k], lag_edges)
+
+    def cls(pc, i, j, lb):
+        return pc["sum"][i, j, lb] / pc["n"][i, j, lb]
+
+    def kept(pc, k0):                              # every lag bin, pairs whose two epochs are in period k0 or later
+        with np.errstate(invalid="ignore"):
+            return pc["sum"][k0:, k0:].sum((0, 1)) / pc["n"][k0:, k0:].sum((0, 1))
+    sel = (("every epoch", 0, "-", "o"), ("from 2014-09", 1, "--", "s"), ("from 2015-06", 2, "-.", "^"),
+           ("from 2016-08", 3, ":", "D"))
+    labels = {"bright": "$G$ 10--11.6", "mid": "$G$ 11.6--12.5", "faint": "$G$ 12.5--13.5"}
+    nums = {}
+    with ps.style():
+        fig, ax = plt.subplots(figsize=(ps.WIDTH, 3.2))
+        tc = 0.5 * (tb[1:] + tb[:-1])
+        for k, (name, *_) in enumerate(EEP_G):
+            p = prof[name]
+            ax.plot(ps.bjd(tc), np.where(p["n"] > 200, p["sum"] / np.maximum(p["n"], 1), np.nan), "o-", ms=3,
+                    color=ps.COLOURS[k], label=labels[name])
+        for e in ee.DECONTAMINATION_EDGES:
+            ax.axvline(ps.bjd(e), color="0.5", lw=1, ls="--")
+        ps.time_axis(ax)
+        ax.set(ylabel=r"excess about the star's 2016--2020 level [ppt$^2$]", ylim=(0, None))
+        ax.legend(frameon=False, fontsize=8, loc="upper right")
+        ps.save(fig, "eep01_excess_by_time.pdf", write)
+        fig, ax = plt.subplots(figsize=(ps.WIDTH * 0.7, 3.2))
+        x = np.arange(4)
+        for k, (name, *_) in enumerate(EEP_G):
+            ax.plot(x, [cls(pairs[name], i, 3, MID) for i in range(4)], "o-", color=ps.COLOURS[k], label=labels[name])
+        ax.set_xticks(x, ["before\n2014-09", "2014-09 to\n2015-06", "2015-06 to\n2016-08", "after\n2016-08"], fontsize=8)
+        ax.set(xlabel="earlier epoch taken", ylabel=r"pair excess at 300--1000\,d [ppt$^2$]", ylim=(0, None))
+        ax.set_title("Same lags, later epoch after 2016-08", fontsize=10)
+        ax.legend(frameon=False, fontsize=8)
+        ps.save(fig, "eep02_pairs_by_period.pdf", write)
+        fig, axes = plt.subplots(1, 3, figsize=(ps.WIDTH, 3.0), sharey=False)
+        for ax, (name, *_) in zip(axes, EEP_G, strict=True):
+            for (lab, k0, ls, mk), col in zip(sel, (ps.COLOURS[3], ps.COLOURS[1], ps.COLOURS[0], "0.3"), strict=True):
+                ax.semilogx(lagc, kept(pairs[name], k0), ls=ls, marker=mk, ms=4, color=col, label=lab)
+            ax.set_title(labels[name], fontsize=10)
+            ax.set_xlabel("time between epochs [d]")
+        axes[0].set_ylabel(r"pair excess [ppt$^2$]")
+        axes[0].legend(frameon=False, fontsize=7, title="epochs kept", title_fontsize=7)
+        ps.save(fig, "eep03_excess_by_lag.pdf", write)
+    for name, *_ in EEP_G:
+        w = name.capitalize()
+        p, pc = prof[name], pairs[name]
+        e = p["sum"] / np.maximum(p["n"], 1)
+        late = (tb[:-1] >= 2428) & (p["n"] > 200)
+        nums[f"eep{w}First"] = f"{e[0]:.1f}"
+        nums[f"eep{w}Late"] = f"{np.mean(e[late]):.1f}"
+        for i, pw in enumerate(("Zero", "One", "Two", "Three")):
+            nums[f"eep{w}Pair{pw}"] = f"{cls(pc, i, 3, MID):.2f}"
+        a, f2 = kept(pc, 0), kept(pc, 2)
+        nums[f"eep{w}LongAll"] = f"{a[LONG]:.2f}"
+        nums[f"eep{w}LongFromTwo"] = f"{f2[LONG]:.2f}"
+        nums[f"eep{w}RiseAll"] = f"{a[LONG] - a[MID]:.2f}"
+        nums[f"eep{w}RiseFromTwo"] = f"{f2[LONG] - f2[MID]:.2f}"
+        nums[f"eep{w}FlatFromTwo"] = f"{f2[LONG] - f2[NEXT]:+.2f}"
+        nums[f"eep{w}EarlyLong"] = f"{100 * pc['pairs'][:2, :, LONG].sum() / pc['pairs'][:, :, LONG].sum():.0f}"
+        nums[f"eep{w}EarlyMid"] = f"{100 * pc['pairs'][:2, :, MID].sum() / pc['pairs'][:, :, MID].sum():.0f}"
+    nums["eepStars"] = f"{len(G):,}".replace(",", "\\,")
+    keys = [n_.capitalize() for n_, *_ in EEP_G]
+    for k in ("First", "Late", "PairZero", "PairThree", "RiseAll", "RiseFromTwo", "FlatFromTwo", "EarlyLong",
+              "EarlyMid"):
+        v = [float(nums[f"eep{w}{k}"]) for w in keys]
+        fmt = "+.2f" if k == "FlatFromTwo" else (".0f" if k.startswith("Early") else (".1f" if k in ("First", "Late") else ".2f"))
+        nums[f"eep{k}Lo"], nums[f"eep{k}Hi"] = f"{min(v):{fmt}}", f"{max(v):{fmt}}"
+    if write:
+        support.replace_numbers("eep", nums)
+    return nums
+
 GAIA_EVENTS = (("decontamination", ("2014-09-23", "2015-06-03", "2016-08-22")),
                ("refocus", ("2014-10-24", "2015-08-03", "2017-07-11", "2018-12-03")),
                ("safe mode", ("2017-06-05", "2018-02-18")),
@@ -2333,7 +3174,10 @@ SX_TERMS_G = ((9.0, 10.0), (10.0, 10.8), (10.8, 11.0), (11.0, 11.25), (11.6, 12.
               (12.75, 12.9), (12.9, 13.0))   # the run's G bins for the two-term fit, the G ≈ 11.25–11.6 bump left out
 
 
-def slow_two_terms(e, e_err=None) -> dict:
+SLOW_MIN_PAIRS = 1000      # the fewest pairs a lag bin needs to enter slow_two_terms
+
+
+def slow_two_terms(e, e_err=None, pairs=None) -> dict:
     """The slow part of an excess curve (lag bins from 3–10 d on, after a giant's own fast signal), fitted by least
     squares as c + 2 D τ + 2 κ_W² (1 − e^{−τ/ℓ_W}): a term of weeks and a drift that grows with the lag and does not
     level off within the mission (an exponential's ℓ runs to its bound there). The constant c takes each giant's own
@@ -2343,11 +3187,16 @@ def slow_two_terms(e, e_err=None) -> dict:
     parameters' errors from the weighted fit's Jacobian, scaled by √(χ²/dof) where χ² exceeds the 2 degrees of
     freedom (the jackknife errors are a few thousandths of a ppt²: the two terms describe the curves to a few per
     cent, not to their precision) (None unweighted). Returns c, D [ppt² d⁻¹], κ_W [ppt],
-    ℓ_W [d], their errors and the rms residual [ppt²]."""
+    ℓ_W [d], their errors and the rms residual [ppt²]. With ``pairs`` (each lag bin's pair count), bins of fewer than
+    ``SLOW_MIN_PAIRS`` pairs are left out: an excess run on part of the mission has no pairs at its longest lags, and
+    those bins read 0, not missing (``dr4-noise-refit-periods-v0``, 2026-12-09)."""
     from scipy.optimize import least_squares
-    lag = np.sqrt(slow.LAG_EDGES[1:] * slow.LAG_EDGES[:-1])[4:]
-    y = np.asarray(e)[4:]
-    err = None if e_err is None else np.asarray(e_err, float)[4:]
+    keep = np.arange(slow.LAG_EDGES.size - 1) >= 4
+    if pairs is not None:
+        keep &= np.asarray(pairs, float) >= SLOW_MIN_PAIRS
+    lag = np.sqrt(slow.LAG_EDGES[1:] * slow.LAG_EDGES[:-1])[keep]
+    y = np.asarray(e, float)[keep]
+    err = None if e_err is None else np.asarray(e_err, float)[keep]
     weighted = err is not None and bool(np.all(np.isfinite(err) & (err > 0)))
     w = 1 / err if weighted else np.ones(y.size)
 
@@ -2356,7 +3205,7 @@ def slow_two_terms(e, e_err=None) -> dict:
     r = least_squares(lambda p: (model(p, lag) - y) * w, [y[0], 1e-4, 0.3, 15.0],
                       bounds=([-5, 0, 0, 1], [5, 0.01, 5, 100]))
     errs, chi2 = None, None
-    if weighted:
+    if weighted and y.size > 4:                          # no errors where the bins only just fix the 4 parameters
         chi2 = float(np.sum(r.fun ** 2))
         inflate = max(1.0, chi2 / (y.size - 4))          # the data are more precise than the model: errors scaled up
         cov = np.linalg.pinv(r.jac.T @ r.jac) * inflate
@@ -5312,6 +6161,16 @@ if __name__ == "__main__":
         noise_model_concept_figures()
     elif sys.argv[1:2] == ["noise-refit-v3-figures"]:   # nrv01–02: the refit v3 read in full
         print(json.dumps(noise_refit_v3_figures(), indent=1))
+    elif sys.argv[1:2] == ["noise-refit-fov-figures"]:   # nfv01–02: the refit on known fields read
+        print(json.dumps(noise_refit_fov_figures(), indent=1))
+    elif sys.argv[1:2] == ["noise-refit-periods-figures"]:   # npd01–02: the refit by mission period
+        print(json.dumps(noise_refit_periods_figures(), indent=1))
+    elif sys.argv[1:2] == ["ccd-sample-figures"]:       # ccs01–04: the gate and saturation from the CCDs
+        print(json.dumps(ccd_sample_figures(), indent=1))
+    elif sys.argv[1:2] == ["saturation-relation-figures"]:   # csr01: the error ratio for the CCDs
+        print(json.dumps(saturation_relation_figures(), indent=1))
+    elif sys.argv[1:2] == ["early-epochs-figures"]:     # eep01–03: does the drift live in the early epochs
+        print(json.dumps(early_epochs_figures(), indent=1))
     elif sys.argv[1:2] == ["instrument-events"]:        # evt01: the common drift against Gaia's events
         print(json.dumps(instrument_events_figure(), indent=1))
     elif sys.argv[1:2] == ["noise-refit-figures"]:     # nrf01–06: the noise model refitted in full, read

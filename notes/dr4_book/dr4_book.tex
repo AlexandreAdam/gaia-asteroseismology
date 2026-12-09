@@ -2678,7 +2678,8 @@ rejected as an outlier [\%] & \pcdPeakLargeRejectedAs & \pcdPeakNormalRejectedAs
 saturated, the flux then fitted to the rest) is the strongest. It is on in most large-error transits at the peak and in
 nearly all of them at $G$ 10--10.5, against about a third of normal ones. A star whose core saturates in some CCDs,
 because the gate chosen on board was too long for it, would lose light in those CCDs and not in the others: the CCDs
-disagree and the transit comes out faint.
+disagree and the transit comes out faint. (\emph{Withdrawn}: the per-CCD sample shows the corrected CCDs \emph{brighter}
+than their transit's $G$, not fainter; Section~\ref{sec:drb_ccd_gates}.)
 \item \textbf{More than one gate} (\texttt{ccd\_acq\_flags} bit 2) and \textbf{fitted on part of the window}
 (\texttt{ccd\_proc\_flags} bit 4) are about twice as common in large-error transits at the peak, but rare.
 \item \textbf{Rejected as an outlier} (\texttt{phot\_ccd\_proc\_flags} bit 7) is a consequence: it marks the CCDs that
@@ -2697,7 +2698,8 @@ three groups.}\label{fig:pcd04}
 \paragraph{What it means, and what is next.} Two things are new and will hold beyond this pilot, because they are how
 Gaia builds every epoch: the epoch's $G$ is the weighted mean of the CCDs, and its error is their scatter. So a
 large-error epoch is one where the CCDs disagree. In these six stars such transits lose light in runs of days, and
-the leading cause, from the flags, is saturation of the image's core in some CCDs; over every star
+the leading cause, from the flags, is saturation of the image's core in some CCDs (but the correction adds light rather
+than losing it, Section~\ref{sec:drb_ccd_gates}); over every star
 (Section~\ref{sec:drb_transit_flags}) the loss of light and most of the runs are gone, and no flag of the transit table
 marks the large-error transits. What is not settled, because of how the
 six stars were chosen: how often each kind occurs in a typical star at $G\approx11$, and whether close pairs explain the
@@ -3144,12 +3146,12 @@ $G\approx11$ and the step) and from the giants' excess (\texttt{dr4-slow-excess-
 Two epochs of one star, $\tau$ apart, differ by $D=y_j-y_i$. The star's mean cancels; the rest is noise, with variance
 \begin{equation}
 \mathrm{Var}\,D = \underbrace{s(\sigma_i^2+\sigma_j^2)+2j^2}_{\text{white}}
-+\underbrace{2\tau_o^2p_\times}_{\text{fields}}
++\underbrace{2\tau_o^2\delta_\times}_{\text{fields}}
 +\underbrace{2\kappa_W^2\bigl(1-e^{-\tau/\ell_W}\bigr)}_{\text{weeks}}
 +\underbrace{2D\tau}_{\text{drift}}
-+\underbrace{(a^2+\kappa_r^2)(b_i+b_j)-2\kappa_r^2b_ib_je^{-\tau/\ell_r}(1-p_\times)}_{G\approx11\ \text{epochs}} ,
++\underbrace{(a^2+\kappa_r^2)(b_i+b_j)-2\kappa_r^2b_ib_je^{-\tau/\ell_r}(1-\delta_\times)}_{G\approx11\ \text{epochs}} ,
 \end{equation}
-fitted as a Student-t of $\nu$ degrees of freedom around it. Each term is a different way the instrument can move a
+fitted as a Student-t of $\nu$ degrees of freedom around it, with $\delta_\times=1$ for two epochs in different fields of view (DR4's own, from the transit identifiers) and 0 otherwise. Section~\ref{sec:drb_refit_fov} revises the field term and gives the form to fit next. Each term is a different way the instrument can move a
 star's flux, and each shows at a different $\tau$ (Figure~\ref{fig:nmt01}):
 \begin{center}
 \small
@@ -3160,7 +3162,7 @@ term & what it is & how it shows & size at $G$ \nmtAG{} \\
 white, $s$, $j$ & new noise at every transit: Gaia's error $\sigma$, too small by $s$, plus a floor $j$ & the same at
 every $\tau$ & $s=$\,\nmtAS, $j=$\,\nmtAJ\,ppt; $\sigma=$\,\nmtASigma\,ppt \\
 fields, $\tau_o$ & an offset of each field of view, per star & only between the two fields; largest in the 1.8\,h
-pairs ($p_\times=1$) & \nmtATauo\,ppt \\
+pairs ($\delta_\times=1$) & \nmtATauo\,ppt \\
 weeks, $\kappa_W$, $\ell_W$ & a level that wanders and is forgotten after a few weeks & rises from days, levels off
 after $\sim$100\,d & \nmtAKappaw\,ppt, \nmtAEllw\,d \\
 drift, $D$ & a wander that never forgets, like a random walk & keeps growing with $\tau$, larger than the weeks term
@@ -3227,10 +3229,10 @@ sky left out of every fit \\
 0.3--0.5\,ppt on top. The errors come from the scatter of a transit's nine CCDs; whatever moves all nine together is
 not in them.
 \item \textbf{Each field of view has its own offset} for a star, a few tenths of a ppt: the two telescopes'
-calibrations do not quite agree. The fits so far guessed each transit's field from its 106.5\,min partner and left half
-the pairs at $p_\times=\tfrac12$; DR4 records the field in every transit's identifier, and the refit on it
-(\texttt{dr4-noise-refit-fov-v0}) uses it for every pair. It also asks whether a star's offset holds over the mission,
-as the star model's fixed offset assumes: a first look at one bin says only part of it lasts a year.
+calibrations do not quite agree. DR4's own fields (from the transit identifiers) change the terms by a few per cent. Only
+\nfvLastShareLo--\nfvLastShareHi\,\% of a star's offset lasts the mission; most is renewed within a year, and part is
+the same for every star, the telescopes' calibrations disagreeing (Section~\ref{sec:drb_refit_fov}, where the
+variance's form is revised for it).
 \item \textbf{The calibration wanders over weeks}, by about 0.4\,ppt, and twice that past $G=12.9$, where the windows
 change shape (2D to 1D). It is the same in every colour and every kind of star, so it is the instrument's, refreshed on a
 time of weeks.
@@ -3287,8 +3289,9 @@ stars, the per-CCD sample to tell.
 \item \textbf{The weeks term's shape at the step}: at 12.9--13.0 the exponential rises too early (var\,$u$
 \nmtStepLo--\nmtStepHi{} at 0.3--10\,d); the giants' $\chi^2$ says the same at many $G$.
 \item \textbf{The drift's size}: 0.5--0.65\,ppt$^2$ per 1000\,d from the quiet stars' pair likelihood against
-0.18--0.23 from the giants' excess curves. The two estimators differ in which transits they keep (the excess estimator
-drops those with $\sigma$ over 1.5 times the median), in how they weight stars, and in the tails.
+0.18--0.23 from the giants' excess curves. On the same quiet stars the two still differ \nfvDriftRatioLo--%
+\nfvDriftRatioHi{} times (Section~\ref{sec:drb_refit_fov}): the estimators, not the stars. A noise that changes over the
+mission is the first suspect.
 \item \textbf{The red edge}: crowding or colour calibration, to be split by latitude or extinction.
 \item \textbf{The giants' pair likelihood} cannot set a giant's own variance apart (Section~\ref{sec:drb_slow_giants}'s
 estimator can): the giants' terms come from the excess curves.
@@ -3366,7 +3369,8 @@ only: most likely a subset of stars (the per-CCD sample is to tell).
 \item \textbf{The window step} (12.9--13.0, 5\,h to 10\,d): var\,$u$ \nrvStepLo--\nrvStepHi. The model predicts too much
 there: the weeks term rises later than an exponential. In this bin's stars both window shapes are mixed.
 \item \textbf{At 5--7\,h} var\,$u$ is 0.90--0.94 in several bins, and at 3.6--4.8\,h it is a little above 1 in
-some. Both are the field offset charged at half: pairs one spin apart (6\,h) are in the same field, and carry none;
+some. We read both as the field offset charged at half (withdrawn: the refit on DR4's fields leaves them as they were,
+Section~\ref{sec:drb_refit_fov}): pairs one spin apart (6\,h) are in the same field, and carry none;
 pairs at 4.2\,h are in two fields, and carry all of it. Where the fit could not tell an epoch's field from its timing
 (nearly half of the 6\,h pairs, two thirds of the 4.2\,h ones, on a sample of the campaign's quiet stars) it charged
 them half of $2\tau_o^2$: too much at 6\,h, too little at 4.2\,h. The refit with DR4's own fields (from the transit
@@ -3416,6 +3420,611 @@ every lag, and can enter the star likelihood. At $G$ 10.8--12.0 it is not yet: t
 drift is the open number: the quiet stars' pair likelihood and the giants' excess curves differ 2--3 times, so the
 long-lag noise of a giant is uncertain by that much until the two estimators are reconciled. Next: the refit with DR4's
 own fields, the per-CCD sample for $G\approx11$, and the drift's two estimators on the same stars.
+
+\section{The refit on known fields, and the variance's new form (study 124, 2026-12-09)}\label{sec:drb_refit_fov}
+The refit v3 guessed each transit's field of view from its 106.5\,min partner, and charged a pair whose fields it
+could not tell half the field offset ($p_\times=\tfrac12$). DR4 records the field in every transit's identifier. The
+quiet stages of the refit v3 were run again on it (\texttt{dr4-noise-refit-fov-v0}), with three tests added: the
+year-by-year field offsets, the large-error cut at $G\approx11$, and the giants' excess estimator on the same quiet
+stars. \nfvShareWithField\,\% of the epochs have their field and \nfvPairsAtHalf{} of the pairs are left at
+$\tfrac12$.
+
+\subsection*{What knowing the fields changed: little}
+\begin{center}
+\small
+\begin{tabular}{@{}lcccccc@{}}
+\toprule
+$G$ & $\tau_o$ [ppt] & var\,$u$ at 4.8--7.2\,h & \multicolumn{2}{c}{drift [ppt$^2$ per 1000\,d]} &
+\multicolumn{2}{c}{$\kappa_W$ [ppt]} \\
+ & guessed\,$\to$\,known & guessed\,$\to$\,known & likelihood & excess & likelihood & excess \\
+\midrule
+\nfvAG & \nfvATauoOld{}\,$\to$\,\nfvATauo & \nfvASixHourOld{}\,$\to$\,\nfvASixHour & \nfvADrift & \nfvADriftExcess & \nfvAKappaW & \nfvAKappaWExcess \\
+\nfvBG & \nfvBTauoOld{}\,$\to$\,\nfvBTauo & \nfvBSixHourOld{}\,$\to$\,\nfvBSixHour & \nfvBDrift & \nfvBDriftExcess & \nfvBKappaW & \nfvBKappaWExcess \\
+\nfvCG & \nfvCTauoOld{}\,$\to$\,\nfvCTauo & \nfvCSixHourOld{}\,$\to$\,\nfvCSixHour & \nfvCDrift & \nfvCDriftExcess & \nfvCKappaW & \nfvCKappaWExcess \\
+\nfvDG & \nfvDTauoOld{}\,$\to$\,\nfvDTauo & \nfvDSixHourOld{}\,$\to$\,\nfvDSixHour & \nfvDDrift & \nfvDDriftExcess & \nfvDKappaW & \nfvDKappaWExcess \\
+\nfvEG & \nfvETauoOld{}\,$\to$\,\nfvETauo & \nfvESixHourOld{}\,$\to$\,\nfvESixHour & \nfvEDrift & \nfvEDriftExcess & \nfvEKappaW & \nfvEKappaWExcess \\
+\nfvFG & \nfvFTauoOld{}\,$\to$\,\nfvFTauo & \nfvFSixHourOld{}\,$\to$\,\nfvFSixHour & \nfvFDrift & \nfvFDriftExcess & \nfvFKappaW & \nfvFKappaWExcess \\
+\nfvGG & \nfvGTauoOld{}\,$\to$\,\nfvGTauo & \nfvGSixHourOld{}\,$\to$\,\nfvGSixHour & \nfvGDrift & \nfvGDriftExcess & \nfvGKappaW & \nfvGKappaWExcess \\
+\nfvHG & \nfvHTauoOld{}\,$\to$\,\nfvHTauo & \nfvHSixHourOld{}\,$\to$\,\nfvHSixHour & \nfvHDrift & \nfvHDriftExcess & \nfvHKappaW & \nfvHKappaWExcess \\
+\nfvIG & \nfvITauoOld{}\,$\to$\,\nfvITauo & \nfvISixHourOld{}\,$\to$\,\nfvISixHour & \nfvIDrift & \nfvIDriftExcess & \nfvIKappaW & \nfvIKappaWExcess \\
+\nfvJG & \nfvJTauoOld{}\,$\to$\,\nfvJTauo & \nfvJSixHourOld{}\,$\to$\,\nfvJSixHour & \nfvJDrift & \nfvJDriftExcess & \nfvJKappaW & \nfvJKappaWExcess \\
+\bottomrule
+\end{tabular}
+\end{center}
+Every term moves by a few per cent ($\tau_o$ by at most \nfvTauoChangeMax\,\%). The held-out var\,$u$ at 4.8--7.2\,h
+stays \nfvSixHourLo--\nfvSixHourHi: the half-charged field offset was not what set it below 1 in
+Section~\ref{sec:drb_refit_v3}, and that reading is withdrawn. The guess was right wherever it guessed, and where it
+could not, the half charge averaged out over the pairs.
+
+\subsection*{The drift: two estimators on the same stars}
+\begin{figure}[htbp]
+\centering
+\drbFigure{1}{nfv01_drift_and_cut}
+\caption{nfv01. Left, the drift against $G$ on the same quiet stars, from the pair likelihood (filled) and from the
+giants' excess estimator (open); crosses, the likelihood on injections with a drift of \nfvInjDriftTruth. Right, the
+held-out var\,$u$ at 1--3\,d at $G\approx11$, with every transit (filled) and without those whose $\sigma$ is over twice
+the star's median (open); shaded, 0.9--1.1.}\label{fig:nfv01}
+\end{figure}
+The drift's two values (Section~\ref{sec:drb_noise_now}, ``What is not settled'') came from different stars; here they
+come from the same ones, and still differ (Figure~\ref{fig:nfv01}, left): \nfvDriftExcessLo--\nfvDriftExcessHi{} from
+the excess curves against \nfvDriftLikLo--\nfvDriftLikHi{} from the likelihood, \nfvDriftRatioLo--\nfvDriftRatioHi{}
+times, in every bin. So the stars are not the cause; the estimators are. Removing the common drift first changes the
+excess estimator's value by at most \nfvDriftRemovedChangeMax. The injections (\nfvInjectionsPerBin{} per bin, Gaussian,
+drawn from the likelihood's own model) are recovered within \nfvInjDriftWorst\,\% for the drift and \nfvInjWorst\,\%
+for every term. The likelihood is right on data from its own model; the real noise is not such data. Two departures
+can do it: a noise that changes over the mission (larger in the first two years, Gaia's events note), which a stationary
+model turns into a drift; and the Student-t's tails, which weigh the large differences of the long lags differently
+from the excess estimator's clipped mean. The refit by mission period tests the first, and rules it out
+(Section~\ref{sec:drb_refit_periods}).
+
+\subsection*{The $G\approx11$ feature and the large-error transits}
+\begin{center}
+\small
+\begin{tabular}{@{}lcccc@{}}
+\toprule
+$G$ & var\,$u$ at 0.3--1, 1--3\,d & without the large-error transits & pairs kept & $\ell_r$ [d] \\
+\midrule
+\nfvCutAG & \nfvCutAUThree & \nfvCutAUThreeCut & \nfvCutAPairsKept\,\% & \nfvCutAEllR \\
+\nfvCutBG & \nfvCutBUThree & \nfvCutBUThreeCut & \nfvCutBPairsKept\,\% & \nfvCutBEllR \\
+\nfvCutCG & \nfvCutCUThree & \nfvCutCUThreeCut & \nfvCutCPairsKept\,\% & \nfvCutCEllR \\
+\nfvCutDG & \nfvCutDUThree & \nfvCutDUThreeCut & \nfvCutDPairsKept\,\% & \nfvCutDEllR \\
+\nfvCutEG & \nfvCutEUThree & \nfvCutEUThreeCut & \nfvCutEPairsKept\,\% & \nfvCutEEllR \\
+\bottomrule
+\end{tabular}
+\end{center}
+Dropping each star's transits with $\sigma$ over twice its median (Figure~\ref{fig:nfv01}, right) halves the feature
+and brings the large-error part's time $\ell_r$ off its bound, to a few days; the control at 12.0--12.5 is unchanged.
+What remains (var\,$u$ up to 1.16 at 11.25--11.6) is not in the large-error transits: the per-CCD sample is still to
+tell what it is.
+
+\subsection*{Does a star keep its field offset?}
+Each star's difference between its two fields, $\Delta=\bar y_{\rm field\,2}-\bar y_{\rm field\,1}$, was measured year
+by year. Three parts of $2\tau_o^2$ can be told apart (Figure~\ref{fig:nfv02}):
+\begin{itemize}
+\item \textbf{lasting}: the covariance of a star's $\Delta$ between years one to four apart, $2\tau_p^2$;
+\item \textbf{common}: the mean of $\Delta$ over stars, the same for every star, $\mu^2$. A pair likelihood with zero
+mean takes it as noise, but it is a calibration: the two telescopes disagree by $\mu$ for every star of that $G$;
+\item \textbf{renewed}: the rest, a star's own offset that does not outlast a year, $2\tau_y^2$.
+\end{itemize}
+\begin{center}
+\small
+\begin{tabular}{@{}lccccc@{}}
+\toprule
+$G$ & $2\tau_o^2$ & lasting $2\tau_p^2$ & common $\mu^2$ ($\mu$ [ppt]) & renewed $2\tau_y^2$ & lasting share \\
+ & [ppt$^2$] & [ppt$^2$] & [ppt$^2$] & [ppt$^2$] & \\
+\midrule
+\nfvAG & \nfvAOffTotal & \nfvAOffLasting & \nfvAOffCommon{} ($\mu=$\,\nfvAOffMu) & \nfvAOffRenewed & \nfvALastShare\,\% \\
+\nfvBG & \nfvBOffTotal & \nfvBOffLasting & \nfvBOffCommon{} ($\mu=$\,\nfvBOffMu) & \nfvBOffRenewed & \nfvBLastShare\,\% \\
+\nfvEG & \nfvEOffTotal & \nfvEOffLasting & \nfvEOffCommon{} ($\mu=$\,\nfvEOffMu) & \nfvEOffRenewed & \nfvELastShare\,\% \\
+\nfvFG & \nfvFOffTotal & \nfvFOffLasting & \nfvFOffCommon{} ($\mu=$\,\nfvFOffMu) & \nfvFOffRenewed & \nfvFLastShare\,\% \\
+\nfvGG & \nfvGOffTotal & \nfvGOffLasting & \nfvGOffCommon{} ($\mu=$\,\nfvGOffMu) & \nfvGOffRenewed & \nfvGLastShare\,\% \\
+\nfvHG & \nfvHOffTotal & \nfvHOffLasting & \nfvHOffCommon{} ($\mu=$\,\nfvHOffMu) & \nfvHOffRenewed & \nfvHLastShare\,\% \\
+\nfvJG & \nfvJOffTotal & \nfvJOffLasting & \nfvJOffCommon{} ($\mu=$\,\nfvJOffMu) & \nfvJOffRenewed & \nfvJLastShare\,\% \\
+\bottomrule
+\end{tabular}
+\end{center}
+\begin{figure}[htbp]
+\centering
+\drbFigure{0.7}{nfv02_field_offset_split}
+\caption{nfv02, the field offset $2\tau_o^2$ by $G$, split into the part a star keeps over the mission, the part shared
+by every star (the two telescopes' calibrations), and the part renewed within a year. The \nfvSoundBins{} bins whose
+year-to-year covariance is measured to better than 0.03\,ppt$^2$.}\label{fig:nfv02}
+\end{figure}
+Only \nfvLastShareLo--\nfvLastShareHi\,\% of the offset lasts. Most of the rest is renewed within a year, and at
+$G$ 12.9--13.0 more than half is the common offset, \nfvHOffMu\,ppt between the telescopes for every star, in the bin
+where the windows change shape. The star model's fixed offset per field takes only the lasting part.
+
+\subsection*{By colour}
+The colour check (quiet stars in three colours, two $G$ ranges) was run on the known fields too:
+\begin{center}
+\small
+\begin{tabular}{@{}llccccc@{}}
+\toprule
+$G$ & BP$-$RP & $\tau_o$ [ppt] & $\kappa_W$ [ppt] & drift & common $\mu$ [ppt] & lasting share [\%] \\
+ & & guessed\,$\to$\,known & & [ppt$^2$ per 1000\,d] & & \\
+\midrule
+11.6--12.9 & below 1.0 & \nfvColBlueBrightTauoOld{}\,$\to$\,\nfvColBlueBrightTauo & \nfvColBlueBrightKappaW & \nfvColBlueBrightDrift & \nfvColBlueBrightOffMu & \nfvColBlueBrightLastShare \\
+12.9--13.5 & below 1.0 & \nfvColBlueFaintTauoOld{}\,$\to$\,\nfvColBlueFaintTauo & \nfvColBlueFaintKappaW & \nfvColBlueFaintDrift & \nfvColBlueFaintOffMu & \nfvColBlueFaintLastShare \\
+11.6--12.9 & 1.0--1.3 & \nfvColMidBrightTauoOld{}\,$\to$\,\nfvColMidBrightTauo & \nfvColMidBrightKappaW & \nfvColMidBrightDrift & \nfvColMidBrightOffMu & \nfvColMidBrightLastShare \\
+12.9--13.5 & 1.0--1.3 & \nfvColMidFaintTauoOld{}\,$\to$\,\nfvColMidFaintTauo & \nfvColMidFaintKappaW & \nfvColMidFaintDrift & \nfvColMidFaintOffMu & \nfvColMidFaintLastShare \\
+11.6--12.9 & 1.3--1.8 & \nfvColRedBrightTauoOld{}\,$\to$\,\nfvColRedBrightTauo & \nfvColRedBrightKappaW & \nfvColRedBrightDrift & \nfvColRedBrightOffMu & \nfvColRedBrightLastShare \\
+12.9--13.5 & 1.3--1.8 & \nfvColRedFaintTauoOld{}\,$\to$\,\nfvColRedFaintTauo & \nfvColRedFaintKappaW & \nfvColRedFaintDrift & \nfvColRedFaintOffMu & \nfvColRedFaintLastShare \\
+\bottomrule
+\end{tabular}
+\end{center}
+Knowing the fields lowers $\tau_o$ by 5--10\,\% and moves the other terms by at most \nfvColMidFaintOtherChange\,\%:
+the weeks term stays flat in colour and the drift still grows with it, as in Section~\ref{sec:drb_refit_v3}. The
+common offset past $G=12.9$ falls from blue to red (\nfvColMidFaintOffMu{} and \nfvColRedFaintOffMu\,ppt; the blue
+stars' year covariance is not measured well enough to split), as a colour term in one telescope's calibration would.
+The lasting share grows a little toward the red (\nfvColBlueBrightLastShare, \nfvColMidBrightLastShare,
+\nfvColRedBrightLastShare\,\% at $G$ 11.6--12.9); a lasting offset adds nothing to the long lags, so it is not what
+makes the drift grow with colour.
+
+\subsection*{The variance's new form}
+Two epochs $i$, $j$ of one star, in fields $f_i$, $f_j$ (from DR4), $\tau$ apart, with $\delta_\times=1$ when
+$f_i\ne f_j$, 0 otherwise. Their difference has a mean, the telescopes' common offset, removed as a calibration per
+$G$ and year like the common drift,
+\begin{equation}
+\mathrm{E}\,D = \mu(G,t)\,(f_j-f_i) ,
+\end{equation}
+and a variance
+\begin{equation}
+\begin{split}
+\mathrm{Var}\,D ={}& \underbrace{s(\sigma_i^2+\sigma_j^2)+2j^2}_{\text{white}}
++\underbrace{2\tau_p^2\,\delta_\times}_{\text{lasting fields}}
++\underbrace{2\tau_y^2\bigl[1-(1-\delta_\times)\,\rho_y(\tau)\bigr]}_{\text{renewed fields}}
++\underbrace{2\kappa_W^2\bigl(1-e^{-\tau/\ell_W}\bigr)}_{\text{weeks}}
++\underbrace{2D\tau}_{\text{drift}} \\
+&+\underbrace{(a^2+\kappa_r^2)(b_i+b_j)-2\kappa_r^2b_ib_je^{-\tau/\ell_r}(1-\delta_\times)}_{G\approx11\ \text{epochs}} .
+\end{split}
+\end{equation}
+Against the form of Section~\ref{sec:drb_noise_now}, three things change.
+\begin{itemize}
+\item $p_\times$ becomes $\delta_\times$, known for every pair. This is what the refit on known fields fitted; it
+changed little.
+\item The field offset splits in two. A star's own offset of each field is $o_f(t)=P_f+Y_f(t)$: $P_f$ kept over the
+mission (variance $\tau_p^2$), $Y_f$ renewed with a correlation $\rho_y$ that is gone within a year (variance
+$\tau_y^2$), the two fields independent. Two epochs in different fields differ by $2(\tau_p^2+\tau_y^2)=2\tau_o^2$ at
+every $\tau$, as before; two in the same field now differ too, by $2\tau_y^2(1-\rho_y)$, once $Y$ has been renewed. The
+old form gave that to the weeks term and the drift. The year covariance fixes $\tau_p$; $\rho_y$'s time is between the
+106.5\,min of the two fields and a year, to be fitted.
+\item The common offset $\mu$ leaves the variance for the mean. At most $G$ it is a tenth of $2\tau_o^2$ or less
+(\nfvBCommonShare\,\% at 10.8--11.0); at 12.9--13.0 it is \nfvHCommonShare\,\%.
+\end{itemize}
+The form is proposed, not yet fitted: $\tau_p$ is fixed by the year covariance, $\mu$ by the year means, and the fit
+then has one parameter more ($\tau_y$, with $\rho_y$'s time). Its test is the same as before: the held-out var\,$u$ by
+lag, and the drift's two estimators, which it should bring closer if the renewed offsets are what the long lags carry.
+
+\section{The refit by mission period (study 124, 2026-12-09)}\label{sec:drb_refit_periods}
+The pair model is stationary: its terms are the same in 2014 as in 2019. Gaia's own events note says the early mission
+was not quiet (three decontaminations, 2014-09-23, 2015-06-03 and 2016-08-22, and the focus moving after each), and a
+noise that is larger early on turns, in a stationary fit, into a variance that grows with the lag: a drift. The
+quiet stages of the known-fields refit were run again on three spans cut at the last two decontaminations
+(\texttt{dr4-noise-refit-periods-v0}): p1 to 2015-06-03 (about 310\,d, the 2014-09 decontamination inside it), p2 to
+2016-08-22 (about 450\,d), p3 after (about 1250\,d, the quiet years). Each drops the 3 days after a decontamination and
+the stars with fewer than 8 epochs in the span (\npdStarsOne, \npdStarsTwo{} and \npdStarsThree{} stars). Each span
+has the same 10 $G$ bins, the excess estimator on the same stars, and p1 has 10 injections.
+
+\begin{center}
+\footnotesize
+\begin{tabular}{@{}lccc@{\quad}ccc@{\quad}cccc@{}}
+\toprule
+ & \multicolumn{3}{c}{drift, likelihood} & \multicolumn{3}{c}{drift, excess} & \multicolumn{4}{c}{held-out var\,$u$ at 1--3\,d} \\
+ & \multicolumn{6}{c}{[ppt$^2$ per 1000\,d]} & & & & \\
+$G$ & p1 & p2 & p3 & p1 & p2 & p3 & p1 & p2 & p3 & mission \\
+\midrule
+\npdAG & \npdADriftOne & \npdADriftTwo & \npdADriftThree & \npdAExcessOne & \npdAExcessTwo & \npdAExcessThree & \npdAUOne & \npdAUTwo & \npdAUThree & \npdAUAll \\
+\npdBG & \npdBDriftOne & \npdBDriftTwo & \npdBDriftThree & \npdBExcessOne & \npdBExcessTwo & \npdBExcessThree & \npdBUOne & \npdBUTwo & \npdBUThree & \npdBUAll \\
+\npdCG & \npdCDriftOne & \npdCDriftTwo & \npdCDriftThree & \npdCExcessOne & \npdCExcessTwo & \npdCExcessThree & \npdCUOne & \npdCUTwo & \npdCUThree & \npdCUAll \\
+\npdDG & \npdDDriftOne & \npdDDriftTwo & \npdDDriftThree & \npdDExcessOne & \npdDExcessTwo & \npdDExcessThree & \npdDUOne & \npdDUTwo & \npdDUThree & \npdDUAll \\
+\npdEG & \npdEDriftOne & \npdEDriftTwo & \npdEDriftThree & \npdEExcessOne & \npdEExcessTwo & \npdEExcessThree & \npdEUOne & \npdEUTwo & \npdEUThree & \npdEUAll \\
+\npdFG & \npdFDriftOne & \npdFDriftTwo & \npdFDriftThree & \npdFExcessOne & \npdFExcessTwo & \npdFExcessThree & \npdFUOne & \npdFUTwo & \npdFUThree & \npdFUAll \\
+\npdGG & \npdGDriftOne & \npdGDriftTwo & \npdGDriftThree & \npdGExcessOne & \npdGExcessTwo & \npdGExcessThree & \npdGUOne & \npdGUTwo & \npdGUThree & \npdGUAll \\
+\npdHG & \npdHDriftOne & \npdHDriftTwo & \npdHDriftThree & \npdHExcessOne & \npdHExcessTwo & \npdHExcessThree & \npdHUOne & \npdHUTwo & \npdHUThree & \npdHUAll \\
+\npdIG & \npdIDriftOne & \npdIDriftTwo & \npdIDriftThree & \npdIExcessOne & \npdIExcessTwo & \npdIExcessThree & \npdIUOne & \npdIUTwo & \npdIUThree & \npdIUAll \\
+\npdJG & \npdJDriftOne & \npdJDriftTwo & \npdJDriftThree & \npdJExcessOne & \npdJExcessTwo & \npdJExcessThree & \npdJUOne & \npdJUTwo & \npdJUThree & \npdJUAll \\
+\bottomrule
+\end{tabular}
+\end{center}
+The excess fits use only the lag bins with at least 1000 pairs: \npdLagBinsOne{} in p1 (to 300\,d), \npdLagBinsTwo{}
+in p2, \npdLagBinsThree{} in p3 (the drift and weeks terms have 4 parameters, so p1's fit has no freedom left and its
+values are not drifts one can trust).
+
+\subsection*{The noise falls with time}
+\begin{figure}[htbp]
+\centering
+\drbFigure{0.7}{npd02_excess_by_period}
+\caption{npd02. The quiet stars' excess variance against the time between epochs, $G$ \npdShowG, in each span
+and over the whole mission (dashed).}\label{fig:npd02}
+\end{figure}
+The excess variance at 3--10\,d is \npdThreeTenOneLo--\npdThreeTenOneHi\,ppt$^2$ in p1,
+\npdThreeTenTwoLo--\npdThreeTenTwoHi{} in p2 and \npdThreeTenThreeLo--\npdThreeTenThreeHi{} in p3: about halved
+after 2016-08 (Figure~\ref{fig:npd02}). Within p1 the excess climbs steeply with the lag, to twice its level of a few
+days within 200\,d: the noise changes over months in the first year. The scale on the reported errors falls too at
+the faint end ($s$ at $G$ 12.5--12.9: \npdGSOne, \npdGSTwo, \npdGSThree); at $G<12$ it differs between spans by at most \npdSSpreadBright\,\% of its
+mission value, $\tau_o$ by up to \npdTauoSpreadBright\,\%.
+
+\subsection*{The drift in the quiet years}
+\begin{figure}[htbp]
+\centering
+\drbFigure{1}{npd01_drift_and_feature}
+\caption{npd01. Left, the drift against $G$ from the pair likelihood (filled) and from the excess estimator (open),
+over the whole mission and after 2016-08. Right, the held-out var\,$u$ at 1--3\,d in each span and over the mission
+(dashed); shaded, 0.9--1.1.}\label{fig:npd01}
+\end{figure}
+After 2016-08-22 both estimators give a smaller drift than over the whole mission (Figure~\ref{fig:npd01}, left): the
+likelihood \npdDriftThreeLo--\npdDriftThreeHi, the excess \npdExcessThreeLo--\npdExcessThreeHi{} ppt$^2$ per 1000\,d.
+But they disagree as much as ever: \npdRatioThreeLo--\npdRatioThreeHi{} times, against \npdRatioAllLo--\npdRatioAllHi{}
+over the mission. \textbf{A noise that changes over the mission is real, but it is not what sets the two estimators
+apart.} What is left: the Student-t's tails against the excess estimator's clipped mean, and the renewed field offsets
+of the variance's new form (Section~\ref{sec:drb_refit_fov}), which the likelihood can only take as weeks term and
+drift.
+
+\subsection*{The first two spans are too short}
+In p1 the likelihood's drift is \npdDriftOneLo--\npdDriftOneHi, with $\ell_W$ at its 3\,d bound in most bins: the
+weeks term and the drift cannot be told apart within 310\,d. The injections there (drift \npdInjDriftTruth) come back
+at \npdInjDriftLo--\npdInjDriftHi{} times it, $\tau_o$ within \npdInjTauoWorst\,\%. So p1's drift is not measured, but
+the \npdDriftOneMostLo--\npdDriftOneMostHi{} of \npdDriftOneMostN{} of the 10 bins is far beyond anything the injections reach: it is the noise's change within the first year. p2
+(\npdDriftTwoLo--\npdDriftTwoHi) is in between, its excess fits on 5 lag bins and at their bound 0 in the two faintest.
+
+\subsection*{The $G\approx11$ feature is in every span}
+At $G$ 11.0--11.6 the held-out var\,$u$ at 1--3\,d is \npdFeatureOneLo--\npdFeatureOneHi{} in p1,
+\npdFeatureTwoLo--\npdFeatureTwoHi{} in p2 and \npdFeatureThreeLo--\npdFeatureThreeHi{} in p3
+(Figure~\ref{fig:npd01}, right). It is not an early-mission effect, nor tied to the decontaminations; it belongs to the
+$G$ range, as the window classes and gates there would.
+
+\subsection*{What this decides (revised the same day)}
+A first reading kept the stationary model, calling the noise's change over the mission a second-order effect on the
+drift because the likelihood's falls only by \npdDriftFallLo--\npdDriftFallHi\,\% from the whole mission to p3. That was
+read too fast: it leaned on the estimator under suspicion, and on spans of different length, whose long lags differ.
+Holding the lag fixed and asking which epochs carry the excess (Section~\ref{sec:drb_early_epochs}) shows the growth at
+the longest lags to come from the epochs before 2015-06. What stands from this section: within p3 the two estimators
+still disagree, and the $G\approx11$ feature is in every span.
+
+\section{The drift lives in the early epochs (study 124, 2026-12-09)}\label{sec:drb_early_epochs}
+The refit by mission period compared fits over spans of different lengths, and a short span has no long lags, so it
+cannot say where the long lags' excess comes from. This test holds the lag fixed and asks which epochs carry the excess
+(\texttt{observations.epoch\_excess}; \eepStars{} of the campaign's quiet stars, 4000 in each of five $G$ bins, with the
+excess estimator's epoch cut and clip; \texttt{early-epochs-figures}).
+
+\subsection*{Epoch by epoch}
+\begin{figure}[htbp]
+\centering
+\drbFigure{1}{eep01_excess_by_time}
+\caption{eep01. Each epoch's excess beyond its error about its star's level after 2016-08-22, in 60-day bins; dashed,
+the three decontaminations.}\label{fig:eep01}
+\end{figure}
+Each epoch's squared difference from its star's level in the quiet years, beyond the two errors
+(Figure~\ref{fig:eep01}): \eepFirstLo--\eepFirstHi\,ppt$^2$ in the first 60 days, before the decontamination of
+2014-09-23, against \eepLateLo--\eepLateHi{} after 2016-08-22, where it is flat in time. In between it falls, and it
+rises in the months before each decontamination and drops after it: the contamination builds up on the optics and is
+cleared, and the photometry follows it.
+
+\subsection*{Same lags, different epochs}
+\begin{figure}[htbp]
+\centering
+\drbFigure{0.7}{eep02_pairs_by_period}
+\caption{eep02. The excess of pairs 300--1000\,d apart whose later epoch is after 2016-08-22, by when the earlier one was
+taken.}\label{fig:eep02}
+\end{figure}
+Pairs at the same lag differ only by when their epochs were taken, so a stationary noise gives them the same excess. At
+300--1000\,d (Figure~\ref{fig:eep02}), pairs whose earlier epoch is before 2014-09 carry \eepPairZeroLo--\eepPairZeroHi\,ppt$^2$,
+against \eepPairThreeLo--\eepPairThreeHi{} when both epochs are after 2016-08; the periods in between fall from one to
+the other.
+
+\subsection*{The longest lags are the first year}
+\begin{figure}[htbp]
+\centering
+\drbFigure{1}{eep03_excess_by_lag}
+\caption{eep03. The pair excess against lag, with every epoch and as the early periods are dropped.}\label{fig:eep03}
+\end{figure}
+With every epoch the excess climbs by \eepRiseAllLo--\eepRiseAllHi\,ppt$^2$ from 300--1000\,d to 1500--2100\,d
+(Figure~\ref{fig:eep03}). From 2015-06 on, it climbs by \eepRiseFromTwoLo--\eepRiseFromTwoHi{} only, and is flat past
+1000\,d (\eepFlatFromTwoLo{} to \eepFlatFromTwoHi\,ppt$^2$ from 1000--1500\,d to 1500--2100\,d). A pair 1500--2100\,d apart
+has an epoch before 2015-06 in \eepEarlyLongLo--\eepEarlyLongHi\,\% of cases (\eepEarlyMidLo--\eepEarlyMidHi\,\% at
+300--1000\,d): the long end of the mission's excess curve, which is what a drift fits, is set by the first year.
+
+\subsection*{What this changes}
+A drift common to the whole mission is the wrong description. The growth at the longest lags is an early-mission excess,
+largest before the first decontamination and decaying through 2015--2016, with a rise before each decontamination.
+After 2015-06 what is left grows slowly with the lag up to about 1000\,d and levels off: a term with a long memory, not a
+drift. This was Alexandre's reading of the periods run, and the first reading of it (Section~\ref{sec:drb_refit_periods})
+missed it. Not settled by this: the two estimators' disagreement within p3, which stays. For the noise model, the next
+step is to give the epochs before 2015-06 their own level (or leave them out of the noise fit) and to replace the drift by
+a long-memory term, then fit; the giants' slow term at long lags is inflated in the same way, since their epochs are the
+same.
+
+\section{The gate and the saturation correction, read from the CCDs (study 124, 2026-12-09)}\label{sec:drb_ccd_gates}
+The first batch of the per-CCD sample (Section~\ref{sec:drb_ccd_pilot}): \ccsStars{} quiet stars at $G$ 10.5--12,
+\ccsTransits{} transits, each with its nine AF fluxes, their errors, the Sky Mapper's magnitude and the CCDs' flags
+(\texttt{observations.ccd\_photometry}, \texttt{ccd-sample-figures}). One batch of eight; the reading is first.
+
+\subsection*{One star at the gate}
+\begin{figure}[htbp]
+\centering
+\drbFigure{1}{ccs00_one_star}
+\caption{ccs00. One quiet star at Sky Mapper magnitude \ccsExG, on the 11.13 gate. Top left, each transit's CCD error
+over the square root of its flux: two levels, the gated transits (shorter integration) and the others. Top right, each
+transit's flux, coloured by how many of its AF2--AF9 CCDs had saturation removed. Bottom, the nine AF fluxes inside
+four of its transits, saturated CCDs in red; dashed, the transit's $G$.}\label{fig:ccs00}
+\end{figure}
+Figure~\ref{fig:ccs00} shows the whole effect in one star, from its \ccsExTransits{} transits. The on-board magnitude
+estimate falls on either side of the gate's threshold from one transit to the next, so \ccsExGated{} transits were
+gated and \ccsExFull{} were not (top left: the CCDs' error over $\sqrt{F}$ sits at one of two levels). Gated, the star
+does not saturate (\ccsExGatedSat{} of \ccsExGated{} transits have any CCD corrected). Read with the full integration
+it does: \ccsExFullAll{} transits with every CCD corrected, \ccsExFullPart{} with some, \ccsExFullNone{} with none.
+Inside a transit (bottom) the corrected CCDs scatter by several ppt and sit high, and a transit with every CCD
+corrected comes out \ccsExAllFlux\,ppt above the star's median, against \ccsExNoneFlux{} for transits with none. Those
+transits come in clusters in time (top right), the persistence measured over every star below
+(Figure~\ref{fig:ccs04}).
+
+\subsection*{Reading the gate}
+\begin{figure}[htbp]
+\centering
+\drbFigure{1}{ccs01_gate_from_ccds}
+\caption{ccs01. Left, each CCD's error over the square root of its flux, median against the Sky Mapper magnitude;
+dotted, the steps found. Right, the transits' value near the 11.1 step, split by which side of the step's two levels it
+is nearer.}\label{fig:ccs01}
+\end{figure}
+A TDI gate cuts a CCD's integration from 4500 lines to fewer, to keep bright stars from saturating. The flux, in
+e$^-$\,s$^{-1}$, is the same; the photons counted are fewer, so at a given flux the relative error is larger. Where
+photon noise dominates, $\sigma_k/\sqrt{F_k}$ is flat in flux and set by the integration time alone, so it steps up
+wherever a gate switches on. The gate is chosen on board from the Sky Mapper's magnitude, and against it the median
+steps at \ccsStepA, \ccsStepB, \ccsStepC{} and \ccsStepD{} (Figure~\ref{fig:ccs01}, left; the Sky Mapper's magnitude
+is $G$ to 0.03); AF1 has its own thresholds. Near \ccsStepB{} the transits fall in two separate groups (right), the gated
+ones \ccsStepRatio{} times higher: an integration \ccsTimeRatio{} times shorter. DR4's photometry tables do not record
+the gate; only \texttt{epoch\_image.gates} does. Read this way, every transit has one.
+
+\subsection*{The flags, and what they mark}
+\begin{figure}[htbp]
+\centering
+\drbFigure{1}{ccs02_flags}
+\caption{ccs02. Left, the share of transits with each flag on at least one AF2--AF9 CCD, against the Sky Mapper
+magnitude; dotted, the gate steps. Right, a flagged CCD's flux against its transit's $G$ (median).}\label{fig:ccs02}
+\end{figure}
+\begin{center}
+\small
+\begin{tabular}{@{}p{0.33\textwidth}cp{0.5\textwidth}@{}}
+\toprule
+flag (DR4 data model) & bit & what the CCDs show \\
+\midrule
+\texttt{ccd\_proc\_flags}, saturation removed & 8 & on in \ccsSatShareLo--\ccsSatShareHi\,\% of transits; a
+sawtooth with the gates; the CCD reads \ccsSatCcdBiasLo--\ccsSatCcdBiasHi\,ppt \emph{above} its transit \\
+\texttt{phot\_ccd\_proc\_flags}, saturation correction applied & 0 & never set (\ccsSatCorrTransits{} transits) \\
+\texttt{ccd\_acq\_flags}, more than one gate & 2 & at most \ccsMultiGateHi\,\%; a gate change within a window, not
+the gate: CCDs read with another gate than their transit (\ccsOddShare\,\%) carry it \ccsMultiGivenOdd\,\% of the time,
+others \ccsMultiGivenNormal\,\% \\
+\texttt{phot\_ccd\_proc\_flags}, rejected as outlier & 7 & \ccsOutlierShare\,\% of CCDs, $-$\ccsOutlierBias\,ppt, flat in
+magnitude; kept in the transit's $G$ \\
+\bottomrule
+\end{tabular}
+\end{center}
+Three of these mislead.
+\begin{itemize}
+\item \textbf{The epoch table's saturation flag is empty.} \texttt{phot\_ccd\_proc\_flags} bit 0 is never set, while
+the CCD table's own flag marks saturation in a third of the transits. Our epoch reader (\texttt{observations.gaia\_epochs})
+takes its saturation flag from that empty bit, so for DR4 it never fires.
+\item \textbf{Saturation removed is not light lost.} The pilot read the flag as a core that saturated and lost light.
+The corrected CCDs are brighter than the rest of their transit, at every magnitude (Figure~\ref{fig:ccs02}, right):
+the correction overshoots.
+\item \textbf{More than one gate is not the gate.} It is a change of gate within one window, and rare. The gate itself
+flips from transit to transit near each threshold and is recorded nowhere in these tables; a CCD read with another gate
+than its neighbours has the same flux (\ccsOddBias\,ppt).
+\end{itemize}
+The saturation flag follows the gates (Figure~\ref{fig:ccs02}, left): it climbs as stars brighten within one gate
+setting and drops where the next gate shortens the integration, peaking just before the \ccsStepB{} step, in the
+$G\approx11$ feature's range.
+
+\subsection*{What saturation does to a transit}
+\begin{figure}[htbp]
+\centering
+\drbFigure{1}{ccs03_saturated_share}
+\caption{ccs03. A transit's flux (left) and error (right), each against its star's median, by the share of its AF2--AF9
+CCDs with saturation removed, in five Sky Mapper ranges.}\label{fig:ccs03}
+\end{figure}
+\begin{figure}[htbp]
+\centering
+\drbFigure{0.7}{ccs04_how_long}
+\caption{ccs04. How long a star's saturated share (red) and its gate setting near the 11.1 step (blue) last: their
+correlation between two of its transits, by the time between them.}\label{fig:ccs04}
+\end{figure}
+A transit whose CCDs were all corrected is \ccsAllSatFlux\,ppt off its star's median, with an error \ccsAllSatErr{}
+times the median; one with none, \ccsNoSatFlux\,ppt and \ccsNoSatErr{} (Figure~\ref{fig:ccs03}). The error grows with the
+share because corrected and uncorrected CCDs disagree; the flux dips a little for a few corrected CCDs and climbs to a
+few ppt for all of them. A star's saturated share lasts days (Figure~\ref{fig:ccs04}): its correlation between transits
+1--3\,d apart is \ccsSatCorrDays, beyond 300\,d \ccsSatCorrLong. The gate setting does not last
+(\ccsGateCorrDays{} at 1--3\,d); stars that flip gate are \ccsGateOffset\,ppt brighter when gated (\ccsGateMixed{}
+stars), a white term.
+
+\subsection*{Can the epoch table stand in for the CCDs?}
+Partly: a transit's error, which the epoch table gives, recovers about half of the saturation offset's day-scale
+effect. Section~\ref{sec:drb_saturation_relation} describes the relation and how to apply it.
+
+\subsection*{What it implies}
+\begin{itemize}
+\item \textbf{The $G\approx11$ feature.} An offset that grows with the saturated share, and a share that lasts days,
+make an offset shared by epochs a few days apart: an excess at 0.3--3\,d, in the magnitudes where the share peaks. The
+large-error cut (Section~\ref{sec:drb_refit_fov}) removes the fully corrected transits and halves the feature; the
+partly corrected ones, under twice the median error, stay.
+\item \textbf{Not the drift}: the saturated share forgets within about 50\,d.
+\item \textbf{A model term}: an offset that grows with the transit's saturated share. The CCD table gives the share;
+the epoch table's error ratio recovers about half of its day-scale effect (Section~\ref{sec:drb_saturation_relation}).
+\item \textbf{Next}, on the full sample: rebuild each transit from its CCDs (all; corrected CCDs left out) and run the
+held-out var\,$u$ on both, against the same stars' DR4 epochs.
+\end{itemize}
+
+\section{Correcting saturation from the epoch table: the error-ratio relation (study 124, 2026-12-09)}\label{sec:drb_saturation_relation}
+\paragraph{The problem.} A transit whose AF CCDs were corrected for saturation reads high, by a few ppt when all of
+them were, and a star's corrected transits come in runs of days (Section~\ref{sec:drb_ccd_gates}). That is an offset
+shared by epochs days apart, the shape of the $G\approx11$ feature. Only DR4's per-CCD table says which transits were
+corrected, and it is served one call of 50 stars at a time by ESA: for every giant brighter than $G\approx12.4$, days
+of calls. The epoch table, which we hold for every star, does not flag saturation at all (its bit is never set). The
+question is whether something it does carry can stand in.
+
+\paragraph{The idea.} Gaia's transit error is the scatter of the transit's AF CCDs (Section~\ref{sec:drb_ccd_pilot}).
+Corrected CCDs read high and uncorrected ones do not, so a transit with some of each has a large scatter: its error
+grows with the share corrected. The error, measured against the star's usual error, is then a noisy measure of how
+much of the transit was corrected, and the mean flux at a given error ratio is a correction we can apply from the epoch
+table alone. A star's own variability does not enter the error ratio: it changes the flux between transits, not the
+scatter of the CCDs within one, which take 40\,s.
+
+\paragraph{Definitions.} For a transit of a star, with $F$ its flux and $\sigma_F$ its error,
+\begin{equation}
+\delta = 1000\left(\frac{F}{\mathrm{med}_\star F}-1\right)\ \text{[ppt]},\qquad
+r = \frac{\sigma_F/F}{\mathrm{med}_\star(\sigma_F/F)} ,
+\end{equation}
+the medians over the star's transits. The relation is the mean of $\delta$ in cells of magnitude and error ratio,
+\begin{equation}
+b(G,r)=\langle\delta\rangle_{G,r} ,\qquad y' = y - b(G,r) ,
+\end{equation}
+and the corrected flux $y'$. The oracle it is judged against needs the CCDs: the mean of $\delta$ given the share $s$ of
+the transit's AF2--AF9 CCDs with saturation removed, $b_s(G,s)=\langle\delta\rangle_{G,s}$.
+
+\paragraph{How it is fitted.} On the per-CCD sample's quiet stars (\csrBatches{} batch so far: \csrStars{} stars,
+\csrTransits{} transits), in three Sky Mapper ranges (the Sky Mapper's magnitude is $G$ to 0.03, so the relation is
+applied with $G$) and nine error-ratio bins. A cell with fewer than \csrMinCell{} transits gets 0. Transits more than
+\csrMaxRel\,ppt off their star's median, or with an error over 6 times its median (\csrLeftOut\,\%, failures of
+another kind: faint by several ppt), are left out of the fit; their own error already weighs them down.
+
+\begin{center}
+\small
+\begin{tabular}{@{}lcccccc@{}}
+\toprule
+ & \multicolumn{2}{c}{Sky Mapper \csrAG} & \multicolumn{2}{c}{\csrBG} & \multicolumn{2}{c}{\csrCG} \\
+error ratio $r$ & $b$ [ppt] & $\langle s\rangle$ & $b$ [ppt] & $\langle s\rangle$ & $b$ [ppt] & $\langle s\rangle$ \\
+\midrule
+\csrEdgeA & \csrACellA & \csrAShareA & \csrBCellA & \csrBShareA & \csrCCellA & \csrCShareA \\
+\csrEdgeB & \csrACellB & \csrAShareB & \csrBCellB & \csrBShareB & \csrCCellB & \csrCShareB \\
+\csrEdgeC & \csrACellC & \csrAShareC & \csrBCellC & \csrBShareC & \csrCCellC & \csrCShareC \\
+\csrEdgeD & \csrACellD & \csrAShareD & \csrBCellD & \csrBShareD & \csrCCellD & \csrCShareD \\
+\csrEdgeE & \csrACellE & \csrAShareE & \csrBCellE & \csrBShareE & \csrCCellE & \csrCShareE \\
+\csrEdgeF & \csrACellF & \csrAShareF & \csrBCellF & \csrBShareF & \csrCCellF & \csrCShareF \\
+\csrEdgeG & \csrACellG & \csrAShareG & \csrBCellG & \csrBShareG & \csrCCellG & \csrCShareG \\
+\csrEdgeH & \csrACellH & \csrAShareH & \csrBCellH & \csrBShareH & \csrCCellH & \csrCShareH \\
+\csrEdgeI & \csrACellI & \csrAShareI & \csrBCellI & \csrBShareI & \csrCCellI & \csrCShareI \\
+\bottomrule
+\end{tabular}
+\end{center}
+Up to an error ratio of about 1.2 the transits are hardly corrected and the offset is nil; from 1.5 the corrected share
+climbs to more than half and the offset to 1--2\,ppt. The oracle, by saturated share:
+\begin{center}
+\small
+\begin{tabular}{@{}lccc@{}}
+\toprule
+share corrected $s$ & $b_s$ at \csrAG{} [ppt] & \csrBG & \csrCG \\
+\midrule
+none & \csrAOracleA & \csrBOracleA & \csrCOracleA \\
+up to 0.2 & \csrAOracleB & \csrBOracleB & \csrCOracleB \\
+0.2--0.4 & \csrAOracleC & \csrBOracleC & \csrCOracleC \\
+0.4--0.6 & \csrAOracleD & \csrBOracleD & \csrCOracleD \\
+0.6--0.8 & \csrAOracleE & \csrBOracleE & \csrCOracleE \\
+0.8--0.99 & \csrAOracleF & \csrBOracleF & \csrCOracleF \\
+all & \csrAOracleG & \csrBOracleG & \csrCOracleG \\
+\bottomrule
+\end{tabular}
+\end{center}
+A transit with every CCD corrected reads \csrAOracleG--\csrBOracleG\,ppt high; one with a few corrected reads a little
+low. The relation reaches only about half of that, because a cell of error ratio mixes transits with different shares:
+it is a diluted oracle, and that is what it costs to do without the CCDs.
+
+\paragraph{How it is judged.} What the noise model needs removed is the part of the offset shared by epochs days
+apart. The measure is the covariance between a star's transits at lags of 0.3--3\,d, weighted by their errors,
+\begin{equation}
+c=\frac{\sum_\star\sum_{i<j} w_{ij}\,x_ix_j}{\sum_\star\sum_{i<j} w_{ij}},\qquad w_{ij}=(\sigma_i\sigma_j)^{-1},
+\end{equation}
+with $x$ the flux about the star's weighted mean, before and after subtracting $b$ or $b_s$; its error from resampling
+the stars (500 draws).
+
+\begin{figure}[htbp]
+\centering
+\drbFigure{1}{csr01_error_stands_in}
+\caption{csr01. Left, a transit's mean flux against its error ratio (its relative error over its star's median), by
+Sky Mapper magnitude: the relation $b(G,r)$. Middle, its mean share of saturated CCDs against the same. Right, the
+covariance between a star's transits 0.3--3\,d apart removed by subtracting the relation (blue, the epoch table's
+information) or the oracle (red, the CCDs' flags).}\label{fig:csr01}
+\end{figure}
+\begin{center}
+\small
+\begin{tabular}{@{}lcccc@{}}
+\toprule
+Sky Mapper & stars & covariance at 0.3--3\,d & removed by the relation & removed by the oracle \\
+ & & [ppt$^2$] & [ppt$^2$] & [ppt$^2$] \\
+\midrule
+\csrAG & \csrAStars & \csrARaw\,$\pm$\,\csrARawErr & \csrARatio\,$\pm$\,\csrARatioErr & \csrAOracle\,$\pm$\,\csrAOracleErr \\
+\csrBG & \csrBStars & \csrBRaw\,$\pm$\,\csrBRawErr & \csrBRatio\,$\pm$\,\csrBRatioErr & \csrBOracle\,$\pm$\,\csrBOracleErr \\
+\csrCG & \csrCStars & \csrCRaw\,$\pm$\,\csrCRawErr & \csrCRatio\,$\pm$\,\csrCRatioErr & \csrCOracle\,$\pm$\,\csrCOracleErr \\
+\bottomrule
+\end{tabular}
+\end{center}
+At the feature's peak (\csrBG) the relation removes \csrRecovered\,\% of what the oracle removes, at \csrCG{} nearly
+all of it, and at \csrAG, where little saturates in this sample, neither removes anything (Figure~\ref{fig:csr01},
+right).
+
+\paragraph{A simple form, adopted (2026-12-09).} The table follows one curve at every magnitude (Figure~\ref{fig:csr02}):
+nothing up to an error ratio $r_0$, then a rise that levels off,
+\begin{equation}
+b(r)=A\,\max\!\left(0,\;1-\frac{r_0^2}{r^2}\right),\qquad A=\csrFormAmp\,\text{ppt},\quad r_0=\csrFormThreshold ,
+\end{equation}
+one $(A, r_0)$ for the three magnitude ranges. $1-1/r^2$ is the share of a transit's variance that its usual error
+does not explain; the offset is proportional to it once that share passes a threshold. That is what corrected CCDs do
+if each adds both a bias and extra scatter: a transit with a few corrected has a small $r$ and a small offset, a fully
+corrected one tends to $A$. $A$ is about half the oracle's offset for fully corrected transits, the same dilution as the
+table's.
+
+It is fitted by weighted least squares, weights $(\sigma_\delta^2+\csrFormFloor\,\text{ppt}^2)^{-1}$ (the floor keeps the
+brightest transits from dominating). For each $r_0$ on a grid, $A$ is linear and has a closed form; the $r_0$ with the
+least $\chi^2$ is kept (\texttt{saturation\_offset.fit\_form}). With 2 parameters it removes a $\chi^2$ of \csrFormChi,
+against \csrTableChi{} for the table's \csrTableCells{} cells. The table's extra is mostly scatter fitted within cells.
+On the day scale the two do the same:
+\begin{center}
+\small
+\begin{tabular}{@{}lccc@{}}
+\toprule
+Sky Mapper & removed by the table [ppt$^2$] & by the form [ppt$^2$] & by the oracle [ppt$^2$] \\
+\midrule
+\csrAG & \csrARatio\,$\pm$\,\csrARatioErr & \csrAForm\,$\pm$\,\csrAFormErr & \csrAOracle\,$\pm$\,\csrAOracleErr \\
+\csrBG & \csrBRatio\,$\pm$\,\csrBRatioErr & \csrBForm\,$\pm$\,\csrBFormErr & \csrBOracle\,$\pm$\,\csrBOracleErr \\
+\csrCG & \csrCRatio\,$\pm$\,\csrCRatioErr & \csrCForm\,$\pm$\,\csrCFormErr & \csrCOracle\,$\pm$\,\csrCOracleErr \\
+\bottomrule
+\end{tabular}
+\end{center}
+Two departures show in Figure~\ref{fig:csr02}. At \csrBG{} the highest error ratios read above the plateau. At
+\csrAG{} the curve overshoots by about half a ppt, where there is no day-scale covariance to remove. Other forms tried
+(a plateau $A(1-e^{-(r-r_0)/w})$ with a third parameter, $A\ln(r/r_0)$, fits per magnitude range) do no better on the
+day scale. The form replaces the table: it is two numbers, it carries into the noise model as they are, and the full
+sample tests them directly.
+
+\begin{figure}[htbp]
+\centering
+\drbFigure{1}{csr02_simple_form}
+\caption{csr02. A transit's mean flux against its error ratio, binned (black), and the two-parameter form with one
+$(A, r_0)$ for every magnitude (green).}\label{fig:csr02}
+\end{figure}
+
+\paragraph{How to apply it.}
+\begin{sloppypar}
+The fit is written by \texttt{saturation-relation-figures} to
+\texttt{saturation\_relation.json} in \texttt{data/runs/ccd-sample-local/} (the form, and the table beside it). For any
+star's epochs, from the epoch table alone: compute $r$ from its G errors against the star's median
+(\texttt{saturation\_offset.star\_relative}), evaluate $b(r)$ (\texttt{saturation\_offset.apply\_form}) for epochs with
+$G$ in 10.5--12 and subtract it from the flux. For the noise model this is a fixed correction to the data, made before
+the fit; it adds no parameter.
+\end{sloppypar}
+
+\paragraph{What it does not do, yet.}
+\begin{itemize}
+\item \textbf{One batch.} The raw covariance is too uncertain (\csrBRaw\,$\pm$\,\csrBRawErr\,ppt$^2$ at \csrBG) to say
+what share of it saturation explains, and the table's cells are fitted on a few hundred transits ($A$ and $r_0$ on all of them).
+\item \textbf{Only the mean.} Partly corrected transits also scatter more; the relation removes their mean offset, and
+their error already carries the scatter. An extra variance by error ratio, $v(r)$, is the next term if the noise model
+needs it.
+\item \textbf{Quiet stars only.} The giants are redder, and their images, hence their saturation, may differ; the full
+sample's 1000 giants test the relation on them.
+\item \textbf{$G$ 10.5--12.} Brighter stars saturate at the brighter gates, with the same sawtooth; the relation does not
+reach them yet.
+\end{itemize}
+The full sample decides between this relation (extended to the error's scatter if needed) and a per-CCD download for the
+giants brighter than $G\approx12.4$.
 
 \section{What DR4 itself says of the stars that are not quiet (study 111)}\label{sec:drb_dr4_flags}
 Study 108 found \drbCatStars{} of the quiet stars not quiet; study 111 looked each of them up in DR4's own tables on the
@@ -4375,6 +4984,139 @@ draws carry only the prior.}\label{fig:lad03}
 \caption{lad01, each star's excess scatter beyond its noise against its expected $\nu_{\max}$: DR4's T1-range giants
 (black, median; grey, middle half), the model with the DR4-calibrated law (blue), the model with the old Kepler law
 (dashed red) and what \code{ladder-sim-v0} measured (triangles, medians).}\label{fig:lad01}
+\end{figure}
+
+\section{The method ladder's second run: a DR4-like survey, the stage half-passed (study 131, 2026-12-09)}\label{sec:drb_ladder_v2}
+
+\paragraph{What changed.} \code{ladder-sim-v0}'s survey was too quiet (\S\ref{sec:drb_ladder_v0}). Its successor,
+\code{ladder-sim-v1}, had DR4's amplitudes but was cancelled before it ran: an audit of every simulation input against DR4
+found its white noise per epoch 2.6 times DR4's, so its median S/N would have been well below DR4's even with the right
+signals. A rung 0 on the excess scatter alone would not have caught it. \code{ladder-sim-v2} applies the audit's fixes A--I
+(study 131's docstring):
+\begin{itemize}
+\item the instrument planted is DR4's own, fitted on DR4's quiet stars: the jitter by $G$ and colour, the sky term, the daily
+drift, the giants' floor, the reported errors, the outliers and the bad epochs (A, F, I);
+\item T1's population is drawn from DR4: the luminosities, the branch in $T_{\mathrm{eff}}$, each star's $G$, errors and
+extinction, and the large-amplitude tail (B, E); the fits are in DR4's band;
+\item the LSP periods lie within t1-dr4's support (C), the epoch counts match DR4's (G), and each star has a blend (H).
+\end{itemize}
+Still missing: the slow correlated noise, the intrinsic scatter about the law and the excess near $G\approx11$.
+
+\paragraph{What we did.} v0's chain with the fixed survey: \lvtSurvey{} giants drawn, \lvtStage{} through
+network-dr4-v1's stage (unguided, t1-dr4) and its exact fallback, and the law fitted from the true values and from the
+stage's draws. The reading was fixed before the data. Rung 0 checks the survey against DR4; rungs 1--2 are read only if it
+passes. Every number below is study 131's \code{v2-figures}, run on the fetched files. One arm is missing:
+\code{fit-nosel} (the fit without the selection term) is empty on the laptop, with no done marker. It either failed or was
+not fetched, and is not read here.
+
+\paragraph{Rung 0: the survey is DR4's (\lvtGo).} Every check passes (lad04).
+\begin{itemize}
+\item The selected stars' median excess scatter is within $\pm0.1$\,dex of DR4's in every judged bin of expected
+$\nu_{\max}$ (0.3--10\,\textmu Hz; largest gap \lvtShatMax\,dex). The lowest bin, not judged, is \lvtShatLow\,dex.
+\item By $G$, the noise per epoch is \lvtNoiseLo{} to \lvtNoiseHi\,dex from DR4's and the S/N \lvtSnrLo{} to
+\lvtSnrHi\,dex.
+\item The epoch counts are within \lvtNgMax\,dex and BP\,$-$\,RP within \lvtColourMax\,mag.
+\item The share of stars above 50\,ppt is \lvtLoud{} times DR4's.
+\end{itemize}
+Unlike v0, the run tests the stage on stars like DR4's.
+
+\paragraph{Rung 1: the pulls pass, the flags do not.} The go has two parts: in the brightest $G$ half, the pulls' median
+within $\pm$\lvtGoMedian{} and their robust width within \lvtGoWidthLo--\lvtGoWidthHi; and the share flagged after rung 1
+below \lvtFlagGo\,\%.
+\begin{itemize}
+\item The pulls pass. On the bright half's \lvtBright{} unflagged stars, $\nu_{\max}$'s median is \lvtNuPull{} (width
+\lvtNuWidth) and $\Delta\nu$'s \lvtDnuPull{} (width \lvtDnuWidth; lad05, left). $\Delta\nu$'s posteriors are a little wide
+for their errors (median half-width \lvtDnuHalf\,dex, against \lvtNuHalf{} for $\nu_{\max}$). The same holds in every $G$
+quartile and every spectrum kind (table). Unlike v0's, these posteriors carry information.
+\item The flags fail. \lvtFlagStage\,\% of the stars are flagged after the stage, and \lvtFlagRung\,\% (\lvtFlagRungN)
+are still flagged after rung 1 of the fallback (\lvtRungOne{} stars went through it). The share is about the same at every
+$G$ (lad05, right), and \lvtLargeFlag\,\% of the \lvtLarge{} large-amplitude stars are flagged. The weights are
+middling: $\hat k$ median \lvtKhat, about \lvtEss{} effective draws.
+\end{itemize}
+\begin{center}
+\begin{tabular}{lrcccc r}
+\hline
+unflagged stars & $N$ & $\nu_{\max}$ median & width & $\Delta\nu$ median & width & flagged [\%] \\
+\hline
+$G$ quartile 1 (bright) & \lvtQOneStars & \lvtQOneNu & \lvtQOneNuW & \lvtQOneDnu & \lvtQOneDnuW & \lvtQOneFlag \\
+$G$ quartile 2 & \lvtQTwoStars & \lvtQTwoNu & \lvtQTwoNuW & \lvtQTwoDnu & \lvtQTwoDnuW & \lvtQTwoFlag \\
+$G$ quartile 3 & \lvtQThreeStars & \lvtQThreeNu & \lvtQThreeNuW & \lvtQThreeDnu & \lvtQThreeDnuW & \lvtQThreeFlag \\
+$G$ quartile 4 (faint) & \lvtQFourStars & \lvtQFourNu & \lvtQFourNuW & \lvtQFourDnu & \lvtQFourDnuW & \lvtQFourFlag \\
+\hline
+bright half, template & \lvtKindTemplateStars & \lvtKindTemplateNu & \lvtKindTemplateNuW & \lvtKindTemplateDnu &
+\lvtKindTemplateDnuW & \\
+bright half, model N & \lvtKindNStars & \lvtKindNNu & \lvtKindNNuW & \lvtKindNDnu & \lvtKindNDnuW & \\
+bright half, model P & \lvtKindPStars & \lvtKindPNu & \lvtKindPNuW & \lvtKindPDnu & \lvtKindPDnuW & \\
+\hline
+\end{tabular}
+\end{center}
+
+\paragraph{Rung 2: the truth fit passes on the exponents; the stage's fit does not.} The go: every pull within
+$\pm$\lvtPullGo, first for the truth fit, then for the stage's. The fit used \lvtUsed{} stars. Left out: the flagged ones,
+\lvtHeldOut{} held out and \lvtOutside{} outside the band.
+\begin{itemize}
+\item \emph{From the true values} (lad06, blue): $a_g$ \lvtTruthAg\,$\pm$\,\lvtTruthAgErr, $b_\nu$
+\lvtTruthBnu\,$\pm$\,\lvtTruthBnuErr, $a_\rho$ \lvtTruthArho\,$\pm$\,\lvtTruthArhoErr, $b_\Delta$
+\lvtTruthBdnu\,$\pm$\,\lvtTruthBdnuErr. The pulls are \lvtTruthAgPull, \lvtTruthBnuPull, \lvtTruthArhoPull,
+\lvtTruthBdnuPull, and no larger than \lvtQuartTruthMax{} in any $G$ quartile's fit. Both scatters pass too. So the fit
+and its selection term are right on DR4-like stars.
+\item \emph{The $\ell$ and $\tau$ parameters cannot be judged} (lad06, shaded). Their pulls are large: $\mu_\ell$
+\lvtTruthMuLPull, $\sigma_\ell$ \lvtTruthSigLPull, $\tau_0$ \lvtTruthTauZeroPull, $\beta$ \lvtTruthBetaPull, $\sigma_\tau$
+\lvtTruthSigTauPull. But they are measured against a stale truth. \code{fit.json} still records the parametric population
+($\mu_\ell$ \lvtParamMuL, $\sigma_\ell$ \lvtParamSigL), while fix B draws the stars from DR4's table (mean $\ell$
+\lvtTableMuL, standard deviation \lvtTableSigL). These pulls mean nothing until the truth is the table's.
+\item \emph{From the stage's draws} (red): $a_g$ \lvtStageAg\,$\pm$\,\lvtStageAgErr{} (pull \lvtStageAgPull), $a_\rho$
+\lvtStageArho\,$\pm$\,\lvtStageArhoErr{} (\lvtStageArhoPull), but $b_\nu$ \lvtStageBnu\,$\pm$\,\lvtStageBnuErr{}
+(\lvtStageBnuPull) and $b_\Delta$ \lvtStageBdnu\,$\pm$\,\lvtStageBdnuErr{} (\lvtStageBdnuPull). The fit wants an intrinsic
+scatter of $\Delta\nu$ about the law of \lvtSdnuStage\,dex, against the truth's \lvtSdnuTrue\,dex (pull
+\lvtStageSdnuPull). Fitted one $G$ quartile at a time, the stage's $a_g$ pulls \lvtQOneStageAgPull, \lvtQTwoStageAgPull,
+\lvtQThreeStageAgPull, \lvtQFourStageAgPull, bright to faint. With a contamination term the full sample's $a_g$ pulls
+\lvtContamAgPull.
+\end{itemize}
+
+\paragraph{What it means.} For the first time the ladder tests the stage on a survey that matches DR4 on every rung-0
+check. The fit itself is sound: from the true values it recovers the law. Per star, the unflagged posteriors are
+calibrated in $\nu_{\max}$ and slightly conservative in $\Delta\nu$. Two things fail, and they may be linked:
+\begin{itemize}
+\item \lvtFlagRung\,\% of the stars stay flagged. They are not a random sample (they include \lvtLargeFlag\,\% of the
+large-amplitude stars), and the population fit leaves them out without its selection term knowing;
+\item the stage's law misses the temperature slopes and asks for a far larger $\Delta\nu$ scatter. A few stars with
+a wrong $\Delta\nu$ would do that, and a pull median and width cannot show a few outliers.
+\end{itemize}
+Which of the two drives the stage's fit is not yet known.
+
+\paragraph{What next.}
+\begin{itemize}
+\item Make \code{fit.json}'s truth the table's $\ell$ and $\tau$, so that the truth fit can be judged on every parameter.
+\item Find the stars with outlying $\Delta\nu$ pulls among the fitted ones, and what they share (spectrum kind, LSP, large
+amplitude, S/N).
+\item Find why the flagged stars are flagged: $\hat k$ against S/N, large amplitude and LSP.
+\item Ask Alexandre for \code{fit-nosel}'s log.
+\end{itemize}
+Rung 3 (\code{ladder-em-v0}) waits until rung 1's flags and rung 2's stage fit are understood.
+
+\begin{figure}[htbp]
+\centering
+\drbFigure{1}{lad04_v2_rung0}
+\caption{lad04, \code{ladder-sim-v2}'s rung 0. Left: the selected stars' median excess scatter by expected $\nu_{\max}$,
+DR4 (black) against the simulated survey (blue); shaded, the bins judged. Right: the simulated survey's median noise per
+epoch (squares) and S/N (circles) by $G$, as the difference from DR4's; shaded, the go ($\pm0.1$\,dex).}\label{fig:lad04}
+\end{figure}
+
+\begin{figure}[htbp]
+\centering
+\drbFigure{1}{lad05_v2_rung1}
+\caption{lad05, \code{ladder-sim-v2}'s rung 1. Left: the pulls (posterior median minus truth, over the half-width) of the
+bright half's unflagged stars in $\nu_{\max}$ (blue) and $\Delta\nu$ (orange); dashed, a standard normal. Right: the share
+flagged after the stage (grey) and after rung 1 of the fallback (blue) by $G$ quartile; dashed, the go.}\label{fig:lad05}
+\end{figure}
+
+\begin{figure}[htbp]
+\centering
+\drbFigure{1}{lad06_v2_rung2}
+\caption{lad06, \code{ladder-sim-v2}'s rung 2: the pulls of the law's parameters fitted from the true values (blue) and
+from the stage's draws (red). Grey band, the go ($\pm2$). The $\ell$ and $\tau$ parameters (shaded red) are measured
+against a stale truth, so they are not judged. Values beyond the axis are printed at its edge.}\label{fig:lad06}
 \end{figure}
 
 \section{Calibration against Kepler and TESS (study 127, 2026-12-05)}\label{sec:drb_kepler_tess}

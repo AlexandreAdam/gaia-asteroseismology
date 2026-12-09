@@ -109,6 +109,7 @@ Usage (Alexandre; on the laptop, offline):
     LADDER_STEP=sim gaia-seismo-jobs plan studies/131_method_ladder.py --machine rusty
     gaia-seismo-jobs submit ladder-sim-v2 --context --resources
     python studies/131_method_ladder.py rung0 ladder-sim-v2                             # rung 0, after the fetch
+    python studies/131_method_ladder.py v2-figures                                      # v2's read, lad04-06
     LADDER_STEP=em gaia-seismo-jobs plan studies/131_method_ladder.py --machine rusty     # after sim is read
     gaia-seismo-jobs submit ladder-em-v0 --context --resources
 
@@ -471,6 +472,206 @@ def v0_figures(write: bool = True) -> dict:
     return nums
 
 
+RUNG1_GO = {"median": 0.3, "width": (0.7, 1.5), "flagged": 0.2}     # the go fixed before the data (module docstring)
+RUNG2_GO = 2.0
+KINDS = ("template", "model N", "model P")          # truth.npz's spectrum_kind 0, 1, 2 (tasks/rehearsal.py)
+STALE = ("mu_l", "log_sig_l", "tau0", "beta", "log_sig_tau")    # fit.json's truth is the parametric population's ℓ, τ;
+#                                                  fix B draws them from DR4's table: these pulls are not judgeable
+
+
+def v2_figures(write: bool = True) -> dict:
+    """ladder-sim-v2's read (module docstring, "The reading"): lad04, rung 0 (the survey's ŝ by expected νmax and its
+    noise, S/N and n_g by G against DR4's); lad05, rung 1 (the pulls of the bright half's ok stars in ν_max and Δν, the
+    flagged share after the stage and after rung 1 by G quartile against the go); lad06, rung 2 (the pulls of the truth fit
+    and the stage's fit, the ℓ and τ parameters marked as judged against a stale truth); numbers ``lvt``. ``fit-nosel``
+    is not read (empty locally)."""
+    import json
+
+    import matplotlib.pyplot as plt
+    import plot_style as ps
+    import study_support as support
+
+    from gaia_asteroseismology.star_inference import star_stage as ss
+    base = support.DATA / "runs" / SIM
+
+    def sgn(v, f=".2f"):
+        text = f"{v:+{f}}"
+        return f"\\ensuremath{{{text[1:] if float(text) == 0 else text}}}"
+    pct = lambda v: f"{100 * v:.0f}"                                 # noqa: E731
+    grp = lambda n: f"{int(n):,}".replace(",", "\\,")               # noqa: E731
+    nums = {}
+
+    # rung 0
+    r0 = survey_check(base / "select" / "candidates.npz", base / "survey" / "thermometer.npz")
+    centres = np.sqrt(NU_BINS[:-1] * NU_BINS[1:])
+    q = np.asarray(r0["quantiles"])
+    ref = np.asarray(json.loads((support.DATA / "ladder" / "amplitude_dr4.json").read_text())["observed"])
+    judged = (centres > 0.3) & (centres < 10) & np.isfinite(q[:, 2])
+    diff = np.asarray(r0["median_dex"])
+    g_mid = (G_BINS[:-1] + G_BINS[1:]) / 2
+    with ps.style():
+        fig, (a, b) = plt.subplots(1, 2, figsize=(ps.WIDTH, 3.6))
+        a.axvspan(0.3, 10, color="0.92", lw=0)
+        a.plot(centres, 1e3 * ref[:, 2], "k-", lw=2.5, label="DR4")
+        a.plot(centres, 1e3 * q[:, 2], "o", ms=8, color=ps.COLOURS[0], label="simulated")
+        a.set(xscale="log", yscale="log", xlabel=r"expected $\nu_{\max}$ [µHz]", ylabel="median excess scatter [ppt]")
+        a.legend(frameon=False)
+        b.axhspan(-RUNG0_TOLERANCE["dex"], RUNG0_TOLERANCE["dex"], color="0.92", lw=0)
+        b.axhline(0, color="k", lw=1)
+        b.plot(g_mid - 0.1, r0["dex"]["noise"], "s", ms=8, color=ps.COLOURS[0], label="noise per epoch")
+        b.plot(g_mid + 0.1, r0["dex"]["snr"], "o", ms=8, color=ps.COLOURS[2], label="S/N")
+        b.set(xlabel=r"$G$ [mag]", ylabel="simulated $-$ DR4 [dex]", ylim=(-0.2, 0.2))
+        b.legend(frameon=False, loc="lower right")
+        ps.save(fig, "lad04_v2_rung0.pdf", write)
+    k = int(np.argmax(np.abs(diff[judged])))
+    nums.update({"lvtSurvey": grp(r0["sim"]["stars"]), "lvtShatMax": sgn(diff[judged][k]), "lvtShatLow": sgn(diff[0]),
+                 "lvtNoiseLo": sgn(min(r0["dex"]["noise"])), "lvtNoiseHi": sgn(max(r0["dex"]["noise"])),
+                 "lvtSnrLo": sgn(min(r0["dex"]["snr"])), "lvtSnrHi": sgn(max(r0["dex"]["snr"])),
+                 "lvtNgMax": f"{np.max(np.abs(r0['dex']['n_g'])):.2f}",
+                 "lvtColourMax": f"{np.max(np.abs(r0['colour_mag'])):.2f}", "lvtLoud": f"{r0['loud_ratio']:.2f}",
+                 "lvtGo": "go" if r0["go"] else "no-go"})
+
+    # rung 1
+    with np.load(base / "survey" / "truth.npz") as f:
+        truth = {key: f[key] for key in f.files}
+    row = {int(s): i for i, s in enumerate(truth["source_id"])}
+
+    def flags(name):
+        st = ss.read(base / name / "stars.h5")["stars"]
+        return st, np.array([x.decode() if isinstance(x, bytes) else str(x) for x in st["status"]]) == "ok"
+    stage, ok0 = flags("merge")
+    stars, ok = flags("merge1")
+    j = np.array([row[int(s)] for s in stars["source_id"]])
+    G, kind = stars["G"], truth["spectrum_kind"][j]
+    bright = G <= np.median(G)
+    quart = np.clip(np.searchsorted(np.quantile(G, [0.25, 0.5, 0.75]), G, side="right"), 0, 3)
+    robust = lambda x: 1.4826 * np.median(np.abs(x - np.median(x)))  # noqa: E731
+    pull, half = {}, {}
+    for c, key in enumerate(("numax", "dnu")):
+        half[key] = (stars[f"{key}_84"] - stars[f"{key}_16"]) / 2
+        pull[key] = (stars[f"{key}_50"] - truth["logy"][j, c]) / half[key]
+    sel = ok & bright
+    large = truth["large_amplitude"][j].astype(bool)
+    with ps.style():
+        fig, (a, b) = plt.subplots(1, 2, figsize=(ps.WIDTH, 3.6))
+        bins = np.linspace(-4, 4, 41)
+        xs = np.linspace(-4, 4, 200)
+        a.plot(xs, np.exp(-xs ** 2 / 2) / np.sqrt(2 * np.pi), "k--", lw=1.5, label="ideal")
+        a.hist(pull["numax"][sel], bins, density=True, histtype="step", lw=2.5, color=ps.COLOURS[0],
+               label=r"$\nu_{\max}$")
+        a.hist(pull["dnu"][sel], bins, density=True, histtype="step", lw=2.5, color=ps.COLOURS[2], label=r"$\Delta\nu$")
+        a.set(xlabel="pull (bright half)", ylabel="share of stars", yticks=[])
+        a.legend(frameon=False, loc="upper left")
+        x = np.arange(5)
+        share = lambda okk, m: 1 - okk[m].mean()                     # noqa: E731
+        groups = [quart == i for i in range(4)] + [np.ones_like(ok)]
+        b.bar(x - 0.2, [share(ok0, m) for m in groups], 0.4, color="0.7", label="after the stage")
+        b.bar(x + 0.2, [share(ok, m) for m in groups], 0.4, color=ps.COLOURS[0], label="after rung 1")
+        b.axhline(RUNG1_GO["flagged"], color=ps.COLOURS[3], ls="--", lw=2, label="go line")
+        b.set(xticks=x, xlabel="G quartile (bright to faint)", ylabel="share flagged", ylim=(0, 0.8))
+        b.set_xticklabels(["1", "2", "3", "4", "all"])
+        b.legend(frameon=False, loc="upper left")
+        ps.save(fig, "lad05_v2_rung1.pdf", write)
+    nums.update({"lvtStage": grp(len(ok)), "lvtFlagStage": pct(1 - ok0.mean()), "lvtFlagRung": pct(1 - ok.mean()),
+                 "lvtFlagRungN": grp((~ok).sum()), "lvtRungOne": grp(np.sum(stars["rung"] == 1)),
+                 "lvtFlagGo": pct(RUNG1_GO["flagged"]), "lvtKhat": f"{np.median(stars['k_hat']):.2f}",
+                 "lvtEss": f"{np.median(stars['is_ess']):.0f}", "lvtBright": grp(sel.sum()),
+                 "lvtNuPull": sgn(np.median(pull["numax"][sel])), "lvtNuWidth": f"{robust(pull['numax'][sel]):.2f}",
+                 "lvtDnuPull": sgn(np.median(pull["dnu"][sel])), "lvtDnuWidth": f"{robust(pull['dnu'][sel]):.2f}",
+                 "lvtNuHalf": f"{np.median(half['numax'][sel]):.2f}", "lvtDnuHalf": f"{np.median(half['dnu'][sel]):.2f}",
+                 "lvtLarge": grp(large.sum()), "lvtLargeFlag": pct(1 - ok[large].mean()),
+                 "lvtGoMedian": f"{RUNG1_GO['median']:.1f}", "lvtGoWidthLo": f"{RUNG1_GO['width'][0]:.1f}",
+                 "lvtGoWidthHi": f"{RUNG1_GO['width'][1]:.1f}"})
+    rows = {f"Q{w}": ok & (quart == i) for i, w in enumerate(("One", "Two", "Three", "Four"))}
+    rows.update({f"Kind{w}": sel & (kind == i) for i, w in enumerate(("Template", "N", "P"))})
+    for name, m in rows.items():
+        everyone = (quart == ("One", "Two", "Three", "Four").index(name[1:])) if name.startswith("Q") else None
+        nums[f"lvt{name}Stars"] = grp(m.sum())
+        nums[f"lvt{name}Nu"] = sgn(np.median(pull["numax"][m]))
+        nums[f"lvt{name}NuW"] = f"{robust(pull['numax'][m]):.2f}"
+        nums[f"lvt{name}Dnu"] = sgn(np.median(pull["dnu"][m]))
+        nums[f"lvt{name}DnuW"] = f"{robust(pull['dnu'][m]):.2f}"
+        if everyone is not None:
+            nums[f"lvt{name}Flag"] = pct(1 - ok[everyone].mean())
+
+    # rung 2
+    def fit(arm):
+        js = json.loads((base / arm / "fit.json").read_text())
+        with np.load(base / arm / "fit.npz") as z:
+            names = [str(n) for n in z["names"]]
+            out = {"js": js, "theta": dict(zip(names, z["theta"], strict=True)),
+                   "err": dict(zip(names, np.sqrt(np.clip(np.diag(z["covariance"]), 0, None)), strict=True))}
+            if "theta_truth" in z.files:
+                out["theta_truth"] = dict(zip(names, z["theta_truth"], strict=True))
+                out["err_truth"] = dict(zip(names, np.sqrt(np.clip(np.diag(z["covariance_truth"]), 0, None)),
+                                            strict=True))
+        return out
+    main = fit("fit")
+    textbook, p_truth, p_stage = main["js"]["truth"], main["js"]["pulls_truth"], main["js"]["pulls_cells"]
+    keys = ("a_g", "b_nu", "a_rho", "b_dnu", "log_s_nu", "log_s_dnu") + STALE
+    labels = {"a_g": r"$a_g$", "b_nu": r"$b_\nu$", "a_rho": r"$a_\rho$", "b_dnu": r"$b_\Delta$",
+              "log_s_nu": r"scatter $s_\nu$", "log_s_dnu": r"scatter $s_\Delta$", "mu_l": r"$\mu_\ell$",
+              "log_sig_l": r"$\sigma_\ell$", "tau0": r"$\tau_0$", "beta": r"$\beta$", "log_sig_tau": r"$\sigma_\tau$"}
+    lim = 8.0
+    with ps.style():
+        fig, ax = plt.subplots(figsize=(ps.WIDTH, 5.6))
+        y = np.arange(len(keys))[::-1].astype(float)
+        y[len(keys) - len(STALE):] -= 0.6
+        ax.axvspan(-RUNG2_GO, RUNG2_GO, color="0.92", lw=0)
+        ax.axvline(0, color="k", lw=1)
+        stale_top = y[len(keys) - len(STALE)] + 0.5
+        ax.axhspan(y[-1] - 0.5, stale_top, color="#f3e3e3", lw=0)
+        ax.text(lim - 0.2, stale_top - 0.15, "stale truth: not judged", ha="right", va="top")
+        for pulls, dy, mark, colour, lab in ((p_truth, 0.2, "o", ps.COLOURS[0], "from the true values"),
+                                             (p_stage, -0.2, "s", ps.COLOURS[3], "from the stage's draws")):
+            v = np.array([pulls[key] for key in keys])
+            ax.plot(np.clip(v, -lim + 0.3, lim - 0.3), y + dy, mark, ms=8, color=colour, label=lab)
+            for vi, yi in zip(v, y + dy, strict=True):
+                if abs(vi) > lim - 0.3:
+                    ax.annotate(f"{vi:+.0f}", (np.sign(vi) * (lim - 0.3), yi), xytext=(-np.sign(vi) * 26, 0),
+                                textcoords="offset points", ha="center", va="center", color=colour, fontsize=11)
+        ax.set(yticks=y, xlim=(-lim, lim), ylim=(y[-1] - 0.6, y[0] + 1.2),
+               xlabel="pull (fitted $-$ truth) / error")
+        ax.set_yticklabels([labels[key] for key in keys])
+        ax.legend(frameon=False, loc="upper left", ncol=2)
+        ps.save(fig, "lad06_v2_rung2.pdf", write)
+    words = {"a_g": "Ag", "b_nu": "Bnu", "a_rho": "Arho", "b_dnu": "Bdnu", "log_s_nu": "Snu", "log_s_dnu": "Sdnu",
+             "mu_l": "MuL", "log_sig_l": "SigL", "tau0": "TauZero", "beta": "Beta", "log_sig_tau": "SigTau"}
+    for key in keys:
+        w = words[key]
+        nums[f"lvtTruth{w}Pull"] = sgn(p_truth[key], ".1f")
+        nums[f"lvtStage{w}Pull"] = sgn(p_stage[key], ".1f")
+    for key in keys[:4]:
+        w = words[key]
+        nums[f"lvtTruth{w}"] = sgn(main["theta_truth"][key])
+        nums[f"lvtTruth{w}Err"] = f"{main['err_truth'][key]:.3f}"
+        nums[f"lvtStage{w}"] = sgn(main["theta"][key])
+        nums[f"lvtStage{w}Err"] = f"{main['err'][key]:.2f}"
+        nums[f"lvtTextbook{w}"] = sgn(textbook[key], ".1f")
+    used = main["js"]["stars_used"]
+    left = main["js"]["left_out"]
+    nums.update({"lvtUsed": grp(used), "lvtHeldOut": grp(left["held_out"]), "lvtOutside": grp(left["outside_domain"]),
+                 "lvtPullGo": f"{RUNG2_GO:.0f}",
+                 "lvtTruthMaxPull": f"{max(abs(p_truth[key]) for key in keys[:4]):.1f}",
+                 "lvtSdnuTrue": f"{np.exp(textbook['log_s_dnu']):.3f}",
+                 "lvtSdnuStage": f"{np.exp(main['theta']['log_s_dnu']):.2f}",
+                 "lvtParamMuL": f"{textbook['mu_l']:.1f}", "lvtParamSigL": f"{np.exp(textbook['log_sig_l']):.2f}",
+                 "lvtTableMuL": f"{np.mean(truth['l']):.2f}", "lvtTableSigL": f"{np.std(truth['l']):.2f}"})
+    contam = fit("fit-contam")["js"]["pulls_cells"]
+    nums["lvtContamAgPull"] = sgn(contam["a_g"], ".1f")
+    quartile_truth = []
+    for i, w in enumerate(("One", "Two", "Three", "Four"), start=1):
+        js = json.loads((base / f"fit-g{i}" / "fit.json").read_text())
+        nums[f"lvtQ{w}StageAgPull"] = sgn(js["pulls_cells"]["a_g"], ".1f")
+        quartile_truth += [abs(js["pulls_truth"][key]) for key in keys[:4]]
+    nums["lvtQuartTruthMax"] = f"{max(quartile_truth):.1f}"
+    nosel = base / "fit-nosel" / "fit.json"
+    nums["lvtNoselMissing"] = "empty" if not nosel.exists() else "present"
+    if write:
+        support.replace_numbers("lvt", nums)
+    return nums
+
+
 DR4_TABLE_EDGES = np.round(np.arange(1.8, 3.61, 0.1), 1)
 DR4_TABLE_DONORS = 32
 DR4_LARGE_RMS = 0.05                   # a star with ŝ above 50 ppt is large-amplitude (3× the relation at ℓ 3.4)
@@ -658,5 +859,7 @@ if __name__ == "__main__":
         print({k: v for k, v in dr4_table().items()})
     elif sys.argv[1:2] == ["v0-figures"]:
         print(v0_figures())
+    elif sys.argv[1:2] == ["v2-figures"]:
+        print(v2_figures())
     else:
         print(run().name)
