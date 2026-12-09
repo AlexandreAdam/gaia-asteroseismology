@@ -290,7 +290,7 @@ quiet stars' flags** (`dr4-quiet-flags-check`, then `-v0`, study 124, planned 20
 refitted without binaries and blends, as the giants' were. Blend columns on the quiet stars would not do it: study
 109 found they take 5–9 % of the jitter evenly over the sky and leave the dense fields' 15–20 % excess.
 
-## The refit v3: three slow terms, the G ≈ 11 term, evolved stars (proposed 2026-12-09)
+## The refit v3: a weeks term and a drift, the G ≈ 11 term, evolved stars and faint giants (proposed 2026-12-09, revised the same day)
 
 What changed since `dr4-noise-refit-v1` (DR4 book, "Where the slow term comes from" and "The transit flags over every
 star"; Alexandre, 2026-12-09: "plan the refit, with all the added things we mentioned"):
@@ -305,20 +305,40 @@ star"; Alexandre, 2026-12-09: "plan the refit, with all the added things we ment
 4. **The G ≈ 11 feature** (large-error transits peaking at G 11–11.5, unflagged, unbiased, weakly in runs) is neither
    slow nor white: its own term.
 
-### The model of a quiet star's pair (v3)
+### What the giants changed (`dr4-slow-excess-v0`, read 2026-12-09; DR4 book "The slow term in the giants", sxg05)
+
+Fitted on the excess curves of giants below 120 L☉ and BP − RP 1.0–1.6 from 3–10 d on (after their own granulation),
+the slow part is **a weeks term plus a drift**, at every G:
+
+* **a weeks term at every G**, not only from 12.9: κ_W ≈ 0.35–0.41 ppt, ℓ_W ≈ 25–28 d from G 9 to 12.75 (the bins
+  next to the G ≈ 11 bump less clean); at 12.9–13 κ_W ≈ 0.92 ppt, ℓ_W ≈ 13 d. The 1D windows enlarge and shorten it.
+* **a drift that never levels off**: the excess grows ∝ τ up to the longest pairs, 0.18–0.24 ppt² per 1000 d below
+  12.75, 0.32–0.34 above. An exponential's ℓ_L runs to its bound (3000 d, or 10⁵ d when freed). So it is a random
+  walk over the mission, 2Dτ, one parameter.
+* The two together leave residuals of 0.002–0.006 ppt² (one exponential: 0.03–0.1). The quiet stars' "creep over
+  hundreds of days" (half-rise 200–280 d) is this sum; v1's degenerate second term was trying to be the weeks term
+  next to an exponential that could not be the drift.
+
+Not yet checked: that the evolved quiet stars give the same weeks term below G 12.75 (the refit tests it), and errors
+(v0's jackknife is void; `dr4-slow-excess-v1` gives them).
+
+### The model of a pair (v3)
 
     Var(y_j − y_i) = s(σ_i² + σ_j²) + 2j² + 2τ_o² p_×                                   white, fields
-                   + 2κ_L²(1 − e^{−τ/ℓ_L}) + 2κ_W²(1 − e^{−τ/ℓ_W})                      instrument, two slow terms
+                   + 2κ_W²(1 − e^{−τ/ℓ_W}) + 2Dτ                                        instrument: weeks term, drift
                    + g_i² + g_j² − 2 g_i g_j ρ_r(τ) [F(i) = F(j)]                         the G ≈ 11 term
 
-* **κ_L, ℓ_L**: the creep, ℓ_L in 100–3000 d. **κ_W, ℓ_W**: the weeks term, ℓ_W in 3–60 d (fitted where the half-rise
-  lag says it is there, G ≥ 12.75; fixed at κ_W = 0 below, then tested by freeing it). The disjoint ranges stop the two
-  from trading places, which made v0's second term degenerate in every bin.
+* **κ_W, ℓ_W** at every G, ℓ_W in 3–100 d. **D ≥ 0** [ppt² d⁻¹], the drift's rate. No exponential of hundreds of
+  days: nothing for the two terms to trade.
 * **g_i = κ_r [σ_i > 2 median σ of the star]**, ρ_r(τ) = e^{−τ/ℓ_r}, ℓ_r in 0.3–30 d, within one field of view: a
   correlated part carried by the large-error epochs only (the day-scale section's "c_i = g(σ_i) h(t_i)", per field).
   Fitted in the bins G 10.8–11.0, 11.0–11.25, 11.25–11.6 and tested (κ_r → 0) elsewhere. Needs each pair's two σ (the
   pair table keeps only σ_i² + σ_j² now) and the two fields (``fields``).
-* **MW's free form in σ** stays for the white part on the giants' side; on the quiet side s and j as before.
+* **For a giant's pairs** only lags ≥ 3 d enter the slow fit: its own signal has decorrelated, adds a constant
+  2σ_star² that j absorbs, and leaves κ_W, ℓ_W, D to the instrument.
+* **MW's free form in σ** stays for the white part on the giants' side (1.8 h pairs); on the quiet side s and j as before.
+* **For the giants' spectra**: the weeks term is red noise below ~1/(2πℓ_W) ≈ 0.07 µHz (G < 12.75) or 0.14 µHz (12.9–13),
+  the drift a 1/f² rise below that; both under the low-frequency end of the giants' spectrum.
 
 ### What is fitted on what
 
@@ -326,9 +346,9 @@ star"; Alexandre, 2026-12-09: "plan the refit, with all the added things we ment
 |---|---|---|
 | white, MW in σ | giants' 1.8 h pairs (as v1) | the giants' own colours and G; their signal cancels at 1.8 h |
 | fields' offset τ_o | both, compared | v1 found them consistent |
-| κ_L, ℓ_L, κ_W, ℓ_W | **evolved quiet stars** (> 1 mag above a rough main sequence, ϖ/σ_ϖ > 5): 130 137 stars, half of every G bin | no activity; flat in colour |
+| κ_W, ℓ_W, D | **evolved quiet stars** (> 1 mag above a rough main sequence, ϖ/σ_ϖ > 5): 130 137 stars, half of every G bin | no activity; flat in colour |
 | G ≈ 11 term | evolved quiet stars at G 10.8–11.6 | the feature is the instrument's |
-| (if `dr4-slow-excess-v0` says so) κ_L, κ_W | low-luminosity pre-cut giants (red clump, lower RGB) | the giants' colours, BP − RP 1–2 and beyond |
+| κ_W, ℓ_W, D, and a colour term beyond BP − RP 1.6 | **giants below 120 L☉** (pre-cut; pairs ≥ 3 d) | the slow-excess run: their slow part is the instrument's there, at the giants' colours; 2.7 million stars |
 | dwarf activity | not fitted | reported in the book only |
 
 **G bins** (no bin straddles 13 or the feature): 9.5–10.8, 10.8–11.0, 11.0–11.25, 11.25–11.6, 11.6–12.0, 12.0–12.5,
@@ -337,21 +357,26 @@ judges it.
 
 ### Checks (the go)
 
-1. Held-out z by lag, 11 lag bins, within 0.9–1.1 in every G bin, for the full model; the one-exponential model of v1
-   as the comparison.
-2. ℓ_W is stable across G ≥ 12.9 within two bootstrap errors; ℓ_L across all bins within two.
+1. Held-out z by lag, 11 lag bins, within 0.9–1.1 in every G bin, for the full model; v1's one exponential as the
+   comparison.
+2. ℓ_W stable across G 9–12.75 within two bootstrap errors, and again across 12.9–13.5; D smooth in G.
 3. κ_r is consistent with 0 outside G 10.8–11.6, and the G 11–11.25 bin is determined (v1's was not).
-4. The colour check passes on evolved stars: κ_L, κ_W agree across the three colour bins within two errors.
-5. Injections: two per bin from a known v3 truth, recovered within two errors.
-6. With the slow-excess run: κ_L, κ_W from the low-luminosity giants agree with the evolved quiet stars' at the same G.
+4. Evolved quiet stars and giants below 120 L☉ give the same κ_W, ℓ_W, D at the same G and BP − RP 1.0–1.6.
+5. The colour term: κ_W, D of the giants by colour (1.0–1.6, 1.6–2.0, 2.0–2.5, 2.5–3.0), and at fixed colour split by
+   extinction (A_G from the giants' fit, or |b|): crowding and chromatic calibration predict different splits.
+6. Injections: two per bin from a known v3 truth, recovered within two errors.
 
-### Code (to build after `dr4-slow-excess-v0` is read)
+### Code (built 2026-12-09)
 
-* `star_inference.noise_parts`: the two slow terms with their own ℓ ranges; the G ≈ 11 term (pairs keep σ_i, σ_j and
-  the two fields); ``variance`` and ``z_by_lag`` extended; the simulator for injections.
-* `tasks.quiet_noise`: ``--evolved-margin`` (with ``--sources``: the quiet sources' parallaxes), the v3 parts per bin.
-* Study 124: ``noise_refit_v3_run`` (``dr4-noise-refit-v2``), stages giants (unchanged from v1), giants-inject, quiet
-  (10 G bins), quiet-colour (3), quiet-inject; genx, 1 core; sized from a laptop timing of one bin.
+* `star_inference.noise_parts`: the v3 parts (κ_W, ℓ_W in 3–100 d, D, a large-error epoch's own white excess a, the
+  shared part κ_r, ℓ_r) beside v1's; ``star_pairs_v3`` (b_i, b_j, ``min_lag``), ``pair_variance``, ``fit_v3`` (bounded
+  L-BFGS-B: Nelder–Mead lost κ_W and ran ν off to 10¹⁵), ``bootstrap_v3``, ``z_by_lag_v3``, ``simulate_v3``. The white
+  excess a was added after a laptop bin (G 13.25–13.5) put κ_r at 2.3 ppt where nothing is shared.
+* `tasks.noise_v3` (new; v1's `quiet_noise` untouched): ``noise-v3-quiet`` (evolved stars, ``--inject``),
+  ``noise-v3-giant-pairs``, ``noise-v3-giants`` (16 cells: G × colour × |b|, the latitude standing in for extinction).
+* Study 124: ``noise_refit_v3_run`` (``dr4-noise-refit-v2``), stages giants-white (v1's, unchanged), giants-slow,
+  quiet (10 G bins), quiet-colour (3), inject; genx, 1 core; sized from a laptop timing of one bin.
+* `dr4-slow-excess-v1` (the subset fix) first or alongside: its errors are the check on the fits' bootstraps.
 
 ## Open questions
 

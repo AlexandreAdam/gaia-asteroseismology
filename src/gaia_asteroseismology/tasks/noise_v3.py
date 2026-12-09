@@ -1,0 +1,361 @@
+"""The noise model's v3 parts (a weeks term, a drift, the G ≈ 11 term) from evolved quiet stars and from faint giants
+(study 124's refit v3; model in ``star_inference.noise_parts``; design ``giants_noise_v2.md``, "The refit v3").
+
+* ``noise-v3-quiet --epochs E --flags F --sources S --instrument I --g-edges G [--bins B] [--inject]``: index i takes G
+  bin i of ``g_edges`` (or the i-th of the comma-separated bins B; with ``inject``, bin i // ``replicas`` and replica
+  i % ``replicas``), the quiet stars of E (``quiet-epochs``' file) that are **evolved**: their absolute magnitude
+  M_G = G + 5 log₁₀(ϖ / 100 mas) at least ``evolved_margin`` above a rough main sequence,
+
+      M_G < M_MS(c) − m,   M_MS(c) = 4.67 + 4.1 (c − 0.82),   ϖ/σ_ϖ > 5,
+
+  (ϖ from S, the quiet sources' file; dwarfs carry activity of their own, DR4 book "Where the slow term comes from"),
+  within ``min_colour`` ≤ BP − RP < ``max_colour``, the held-out sky and the stars ``quality_flags.binary_or_blend``
+  flags in F left out, the common windows' epochs dropped and the drift of instrument I removed. The stars split in two
+  halves by a hash of the source_id; on half 0 the parts are fitted (``noise_parts.fit_v3``, at most ``max_stars``
+  stars and ``per_bin`` pairs per lag bin per star): ``v3`` (κ_r = 0), ``v3r`` (κ_r, ℓ_r free) and v1's one slow term
+  (``slow1``, the comparison); on half 1 the held-out z by lag (``z_by_lag_v3``), and by σ quartile at short and long
+  lags. The main model (``v3r`` inside ``r_range``, the G ≈ 11 feature, ``v3`` outside) is bootstrapped over stars
+  (``n_boot`` draws; ``bin_<i>.json`` rewritten after each). With ``inject`` the stars' epochs are replaced by
+  ``noise_parts.simulate_v3`` draws under ``INJECT_TRUTH`` (κ_r only inside ``r_range``) at their own times and
+  errors, and the fit's recovery is written (``inject_<i>.json``).
+* ``noise-v3-giant-pairs --batches B --n-batches K --per-task P --sources F --instrument I``: index i takes the raw
+  batches ``B/batch_<k>.npz`` for k = iP … min((i + 1)P, K) − 1, keeps the stars of F (the pre-cut file: ``source_id``,
+  ``phot_g_mean_mag``, ``bp_rp``, ``lum_flame``, ``ra``, ``dec``) below ``max_lum`` L☉ (FLAME), each in its cell of
+  ``GIANT_CELLS`` (G × BP − RP × |b|; a star may sit in a G cell and a colour cell both), their transits with a finite
+  positive flux and error outside the common windows, at least ``min_transits``; per star y = F/median(F) − 1, minus
+  instrument I's drift, σ = σ_F/median(F), and its pairs at lags ≥ ``min_lag`` (``star_pairs_v3``: a giant's own
+  signal has decorrelated by 3 d and adds a constant that j takes), at most ``per_cell`` stars per cell and half.
+  Writes ``pairs_<i>.npz`` (float32 columns, with each pair's cell, half and star) and ``summary_<i>.json`` last.
+* ``noise-v3-giants --from-stage S --from-count N``: index i takes cell i of ``GIANT_CELLS`` from the N pair files,
+  and fits, checks and bootstraps it as ``noise-v3-quiet`` does a bin (no v1 comparison). Writes ``cell_<i>.json``.
+
+Symbols: ``noise_parts``'s; m, ``evolved_margin`` [mag]; M_MS, the rough main sequence's absolute magnitude at colour
+c = BP − RP; b, the galactic latitude [deg].
+
+Reference: the DR4 book (notes/dr4_book), "The slow term in the giants"; design giants_noise_v2.md, "The refit v3".
+"""
+from __future__ import annotations
+
+import json
+import time
+from pathlib import Path
+
+import numpy as np
+
+from ..observations.common_dimming import CURRENT_WINDOWS
+from ..validation.held_out_sky import HELD_OUT
+from .registry import task
+
+MAX_COLOUR = 1.8
+MIN_COLOUR = -10.0
+EVOLVED_MARGIN = 1.0                 # [mag] above the rough main sequence
+MIN_PARALLAX_SNR = 5.0
+R_RANGE = "10.8,11.6"                # G: the G ≈ 11 feature, where κ_r is the main model's
+SIGMA_EDGES_Q = (0.25, 0.5, 0.75)    # the held-out check's σ quartiles
+INJECT_TRUTH = {"s": 1.1, "j": 3e-4, "kappa_w": 4e-4, "ell_w": 25.0, "drift": 1e-10, "tau_o": 2e-4, "nu": 1e9,
+                "white_big": 1e-3, "kappa_r": 1e-3, "ell_r": 3.0}     # relative flux; D: 0.2 ppt² per 1000 d
+GIANT_CELLS = (                      # (G lo, hi, BP − RP lo, hi, |b| lo, hi)
+    (9.0, 10.8, 1.0, 1.6, 0, 90), (10.8, 11.0, 1.0, 1.6, 0, 90), (11.0, 11.25, 1.0, 1.6, 0, 90),
+    (11.25, 11.6, 1.0, 1.6, 0, 90), (11.6, 12.0, 1.0, 1.6, 0, 90), (12.0, 12.5, 1.0, 1.6, 0, 90),
+    (12.5, 12.9, 1.0, 1.6, 0, 90), (12.9, 13.0, 1.0, 1.6, 0, 90),
+    (11.6, 12.9, 1.0, 1.6, 0, 10), (11.6, 12.9, 1.0, 1.6, 10, 90),
+    (11.6, 12.9, 1.6, 2.0, 0, 10), (11.6, 12.9, 1.6, 2.0, 10, 90),
+    (11.6, 12.9, 2.0, 2.5, 0, 10), (11.6, 12.9, 2.0, 2.5, 10, 90),
+    (11.6, 12.9, 2.5, 3.0, 0, 10), (11.6, 12.9, 2.5, 3.0, 10, 90),
+)
+COLUMNS = ("d", "v0", "lag", "p", "bi", "bj")
+
+
+def _path(ctx, p: str) -> Path:
+    return Path(p) if Path(p).is_absolute() else Path(ctx.output_root).parent / p
+
+
+def _half(sid) -> np.ndarray:
+    return ((np.asarray(sid, np.uint64) * np.uint64(2654435761) >> np.uint64(20)) & np.uint64(1)).astype(int)
+
+
+def main_sequence(colour) -> np.ndarray:
+    """The rough main sequence's M_G at BP − RP ``colour`` (module docstring)."""
+    return 4.67 + 4.1 * (np.asarray(colour, float) - 0.82)
+
+
+def evolved(G, colour, parallax, parallax_error, margin: float = EVOLVED_MARGIN) -> np.ndarray:
+    """The stars at least ``margin`` above the rough main sequence with ϖ/σ_ϖ > ``MIN_PARALLAX_SNR``."""
+    plx = np.asarray(parallax, float)
+    mg = np.asarray(G, float) + 5 * np.log10(np.clip(plx, 1e-3, None) / 100)
+    with np.errstate(invalid="ignore", divide="ignore"):
+        sure = plx / np.asarray(parallax_error, float) > MIN_PARALLAX_SNR
+    return sure & (mg < main_sequence(colour) - margin)
+
+
+def _stack(rows: list[dict], star: list) -> dict:
+    out = {k: np.concatenate([r[k] for r in rows]) if rows else np.zeros(0) for k in COLUMNS}
+    out["star"] = np.concatenate([np.full(r["d"].size, s) for r, s in zip(rows, star, strict=True)]) if rows \
+        else np.zeros(0, int)
+    return out
+
+
+def quiet_tables(epochs, flags, sources, instrument, lo, hi, b, max_colour=MAX_COLOUR, min_colour=MIN_COLOUR,
+                 margin=EVOLVED_MARGIN, hold_out_sky=HELD_OUT, max_stars=4000, per_bin=40, seed=0,
+                 windows=CURRENT_WINDOWS, inject: dict | None = None):
+    """G bin b's evolved quiet stars' pairs (module docstring), the two halves: {0: fitted, 1: held out}, each
+    ``star_pairs_v3``'s columns and ``star``; deterministic in ``seed`` + b. With ``inject`` (a v3 θ) the epochs are
+    drawn under it. Returns the bin's star count and the halves."""
+    from ..observations.common_dimming import KEPT, in_common_windows
+    from ..star_inference import noise_parts as npt
+    from ..star_inference.instrument_fit import InstrumentFit
+    from ..stars.quality_flags import binary_or_blend
+    from ..validation.held_out_sky import leave_out
+    with np.load(sources, allow_pickle=False) as q:
+        qs = np.asarray(q["source_id"], np.int64)
+        o = np.argsort(qs)
+        qs, plx, plx_e = qs[o], np.asarray(q["parallax"], float)[o], np.asarray(q["parallax_error"], float)[o]
+    with np.load(epochs, allow_pickle=False) as f:
+        sid, G, C = np.asarray(f["source_id"], np.int64), f["G"], f["bp_rp"]
+        j = np.clip(np.searchsorted(qs, sid), 0, qs.size - 1)
+        has = qs[j] == sid
+        ev = has & evolved(G, C, np.where(has, plx[j], np.nan), np.where(has, plx_e[j], np.nan), margin)
+        fl = binary_or_blend(sid, flags)
+        ok = (~leave_out(sid, hold_out_sky) & fl["matched"] & ~fl["flagged"] & ev & (G >= lo) & (G < hi)
+              & (C < max_colour) & (C >= min_colour))
+        rows = np.flatnonzero(ok)
+        y, s, m, t = (f[k][rows] for k in ("y", "sigma", "mask", "t"))
+    sid = sid[rows]
+    drift = InstrumentFit.from_npz(instrument).drift_curve()
+    rng = np.random.default_rng(seed + b)
+    halves = {0: [], 1: []}
+    for k, h in enumerate(_half(sid)):
+        if len(halves[h]) < max_stars:
+            halves[h].append(k)
+    tables = {}
+    for h, ks in halves.items():
+        rows_h, stars = [], []
+        for n_star, k in enumerate(ks):
+            mk = m[k] if windows in ("", KEPT) else m[k] & ~in_common_windows(t[k], windows)
+            if mk.sum() < 30:
+                continue
+            tt, ss = t[k][mk], s[k][mk]
+            if inject is not None:
+                o = np.argsort(tt)
+                tt, ss = tt[o], ss[o]
+                yy = npt.simulate_v3(tt, ss, inject, rng)
+            else:
+                yy = y[k][mk] - (drift(tt, np.zeros(tt.size, int)) if drift is not None else 0.0)
+            rows_h.append(npt.star_pairs_v3(tt, yy, ss, rng, per_bin=per_bin))
+            stars.append(n_star)
+        tables[h] = _stack(rows_h, stars)
+    return int(rows.size), tables
+
+
+def fit_and_check(tables: dict, with_r: bool, v1: bool) -> dict:
+    """The fits on half 0 (``v3``, ``v3r``, and v1's ``slow1`` if ``v1``) and the held-out check on half 1 (by lag;
+    by σ quartile at short and long lags); the main model is ``v3r`` if ``with_r`` else ``v3``."""
+    from ..star_inference import noise_parts as npt
+    P = tables[0]
+    parts = {"v3": npt.fit_v3(P), "v3r": npt.fit_v3(P, with_r=True)}
+    if v1:
+        parts["slow1"] = npt.fit_parts(P["d"], P["v0"], P["lag"], P["p"])
+    H = tables[1]
+    q = np.quantile(H["v0"], SIGMA_EDGES_Q) if H["v0"].size else np.zeros(3)
+    main = "v3r" if with_r else "v3"
+    models = {main: parts[main], **{k: v for k, v in parts.items() if k != main}}
+    check = npt.z_by_lag_v3(H, models, {"sigma_quartile": np.searchsorted(q, H["v0"])}) if H["d"].size else {}
+    return {"main": main, "parts": parts, "heldout": check, "sigma_quartile_edges": np.sqrt(q / 2).tolist()}
+
+
+def _bootstrap(path: Path, out: dict, P: dict, n_boot: int, seed: int, t0: float):
+    from ..star_inference import noise_parts as npt
+    rng = np.random.default_rng(seed)
+    theta = out["parts"][out["main"]]
+    draws = []
+    for _ in range(n_boot):
+        draws.append(npt.bootstrap_v3(P, P["star"], theta, rng))
+        out.update(errors=npt.spread_v3(draws), boot_draws=len(draws))
+        out["seconds"]["total"] = round(time.time() - t0, 1)
+        path.write_text(json.dumps(out, indent=1))
+
+
+def _range(text: str) -> tuple[float, float]:
+    a, b = (float(x) for x in text.split(","))
+    return a, b
+
+
+@task("noise-v3-quiet")
+def noise_v3_quiet(ctx, epochs: str = "", flags: str = "", sources: str = "", instrument: str = "",
+                   g_edges: str = "", bins: str = "", max_colour: float = MAX_COLOUR, min_colour: float = MIN_COLOUR,
+                   evolved_margin: float = EVOLVED_MARGIN, hold_out_sky: str = HELD_OUT, max_stars: int = 4000,
+                   per_bin: int = 40, n_boot: int = 8, seed: int = 0, windows: str = CURRENT_WINDOWS,
+                   r_range: str = R_RANGE, inject: bool = False, replicas: int = 2):
+    """One G bin's v3 parts from evolved quiet stars, their held-out check and bootstrap, or one injection
+    (module docstring)."""
+    from ..star_inference import noise_parts as npt
+    if not (epochs and flags and sources and instrument and g_edges):
+        raise ValueError("noise-v3-quiet needs --epochs, --flags, --sources, --instrument and --g-edges")
+    edges = [float(x) for x in g_edges.split(",")]
+    chosen = [int(b) for b in bins.split(",")] if bins else list(range(len(edges) - 1))
+    pos, rep = (ctx.index // replicas, ctx.index % replicas) if inject else (ctx.index, 0)
+    if pos >= len(chosen) or chosen[pos] >= len(edges) - 1:
+        raise ValueError(f"index {ctx.index}: bins {chosen} of {len(edges) - 1}")
+    b = chosen[pos]
+    lo, hi = edges[b], edges[b + 1]
+    rlo, rhi = _range(r_range)
+    with_r = lo >= rlo - 1e-9 and hi <= rhi + 1e-9
+    truth = {**INJECT_TRUTH, "kappa_r": INJECT_TRUTH["kappa_r"] if with_r else 0.0} if inject else None
+    t0 = time.time()
+    n_in_bin, tables = quiet_tables(_path(ctx, epochs), _path(ctx, flags), _path(ctx, sources),
+                                    _path(ctx, instrument), lo, hi, b + 1000 * rep * inject, max_colour, min_colour,
+                                    evolved_margin, hold_out_sky, max_stars, per_bin, seed, windows, truth)
+    read_s = time.time() - t0
+    ctx.output_dir.mkdir(parents=True, exist_ok=True)
+    P = tables[0]
+    if inject:
+        fit = npt.fit_v3(P, with_r=with_r)
+        out = {"bin": b, "replica": rep, "g_range": [lo, hi], "truth": truth, "fit": fit,
+               "stars_fitted": int(np.unique(P["star"]).size), "pairs_fitted": int(P["d"].size), "errors": {},
+               "boot_draws": 0, "seconds": {"read": round(read_s, 1), "total": round(time.time() - t0, 1)}}
+        path = ctx.output_dir / f"inject_{ctx.index:04d}.json"
+        path.write_text(json.dumps(out, indent=1))
+        _bootstrap(path, {**out, "main": "fit", "parts": {"fit": fit}}, P, min(n_boot, 4), seed + 200 + ctx.index,
+                   t0)
+        return {"bin": b, "replica": rep}
+    res = fit_and_check(tables, with_r, v1=True)
+    out = {"bin": b, "g_range": [lo, hi], "min_colour": min_colour, "max_colour": max_colour,
+           "evolved_margin": evolved_margin, "windows_dropped": windows, "stars_in_bin": n_in_bin,
+           "stars_fitted": int(np.unique(P["star"]).size), "pairs_fitted": int(P["d"].size),
+           "stars_held_out": int(np.unique(tables[1]["star"]).size), "pairs_held_out": int(tables[1]["d"].size),
+           **res, "errors": {}, "boot_draws": 0, "lag_edges": list(npt.LAG_EDGES),
+           "seconds": {"read": round(read_s, 1), "fit": round(time.time() - t0 - read_s, 1),
+                       "total": round(time.time() - t0, 1)}}
+    path = ctx.output_dir / f"bin_{b:04d}.json"
+    path.write_text(json.dumps(out, indent=1))
+    _bootstrap(path, out, P, n_boot, seed + 100 + b, t0)
+    return {"bin": b, "stars": out["stars_fitted"]}
+
+
+def giant_cells(g, colour, abs_b, cells=GIANT_CELLS) -> np.ndarray:
+    """[star, cell]: whether each star lies in each cell."""
+    g, colour, abs_b = (np.asarray(x, float)[:, None] for x in (g, colour, abs_b))
+    c = np.asarray(cells, float)
+    return ((g >= c[:, 0]) & (g < c[:, 1]) & (colour >= c[:, 2]) & (colour < c[:, 3]) & (abs_b >= c[:, 4])
+            & (abs_b < c[:, 5]))
+
+
+@task("noise-v3-giant-pairs")
+def noise_v3_giant_pairs(ctx, batches: str = "", n_batches: int = 0, per_task: int = 1, sources: str = "",
+                         instrument: str = "", max_lum: float = 120.0, min_transits: int = 30, min_lag: float = 3.0,
+                         per_cell: int = 150, per_bin: int = 40, seed: int = 0, windows: str = CURRENT_WINDOWS):
+    """This index's raw batches' faint-giant pairs by cell (module docstring)."""
+    from ..coordinates import galactic_latitude
+    from ..observations.common_dimming import KEPT, in_common_windows
+    from ..star_inference import noise_parts as npt
+    from ..star_inference.instrument_fit import InstrumentFit
+    if not batches or n_batches <= 0 or not sources or not instrument:
+        raise ValueError("noise-v3-giant-pairs needs --batches, --n-batches, --sources and --instrument")
+    first = ctx.index * per_task
+    if first >= n_batches:
+        raise ValueError(f"index {ctx.index} takes no batch: the stage has more tasks than ⌈{n_batches}/{per_task}⌉")
+    ctx.output_dir.mkdir(parents=True, exist_ok=True)
+    summary = ctx.output_dir / f"summary_{ctx.index:04d}.json"
+    if summary.exists():
+        return json.loads(summary.read_text())
+    with np.load(_path(ctx, sources), allow_pickle=False) as fz:
+        src = {k: np.asarray(fz[k]) for k in ("source_id", "phot_g_mean_mag", "bp_rp", "lum_flame", "ra", "dec")}
+    o = np.argsort(src["source_id"])
+    src = {k: v[o].astype(np.int64 if k == "source_id" else float) for k, v in src.items()}
+    faint = np.isfinite(src["lum_flame"]) & (src["lum_flame"] < max_lum)
+    inside = giant_cells(src["phot_g_mean_mag"], src["bp_rp"], np.abs(galactic_latitude(src["ra"], src["dec"])))
+    inside &= faint[:, None]
+    drift = InstrumentFit.from_npz(_path(ctx, instrument)).drift_curve()
+    rng = np.random.default_rng(seed + ctx.index)
+    taken = np.zeros((len(GIANT_CELLS), 2), int)
+    cols = {k: [] for k in (*COLUMNS, "cell", "half", "star")}
+    t0, read, n_star = time.time(), [], 0
+    for kb in range(first, min(first + per_task, n_batches)):
+        path = _path(ctx, batches) / f"batch_{kb:04d}.npz"
+        with np.load(path, allow_pickle=False) as fz:
+            sid, t, f, e = (np.asarray(fz[f"e_{k}"]) for k in ("source_id", "g_obs_time", "g_flux", "g_flux_error"))
+        read.append(path.name)
+        sid, t, f, e = sid.astype(np.int64), t.astype(float), f.astype(float), e.astype(float)
+        ok = np.isfinite(t) & np.isfinite(f) & np.isfinite(e) & (f > 0) & (e > 0)
+        if windows not in ("", KEPT):
+            ok &= ~in_common_windows(np.where(np.isfinite(t), t, 0.0), windows)
+        j = np.clip(np.searchsorted(src["source_id"], sid), 0, len(src["source_id"]) - 1)
+        ok &= (src["source_id"][j] == sid) & inside[j].any(1)
+        sid, t, f, e, j = sid[ok], t[ok], f[ok], e[ok], j[ok]
+        order = np.lexsort((t, sid))
+        sid, t, f, e, j = sid[order], t[order], f[order], e[order], j[order]
+        starts = np.flatnonzero(np.r_[True, sid[1:] != sid[:-1]]) if sid.size else np.zeros(0, int)
+        counts = np.diff(np.r_[starts, sid.size])
+        for a, n in zip(starts, counts, strict=True):
+            if n < min_transits:
+                continue
+            h = int(_half(sid[a:a + 1])[0])
+            cs = np.flatnonzero(inside[j[a]] & (taken[:, h] < per_cell))
+            if not cs.size:
+                continue
+            sl = slice(a, a + n)
+            med = np.median(f[sl])
+            tt, yy, ss = t[sl], f[sl] / med - 1, e[sl] / med
+            if drift is not None:
+                yy = yy - drift(tt, np.zeros(tt.size, int))
+            P = npt.star_pairs_v3(tt, yy, ss, rng, per_bin=per_bin, min_lag=min_lag)
+            for c in cs:
+                for k in COLUMNS:
+                    cols[k].append(P[k].astype(np.float32))
+                cols["cell"].append(np.full(P["d"].size, c, np.int16))
+                cols["half"].append(np.full(P["d"].size, h, np.int8))
+                cols["star"].append(np.full(P["d"].size, n_star, np.int32))
+                taken[c, h] += 1
+            n_star += 1
+    np.savez(ctx.output_dir / f"pairs_{ctx.index:04d}.npz",
+             **{k: np.concatenate(v) if v else np.zeros(0) for k, v in cols.items()}, taken=taken)
+    out = {"index": ctx.index, "batches": read, "stars": n_star, "pairs": int(sum(x.size for x in cols["d"])),
+           "taken": taken.tolist(), "seconds": round(time.time() - t0, 1)}
+    summary.write_text(json.dumps(out))
+    return out
+
+
+@task("noise-v3-giants")
+def noise_v3_giants(ctx, from_stage: str = "giant-pairs", from_count: int = 0, n_boot: int = 8, seed: int = 0,
+                    r_range: str = R_RANGE):
+    """One giant cell's v3 parts, held-out check and bootstrap (module docstring)."""
+    from ..star_inference import noise_parts as npt
+    if ctx.index >= len(GIANT_CELLS):
+        raise ValueError(f"index {ctx.index}: {len(GIANT_CELLS)} cells")
+    cell = GIANT_CELLS[ctx.index]
+    t0 = time.time()
+    src = ctx.stage_dir(from_stage)
+    parts = {0: {k: [] for k in (*COLUMNS, "star")}, 1: {k: [] for k in (*COLUMNS, "star")}}
+    offset = 0
+    for i in range(from_count):
+        with np.load(src / f"pairs_{i:04d}.npz", allow_pickle=False) as fz:
+            m = fz["cell"] == ctx.index
+            half, star = fz["half"][m], fz["star"][m].astype(np.int64) + offset
+            offset += int(fz["star"].max()) + 1 if fz["star"].size else 0
+            cols = {k: fz[k][m].astype(float) for k in COLUMNS}
+        for h in (0, 1):
+            sel = half == h
+            for k in COLUMNS:
+                parts[h][k].append(cols[k][sel])
+            parts[h]["star"].append(star[sel])
+    tables = {}
+    for h in (0, 1):
+        T = {k: np.concatenate(v) if v else np.zeros(0) for k, v in parts[h].items()}
+        _, T["star"] = np.unique(T["star"].astype(np.int64), return_inverse=True)
+        tables[h] = T
+    read_s = time.time() - t0
+    rlo, rhi = _range(r_range)
+    with_r = cell[0] >= rlo - 1e-9 and cell[1] <= rhi + 1e-9
+    res = fit_and_check(tables, with_r, v1=False)
+    P = tables[0]
+    out = {"cell": ctx.index, "g_range": list(cell[:2]), "colour_range": list(cell[2:4]), "abs_b_range": list(cell[4:]),
+           "stars_fitted": int(np.unique(P["star"]).size), "pairs_fitted": int(P["d"].size),
+           "stars_held_out": int(np.unique(tables[1]["star"]).size), "pairs_held_out": int(tables[1]["d"].size),
+           **res, "errors": {}, "boot_draws": 0, "lag_edges": list(npt.LAG_EDGES),
+           "seconds": {"read": round(read_s, 1), "fit": round(time.time() - t0 - read_s, 1),
+                       "total": round(time.time() - t0, 1)}}
+    ctx.output_dir.mkdir(parents=True, exist_ok=True)
+    path = ctx.output_dir / f"cell_{ctx.index:04d}.json"
+    path.write_text(json.dumps(out, indent=1))
+    _bootstrap(path, out, P, n_boot, seed + 100 + ctx.index, t0)
+    return {"cell": ctx.index, "stars": out["stars_fitted"]}

@@ -22,6 +22,22 @@ alone, and for the two error models the calibration is reported against (``error
 alone, Var = σ_i² + σ_j², and the renormalised errors, Var = σ_i² + σ_j² + 2 a(G)². The Student-t's z is heavy-tailed,
 so it is also judged as u = Φ⁻¹(F_ν(z)) (``gaussianised``), which is N(0, 1) under a calibrated model of either kind.
 
+**The v3 model** (2026-12-09; design ``giants_noise_v2.md``, "The refit v3"; DR4 book, "The slow term in the giants"):
+the slow part is a term of weeks and a drift that does not level off within the mission, and the G ≈ 11 transits whose
+CCDs disagree carry a correlated part of their own,
+
+    Var(y_j − y_i) = s (σ_i² + σ_j²) + 2 j² + 2 τ_o² p_× + 2 κ_W² (1 − e^{−τ/ℓ_W}) + 2 D τ
+                     + (a² + κ_r²)(b_i + b_j) − 2 κ_r² b_i b_j e^{−τ/ℓ_r} (1 − p_×),
+
+b_i = 1 for an epoch whose σ_i exceeds twice its star's median σ (``LARGE``), 0 otherwise: a large-error epoch has a
+white excess a² of its own (beyond s σ², which the normal epochs fix), and g_i = κ_r b_i is shared, with memory ℓ_r,
+by the large-error epochs of one field of view; without a, κ_r takes the white excess too (2026-12-09, G 13.25–13.5:
+κ_r = 2.3 ppt where nothing is shared). ℓ_W within ``ELL_W_RANGE``, ℓ_r within
+``ELL_R_RANGE``. ``star_pairs_v3`` keeps b_i, b_j with each pair (``min_lag``: a giant's pairs from 3 d, where its own
+signal has decorrelated and adds a constant that j takes); ``fit_v3`` (κ_r fitted or held at 0), ``bootstrap_v3``,
+``z_by_lag_v3`` (v1 and v3 θ alike, by ``pair_variance``) and ``simulate_v3`` (a star's epochs drawn under a v3 θ,
+for injections) as for v1.
+
 Symbols
 -------
 ==================  ==========  ===============================================================
@@ -36,6 +52,13 @@ code                math        meaning
 ``nu``              ν           the pairs' Student-t degrees of freedom
 ``p_cross``         p_×         the probability a pair's epochs are in different fields
 ``lag``             τ           t_j − t_i [d]
+``kappa_w``         κ_W         the weeks term's rms [relative flux] (v3)
+``ell_w``           ℓ_W         its correlation time [d], within ``ELL_W_RANGE`` (v3)
+``drift``           D           the drift's rate [relative flux² d⁻¹] (v3)
+``white_big``       a           a large-error epoch's own white excess [relative flux] (v3)
+``kappa_r``         κ_r         the large-error epochs' shared part's rms [relative flux] (v3)
+``ell_r``           ℓ_r         its correlation time [d], within ``ELL_R_RANGE`` (v3)
+``big_i``           b_i         1 for an epoch whose σ exceeds ``LARGE`` × its star's median σ (v3)
 ==================  ==========  ===============================================================
 
 Reference: the DR4 book (notes/dr4_book), "Noise against the time between epochs" and "The calibration run".
@@ -217,3 +240,162 @@ def z_by_lag(d, v0, lag, p_cross, models: dict, groups: dict | None = None) -> d
                       for span, sel in (("short", short), ("long", long_))}
         out[name] = rec
     return out
+
+
+# ---------------------------------------------------------------------------------------------------------- v3
+NAMES_V3 = ("s", "j", "kappa_w", "ell_w", "drift", "tau_o", "nu", "white_big", "kappa_r", "ell_r")
+ELL_W_RANGE = (3.0, 100.0)         # ℓ_W [d]: the giants' weeks term, 13–63 d (sxg05)
+ELL_R_RANGE = (0.3, 30.0)          # ℓ_r [d]: the G ≈ 11 bump, days
+LARGE = 2.0                        # an epoch is large-error above LARGE × its star's median σ
+
+
+def star_pairs_v3(t, y, sigma, rng, per_bin: int = 40, min_lag: float = 0.0) -> dict:
+    """One star's pairs for the v3 model: at most ``per_bin`` in each lag bin (``LAG_EDGES``) at lags ≥ ``min_lag``,
+    drawn at random; returns the difference ``d``, ``v0`` = σ_i² + σ_j², ``lag``, ``p`` (p_×) and ``bi``, ``bj``
+    (b_i, b_j)."""
+    t, y, sigma = (np.asarray(a, float) for a in (t, y, sigma))
+    o = np.argsort(t)
+    t, y, sigma = t[o], y[o], sigma[o]
+    f = fields(t)
+    big = (sigma > LARGE * np.median(sigma)).astype(float)
+    a, b = np.triu_indices(t.size, 1)
+    lag = t[b] - t[a]
+    keep = lag >= min_lag
+    a, b, lag = a[keep], b[keep], lag[keep]
+    lb = np.digitize(lag, LAG_EDGES) - 1
+    take = []
+    for k in range(len(LAG_EDGES) - 1):
+        w = np.flatnonzero(lb == k)
+        take.append(rng.choice(w, per_bin, replace=False) if w.size > per_bin else w)
+    w = np.concatenate(take)
+    a, b = a[w], b[w]
+    known = (f[a] > 0) & (f[b] > 0)
+    p = np.where(known, (f[a] != f[b]).astype(float), 0.5)
+    return {"d": y[b] - y[a], "v0": sigma[a] ** 2 + sigma[b] ** 2, "lag": lag[w], "p": p, "bi": big[a], "bj": big[b]}
+
+
+def pair_variance(theta: dict, P: dict):
+    """The pairs' variance under a v1 θ (``NAMES``: ``variance``) or a v3 θ (``NAMES_V3``: module docstring); ``P``
+    as ``star_pairs_v3``'s (``bi``, ``bj`` needed for v3 only)."""
+    if "kappa_w" not in theta:
+        return variance(theta, P["v0"], P["lag"], P["p"])
+    lag, p = P["lag"], P["p"]
+    V = (theta["s"] * P["v0"] + 2 * theta["j"] ** 2 + 2 * theta["tau_o"] ** 2 * p
+         + 2 * theta["kappa_w"] ** 2 * (1 - np.exp(-lag / theta["ell_w"])) + 2 * theta["drift"] * lag)
+    a2, k2 = theta.get("white_big", 0.0) ** 2, theta.get("kappa_r", 0.0) ** 2
+    if a2 or k2:
+        bi, bj = P["bi"], P["bj"]
+        V = V + (a2 + k2) * (bi + bj) - 2 * k2 * bi * bj * np.exp(-lag / theta.get("ell_r", 1.0)) * (1 - p)
+    return V
+
+
+def _bounded(x, lo, hi):
+    return lo + (hi - lo) / (1 + np.exp(-x))
+
+
+def _unbounded(v, lo, hi):
+    q = np.clip((v - lo) / (hi - lo), 1e-6, 1 - 1e-6)
+    return float(np.log(q / (1 - q)))
+
+
+def _unpack_v3(x, scale, with_r):
+    th = {"s": np.exp(x[0]), "j": scale * np.exp(x[1]), "kappa_w": scale * np.exp(x[2]),
+          "ell_w": _bounded(x[3], *ELL_W_RANGE), "drift": scale ** 2 * np.exp(x[4]), "tau_o": scale * np.exp(x[5]),
+          "nu": 2.0 + np.exp(x[6]), "white_big": scale * np.exp(x[7]), "kappa_r": 0.0, "ell_r": 1.0}
+    if with_r:
+        th.update(kappa_r=scale * np.exp(x[8]), ell_r=_bounded(x[9], *ELL_R_RANGE))
+    return th
+
+
+def fit_v3(P: dict, weight=None, with_r: bool = False, starts=(10.0, 30.0)) -> dict:
+    """The v3 parts' maximum composite likelihood (Student-t, as ``fit_parts``) from several starting ℓ_W [d];
+    κ_r and ℓ_r fitted if ``with_r``, else κ_r = 0. ``weight`` per pair (a bootstrap's star counts). D is per day in
+    the same units as the flux²."""
+    from scipy.optimize import minimize
+    good = np.isfinite(P["d"]) & np.isfinite(P["v0"]) & (np.asarray(P["v0"]) > 0)
+    Q = {k: np.asarray(v, float)[good] for k, v in P.items() if k != "star" and np.size(v) == good.size}
+    scale = float(np.sqrt(np.median(Q["v0"]) / 2))
+    Qn = {**Q, "d": Q["d"] / scale, "v0": Q["v0"] / scale ** 2}
+    w = np.ones(Qn["d"].size) if weight is None else np.asarray(weight, float)[good]
+
+    def nll(x):
+        th = _unpack_v3(x, 1.0, with_r)
+        return _student_nll(Qn["d"], pair_variance(th, Qn), th["nu"], w)
+
+    lo = [-2.0, -8.0, -8.0, -12.0, -16.0, -8.0, -3.0, -8.0] + ([-8.0, -12.0] if with_r else [])
+    hi = [2.0, 2.0, 2.0, 12.0, 2.0, 2.0, 7.0, 3.0] + ([2.0, 12.0] if with_r else [])
+    best = None
+    for l0 in starts:
+        for d0 in (1e-4, 1e-2):                      # D in units of the median σ² per day
+            x0 = [0.0, np.log(0.3), np.log(0.5), _unbounded(l0, *ELL_W_RANGE), np.log(d0), np.log(0.3), np.log(4.0),
+                  np.log(0.3)]
+            if with_r:
+                x0 += [np.log(0.5), _unbounded(3.0, *ELL_R_RANGE)]
+            r = minimize(nll, np.asarray(x0), method="L-BFGS-B", bounds=list(zip(lo, hi, strict=True)),
+                         options={"maxiter": 2000})
+            if best is None or r.fun < best.fun:
+                best = r
+    th = {k: float(v) for k, v in _unpack_v3(best.x, scale, with_r).items()}
+    th.update(nll=float(best.fun), converged=bool(best.success), pairs=int(Qn["d"].size), with_r=with_r)
+    return th
+
+
+def bootstrap_v3(P: dict, star, theta: dict, rng) -> dict:
+    """One v3 refit with the stars resampled (multinomial counts as pair weights), started at ``theta``'s ℓ_W."""
+    n_star = int(np.max(star)) + 1
+    counts = rng.multinomial(n_star, np.full(n_star, 1.0 / n_star))
+    return fit_v3(P, weight=counts[np.asarray(star)], with_r=bool(theta.get("with_r")), starts=(theta["ell_w"],))
+
+
+def spread_v3(draws) -> dict:
+    """Each v3 part's standard deviation over bootstrap draws."""
+    return {k: float(np.std([dr[k] for dr in draws])) for k in NAMES_V3}
+
+
+def z_by_lag_v3(P: dict, models: dict, groups: dict | None = None) -> dict:
+    """``z_by_lag`` for pairs ``P`` (``star_pairs_v3``'s) and models of either kind (``pair_variance``); the white
+    part of the first model alone as ``white``."""
+    lag = P["lag"]
+    edges = np.asarray(LAG_EDGES)
+    lb = np.digitize(lag, edges) - 1
+    short, long_ = lag < 0.3, lag > 30.0
+    first = next(iter(models.values()))
+    white = {**first, "kappa": 0.0, "kappa2": 0.0, "tau_o": 0.0, "kappa_w": 0.0, "drift": 0.0, "kappa_r": 0.0}
+    if "kappa_w" not in first:
+        white = {k: v for k, v in white.items() if k not in ("kappa_w", "drift", "kappa_r")}   # (white_big stays: white)
+    out = {}
+    for name, th in (*models.items(), ("white", white)):
+        z = P["d"] / np.sqrt(pair_variance(th, P))
+        cells = [_var_stats(z[lb == k]) for k in range(len(edges) - 1)]
+        rec = {key: [None if c is None else c[key] for c in cells] for key in ("var_z", "var_z_core", "above3")}
+        u = gaussianised(z, th.get("nu"))
+        cells = [_var_stats(u[lb == k]) for k in range(len(edges) - 1)]
+        rec["gaussianised"] = {key: [None if c is None else c[key] for c in cells]
+                               for key in ("var_z", "var_z_core", "above3")}
+        for g, label in (groups or {}).items():
+            label = np.asarray(label)
+            rec[g] = {span: [_var_stats(u[sel & (label == v)]) for v in range(int(label.max()) + 1)]
+                      for span, sel in (("short", short), ("long", long_))}
+        out[name] = rec
+    return out
+
+
+def simulate_v3(t, sigma, theta: dict, rng) -> np.ndarray:
+    """One star's epochs drawn under a v3 θ (Gaussian; ``t`` sorted): the scaled reported noise and j, an offset per
+    field of view (``fields``; an epoch without a known field in a field of its own drawn at random), the weeks term
+    as a process of covariance κ_W² e^{−|τ|/ℓ_W}, the drift as a random walk of variance 2D τ, and the large-error
+    epochs' own white excess a² b_i and shared part, κ_r² b_i b_j e^{−|τ|/ℓ_r} within a field. Pairs of the result have ``pair_variance``'s variance."""
+    t, sigma = np.asarray(t, float), np.asarray(sigma, float)
+    n = t.size
+    f = fields(t).astype(int)
+    f = np.where(f > 0, f, rng.integers(1, 3, n))
+    big = (sigma > LARGE * np.median(sigma)).astype(float)
+    tau = np.abs(t[:, None] - t[None, :])
+    same = (f[:, None] == f[None, :]).astype(float)
+    C = (theta["tau_o"] ** 2 * same + theta["kappa_w"] ** 2 * np.exp(-tau / theta["ell_w"])
+         + 2 * theta["drift"] * (np.minimum(t[:, None], t[None, :]) - t.min()))
+    if theta.get("kappa_r", 0.0):
+        C = C + theta["kappa_r"] ** 2 * np.outer(big, big) * np.exp(-tau / theta["ell_r"]) * same
+    C[np.diag_indices(n)] += theta["s"] * sigma ** 2 + theta["j"] ** 2 + theta.get("white_big", 0.0) ** 2 * big
+    L = np.linalg.cholesky(C + 1e-12 * np.eye(n))
+    return L @ rng.standard_normal(n)

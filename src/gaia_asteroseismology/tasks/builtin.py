@@ -55,6 +55,8 @@
   epochs, over the quiet stars' raw batches (study 124).
 * ``slow-excess``, ``slow-excess-merge`` (``slow_excess``): the excess beyond the reported errors by lag, over the
   pre-cut giants' raw batches, by G, colour and luminosity: the slow term from the low-luminosity giants (study 124).
+* ``noise-v3-quiet``, ``noise-v3-giant-pairs``, ``noise-v3-giants`` (``noise_v3``): the noise model's v3 parts (a
+  weeks term, a drift, the G ≈ 11 term) from evolved quiet stars and from giants below 120 L☉ (study 124's refit v3).
 
 Symbols
 -------
@@ -132,6 +134,7 @@ from . import (  # noqa: E402,F401  (registers their tasks)
     misspecification,
     new_sources,
     noise_scale,
+    noise_v3,
     pipeline,
     posterior_check,
     posterior_training,

@@ -38,6 +38,12 @@ def test_white_noise_has_no_rise_and_a_slow_term_has_two_kappa_squared():
     assert 10 < slow.half_lag(r["e"][1, 0]) < 200
 
 
+def test_subsets_spread_gaia_like_source_ids():
+    sid = (np.arange(5000, dtype=np.int64) << 35) + 4 * np.arange(5000)        # Gaia's low bits are not random
+    counts = np.bincount(task.subsets(sid), minlength=slow.SUBSETS)
+    assert counts.min() > 0.5 * counts.mean()
+
+
 def test_cells_by_g_colour_and_luminosity():
     ge, ce, le = np.array([12.0, 13.0, 14.0]), np.array([1.0, 2.0]), np.array([0.0, 50.0, 500.0])
     c = task.cells(np.array([12.5, 13.5, 13.5, 15.0]), np.array([1.5, 1.5, 1.5, 1.5]),

@@ -1,0 +1,153 @@
+"""The noise model's v3 parts (``star_inference.noise_parts``: a weeks term, a drift, the G ≈ 11 term) and their tasks
+(``tasks.noise_v3``)."""
+from __future__ import annotations
+
+import json
+
+import numpy as np
+import pytest
+
+from gaia_asteroseismology.star_inference import noise_parts as npt
+from gaia_asteroseismology.tasks import TaskContext
+from gaia_asteroseismology.tasks import noise_v3 as task
+
+TRUTH = {"s": 1.1, "j": 3e-4, "kappa_w": 6e-4, "ell_w": 25.0, "drift": 2e-10, "tau_o": 2e-4, "nu": 1e9,
+         "white_big": 1e-3, "kappa_r": 1.5e-3, "ell_r": 3.0}
+
+
+def gaia_times(rng, n=80):
+    v = np.sort(rng.uniform(1700, 3600, n // 2))
+    return np.sort(np.r_[v, v + 106.5 / 1440])                  # Gaia's visits: two fields 106.5 min apart
+
+
+def test_simulated_pairs_have_the_model_variance():
+    """``simulate_v3`` and ``pair_variance`` agree pair by pair, the large-error epochs' shared part included."""
+    rng = np.random.default_rng(1)
+    t = gaia_times(rng, 40)
+    sigma = np.full(t.size, 8e-4)
+    sigma[[3, 4, 5, 20]] = 4e-3                                  # large-error epochs, two of them one visit apart
+    draws = np.array([npt.simulate_v3(t, sigma, TRUTH, rng) for _ in range(6000)])
+    f = npt.fields(t)
+    big = (sigma > npt.LARGE * np.median(sigma)).astype(float)
+    a, b = np.array([3, 4, 3, 0, 0, 10]), np.array([4, 5, 20, 1, 39, 30])
+    known = (f[a] > 0) & (f[b] > 0)
+    P = {"v0": sigma[a] ** 2 + sigma[b] ** 2, "lag": t[b] - t[a],
+         "p": np.where(known, (f[a] != f[b]).astype(float), 0.5), "bi": big[a], "bj": big[b]}
+    emp = np.var(draws[:, b] - draws[:, a], axis=0)
+    model = npt.pair_variance(TRUTH, P)
+    sure = known                                                 # unknown fields are drawn at random: p = ½ on average
+    assert emp[sure] == pytest.approx(model[sure], rel=0.08)
+
+
+def test_fit_v3_recovers_a_known_truth():
+    rng = np.random.default_rng(2)
+    rows, star, sims = [], [], []
+    for k in range(150):
+        t = gaia_times(rng, 70)
+        sigma = np.full(t.size, 8e-4) * rng.uniform(0.9, 1.1, t.size)
+        for c in rng.uniform(1700, 3600, 6):                    # large-error epochs come in runs, as at G ≈ 11
+            sigma[np.abs(t - c) < 25] *= 4
+        y = npt.simulate_v3(t, sigma, TRUTH, rng)
+        rows.append(npt.star_pairs_v3(t, y, sigma, rng, per_bin=25))
+        star.append(k)
+        sims.append((t, sigma))
+    P = task._stack(rows, star)
+    th = npt.fit_v3(P, with_r=True)
+    assert th["kappa_w"] == pytest.approx(TRUTH["kappa_w"], rel=0.25)
+    assert th["ell_w"] == pytest.approx(TRUTH["ell_w"], rel=0.6)
+    assert th["drift"] == pytest.approx(TRUTH["drift"], rel=0.6)
+    assert th["kappa_r"] == pytest.approx(TRUTH["kappa_r"], rel=0.3)
+    assert th["s"] == pytest.approx(TRUTH["s"], rel=0.1)
+    nothing = npt.fit_v3(task._stack([npt.star_pairs_v3(r_t, npt.simulate_v3(r_t, r_s, {**TRUTH, "kappa_r": 0.0}, rng),
+                                                         r_s, rng, per_bin=25) for r_t, r_s in sims], star), with_r=True)
+    assert nothing["kappa_r"] < 0.5 * TRUTH["kappa_r"]          # a white excess of the large epochs is not κ_r
+    z = npt.z_by_lag_v3(P, {"v3r": th})
+    var_u = [v for v in z["v3r"]["gaussianised"]["var_z"] if v is not None]
+    assert np.allclose(var_u, 1, atol=0.25) and abs(np.mean(var_u) - 1) < 0.05     # bins of a few hundred pairs
+
+
+def test_min_lag_keeps_only_long_pairs():
+    rng = np.random.default_rng(3)
+    t = gaia_times(rng)
+    P = npt.star_pairs_v3(t, rng.standard_normal(t.size), np.ones(t.size), rng, min_lag=3.0)
+    assert P["lag"].min() >= 3.0 and P["d"].size > 0
+
+
+def test_evolved_stars_sit_a_magnitude_above_the_main_sequence():
+    G, c = np.array([12.0, 12.0, 12.0]), np.array([1.0, 1.0, 1.0])
+    ms = task.main_sequence(1.0)
+    plx = 100 * 10 ** ((np.array([ms - 2.0, ms - 0.5, ms - 2.0]) - G) / 5)    # M_G = G + 5 log10(ϖ / 100)
+    ev = task.evolved(G, c, plx, np.array([plx[0] / 20, plx[1] / 20, plx[2] / 2]))
+    assert ev.tolist() == [True, False, False]                  # the last: ϖ/σ_ϖ = 2
+
+
+def test_giant_cells_and_latitude():
+    from gaia_asteroseismology.coordinates import galactic_latitude
+    assert abs(galactic_latitude(266.405, -28.936)) < 0.1       # the Galactic centre
+    assert galactic_latitude(192.85948, 27.12825) == pytest.approx(90.0)
+    inside = task.giant_cells(np.array([12.2, 12.95]), np.array([1.8, 1.3]), np.array([5.0, 40.0]))
+    cells = [task.GIANT_CELLS[i] for i in np.flatnonzero(inside[0])]
+    assert cells == [(11.6, 12.9, 1.6, 2.0, 0, 10)]
+    assert [task.GIANT_CELLS[i][:2] for i in np.flatnonzero(inside[1])] == [(12.9, 13.0)]
+
+
+def test_giant_pairs_and_fit_tasks(tmp_path):
+    from gaia_asteroseismology.star_inference.instrument_fit import InstrumentFit
+    rng = np.random.default_rng(4)
+    cols = {k: [] for k in ("source_id", "g_obs_time", "g_flux", "g_flux_error")}
+    n_stars = 60
+    for s in range(n_stars):
+        t = gaia_times(rng, 70)
+        sigma = np.full(t.size, 8e-4)
+        y = npt.simulate_v3(t, sigma, {**TRUTH, "kappa_r": 0.0}, rng)
+        for k, v in (("source_id", np.full(t.size, 10 ** 15 + 7919 * s)), ("g_obs_time", t),
+                     ("g_flux", 1e5 * (1 + y)), ("g_flux_error", 1e5 * sigma)):
+            cols[k].append(v)
+    (tmp_path / "list").mkdir()
+    np.savez(tmp_path / "list" / "batch_0000.npz", **{f"e_{k}": np.concatenate(v) for k, v in cols.items()})
+    ids = 10 ** 15 + 7919 * np.arange(n_stars)
+    np.savez(tmp_path / "precut.npz", source_id=ids, phot_g_mean_mag=np.full(n_stars, 12.2),
+             bp_rp=np.full(n_stars, 1.3), lum_flame=np.r_[np.full(n_stars - 5, 45.0), np.full(5, 400.0)],
+             ra=np.full(n_stars, 266.405), dec=np.full(n_stars, -28.936))
+    InstrumentFit(g_edges=np.array([8.0, 13.0]), colour_edges=np.array([0.5, 6.0]), j0=np.full((1, 1), 7e-4),
+                  j0_error=np.full((1, 1), 0.1), eps=np.full((1, 1), 0.01),
+                  n_bin=np.full((1, 1), 100)).to_npz(tmp_path / "instrument.npz")
+    out = tmp_path / "run"
+    s = task.noise_v3_giant_pairs(TaskContext("r", "giant-pairs", 0, 1, out), batches=str(tmp_path / "list"),
+                                  n_batches=1, per_task=1, sources=str(tmp_path / "precut.npz"),
+                                  instrument=str(tmp_path / "instrument.npz"), windows="kept")
+    assert s["stars"] == n_stars - 5                             # the five above 120 L☉ left out
+    cell = task.GIANT_CELLS.index((12.0, 12.5, 1.0, 1.6, 0, 90))
+    assert sum(s["taken"][cell]) == n_stars - 5
+    with np.load(out / "giant-pairs" / "pairs_0000.npz") as f:
+        assert f["lag"].min() >= 3.0
+    r = task.noise_v3_giants(TaskContext("r", "giants", cell, 1, out), from_stage="giant-pairs", from_count=1,
+                             n_boot=1)
+    assert r["stars"] > 15
+    res = json.loads((out / "giants" / f"cell_{cell:04d}.json").read_text())
+    assert res["main"] == "v3" and res["boot_draws"] == 1
+    assert res["parts"]["v3"]["kappa_w"] == pytest.approx(TRUTH["kappa_w"], rel=0.5)
+
+
+def test_study_124_refit_v3_run_is_wired_as_planned(monkeypatch):
+    import importlib.util
+    from pathlib import Path
+
+    from gaia_asteroseismology.tasks import validate_run
+    monkeypatch.setenv("STUDY124_RUN", "noise-refit-v3")
+    spec = importlib.util.spec_from_file_location("s124", Path(__file__).parent.parent / "studies" /
+                                                  "124_giants_white_noise.py")
+    s124 = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(s124)
+    run = s124.run()
+    st = {s.name: s for s in run.stages}
+    assert run.name == "dr4-noise-refit-v2"
+    assert list(st) == ["quiet", "quiet-blue", "quiet-mid", "quiet-red", "quiet-inject", "giant-pairs", "giants"]
+    assert st["quiet"].count == 10 and st["quiet-inject"].count == 20 and st["giants"].count == len(task.GIANT_CELLS)
+    assert st["giant-pairs"].count * st["giant-pairs"].config["per_task"] == 256
+    assert st["giants"].depends_on == ("giant-pairs",)
+    assert st["giants"].config["from_count"] == st["giant-pairs"].count
+    for s in run.stages:
+        assert s.resources["partition"] == "genx" and s.resources["cpus_per_task"] == 1
+    assert sum(s.count for s in run.stages) == 84 and len(run.stages) <= 50
+    validate_run(run)

@@ -54,10 +54,15 @@ Usage:
     gaia-seismo-jobs submit dr4-transit-flags-v0 --context --resources
     STUDY124_RUN=slow-excess gaia-seismo-jobs plan studies/124_giants_white_noise.py --machine rusty  # giants' slow term
     gaia-seismo-jobs submit dr4-slow-excess-v0 --context --resources
+    STUDY124_RUN=slow-excess-v1 gaia-seismo-jobs plan studies/124_giants_white_noise.py --machine rusty  # its errors
+    gaia-seismo-jobs submit dr4-slow-excess-v1 --context --resources
+    STUDY124_RUN=noise-refit-v3 gaia-seismo-jobs plan studies/124_giants_white_noise.py --machine rusty  # refit v3
+    gaia-seismo-jobs submit dr4-noise-refit-v2 --context --resources
     GAIA_SEISMO_ROOT=~/ceph/gaia-seismo python studies/124_giants_white_noise.py ccd-sample-fetch --part 0 --parts 2
                                                        # login node, tmux; and part 1 (inputs: the runs on ceph)
     python studies/124_giants_white_noise.py transit-flags-figures    # tfl01-tfl03 from dr4-transit-flags-v0
     python studies/124_giants_white_noise.py slow-term-tests          # stt01-stt04: the slow term's origin
+    python studies/124_giants_white_noise.py slow-excess-figures      # sxg01-sxg04 from dr4-slow-excess-v0
     python studies/124_giants_white_noise.py noise-scale-figures      # nsc01, nsc02 from dr4-noise-scale-v0
     python studies/124_giants_white_noise.py noise-model-figures      # nsc04, nsc05: the forms compared
     python studies/124_giants_white_noise.py six-hour                 # nsc06: each field's scale from the 6 h pairs
@@ -92,6 +97,22 @@ flag and transit id, so that the noise can be fitted within each star (is σ inf
 noise follow the scan angle, the field, the CCD row or the flags?), the star's own signal set apart by the lag. Two
 genx jobs: ``short-lag`` (32 tasks, 1 CPU, 8 GB, 1.5 h) and ``summary`` (1 task, 16 GB, 2 h; the table without the
 held-out sky, a check against giants-v1's); worst 50 CPU-hours. On ceph ~2.6 GB in 32 shards plus two small files.
+
+**The transit flags** (``transit_flags_run``, ``STUDY124_RUN=transit-flags``, ``dr4-transit-flags-v0``; DR4 book, "The
+transit flags over every star"): does any DR4 per-transit flag mark the large-error epochs of the G ≈ 11 feature? Over
+every quiet star's and every pre-cut giant's raw batches, by G in 0.1 mag, each flag bit's share in large-error and
+normal transits, their mean flux deviation, and their runs. 4 genx jobs: 2 × 16 tasks of 16 batches, 2 merges.
+
+**The slow term in the giants** (``slow_excess_run``, ``STUDY124_RUN=slow-excess``, ``dr4-slow-excess-v0``; v1,
+``STUDY124_RUN=slow-excess-v1``, ``dr4-slow-excess-v1``, the same with the jackknife subsets fixed, for its errors; DR4
+book, "The slow term in the giants"): the excess beyond the reported errors by lag over every pre-cut giant, by G,
+colour and FLAME luminosity, with the scan-angle difference: where the stars' own signal takes over and where the slow
+term is the instrument's. 2 genx jobs: ``giants`` (32 tasks of 8 batches) and ``giants-merge``.
+
+**The noise refit v3** (``noise_refit_v3_run``, ``STUDY124_RUN=noise-refit-v3``, ``dr4-noise-refit-v2``; design
+``giants_noise_v2.md``, "The refit v3"): the slow part as a term of weeks and a drift, the G ≈ 11 epochs' own white
+excess and shared part, fitted on evolved quiet stars (10 G bins, a colour check, injections) and on giants below
+120 L☉ (pairs ≥ 3 d, 16 cells by G, colour and latitude). 7 genx jobs, 84 tasks (stages in the function's docstring).
 """
 from __future__ import annotations
 
@@ -160,6 +181,10 @@ def run(local: bool = False):
         return slow_excess_run(local)
     if os.environ.get("STUDY124_RUN") == "noise-refit":
         return noise_refit_run(local)
+    if os.environ.get("STUDY124_RUN") == "slow-excess-v1":
+        return slow_excess_run(local, SLOW_EXCESS_V1)
+    if os.environ.get("STUDY124_RUN") == "noise-refit-v3":
+        return noise_refit_v3_run(local)
     if os.environ.get("STUDY124_RUN") == "noise-parts-quiet":
         return noise_parts_quiet_run()
     if os.environ.get("STUDY124_RUN") == "noise-parts-rerun":
@@ -1645,11 +1670,12 @@ def slow_term_figures(write: bool = True, res: dict | None = None) -> dict:
 
 SLOW_EXCESS = "dr4-slow-excess-v0"     # the slow term in the pre-cut giants by luminosity (2026-12-09)
 SCAN_LAW = "dr4-mirror-late-v0/scan-law/scan_law.npz"
+SLOW_EXCESS_V1 = "dr4-slow-excess-v1"  # the same with the jackknife subsets fixed (``subsets``): its errors
 SLOW_EXCESS_TASKS = 32                  # 32 tasks of 8 list batches
 SLOW_EXCESS_MEM, SLOW_EXCESS_TIME = "4G", "00:45:00"     # laptop: a list batch in 12 s, 1.6 GB peak
 
 
-def slow_excess_run(local: bool = False):
+def slow_excess_run(local: bool = False, name: str = SLOW_EXCESS):
     """The slow term measured in the pre-cut giants (``SLOW_EXCESS``; ``STUDY124_RUN=slow-excess``; Alexandre,
     2026-12-09: "Can we measure the slow term from the giants", then "Yes, build it"; ``tasks.slow_excess``; DR4 book,
     "Where the slow term comes from"). The luminous T1 giants' own signal swamps the slow term, but a red-clump or
@@ -1682,11 +1708,308 @@ def slow_excess_run(local: bool = False):
     small = {} if local else {**res, "mem": "4G", "time": "00:15:00"}
     cfg = {"batches": TRANSIT_BATCHES["list"], "n_batches": 1 if local else TRANSIT_FLAG_BATCHES, "per_task": per,
            "sources": PRECUT_IDS, "scan_law": SCAN_LAW}
-    return Run(SLOW_EXCESS, (
+    return Run(name, (
         Stage("giants", "slow-excess", cfg, count=n, resources=res),
         Stage("giants-merge", "slow-excess-merge", {"from_stage": "giants", "from_count": n}, resources=small,
               depends_on=("giants",)),
     ), description="Study 124: the slow term in the pre-cut giants, by G, colour and luminosity")
+
+
+NOISE_REFIT_V3 = "dr4-noise-refit-v2"     # the refit v3: a weeks term and a drift, the G ≈ 11 term (2026-12-09)
+V3_G = "9.5,10.8,11.0,11.25,11.6,12.0,12.5,12.9,13.0,13.25,13.5"   # no bin straddles 13 or the G ≈ 11 feature
+V3_COLOUR_G = "11.6,12.9,13.5"            # the colour check's G bins: clean of the feature and of the step
+V3_REPLICAS = 2                           # injections per G bin
+V3_QUIET_MEM, V3_QUIET_TIME = "4G", "02:00:00"     # laptop: G 13.25–13.5, 4 000 stars, 9.8 × 10⁵ pairs: 195 s for the
+                                                   # three fits, 21 s a bootstrap draw, 2.4 GB peak (two bins)
+V3_INJECT_TIME = "01:00:00"
+V3_PAIRS_MEM, V3_PAIRS_TIME = "4G", "00:45:00"     # a list-sized batch in < 1 s of work, 0.8 GB; reading dominates
+V3_GIANTS_MEM, V3_GIANTS_TIME = "6G", "02:00:00"   # 32 pair files (~30 MB each), two fits and 8 draws
+
+
+def noise_refit_v3_run(local: bool = False):
+    """The noise model's refit v3 (``NOISE_REFIT_V3``; ``STUDY124_RUN=noise-refit-v3``; Alexandre, 2026-12-09: "let's
+    plan the noise refit again", then "Yes, build it"; design ``giants_noise_v2.md``, "The refit v3"; DR4 book, "The slow
+    term in the giants"). The slow part is a term of weeks and a drift (the giants' excess, sxg05), not v1's
+    exponential; the G ≈ 11 transits carry a white excess of their own and maybe a shared part; dwarfs' activity is
+    left out by fitting evolved stars only. Every stage is ``tasks.noise_v3``:
+
+    ==============  ======================  =================================================================
+    stage           task                    what it does
+    ==============  ======================  =================================================================
+    quiet           noise-v3-quiet          10 G bins (``V3_G``) of evolved quiet stars: v3, v3 with κ_r, and
+                                            v1's one slow term; held-out z by lag; the main model bootstrapped
+    quiet-blue/     noise-v3-quiet          the colour check: 2 G bins (``V3_COLOUR_G``) each, BP − RP < 1.0,
+    -mid/-red                               1.0–1.3, 1.3–1.8
+    quiet-inject    noise-v3-quiet          10 bins × 2 replicas drawn under a known v3 truth at the stars' own
+                                            times and errors: the fit's recovery
+    giant-pairs     noise-v3-giant-pairs    the list's 256 raw batches, 32 tasks of 8: giants below 120 L☉ by
+                                            cell (8 G bins at BP − RP 1.0–1.6; 4 colours × 2 latitudes at G
+                                            11.6–12.9), their pairs at lags ≥ 3 d, the drift removed
+    giants          noise-v3-giants         16 cells: the same fits and check (after giant-pairs)
+    ==============  ======================  =================================================================
+
+    7 genx jobs, 84 tasks of 1 core: quiet 10 + 6 (4 GB, 2 h; laptop 4 min a bin, the cluster 4–5× slower), injections
+    20 (4 GB, 1 h), pairs 32 (4 GB, 45 min), giants 16 (6 GB, 2 h). Worst 108 core-hours, expected ~25; 50 at once,
+    ~1 h of wall time. On ceph: 32 pair files (~30 MB each, ~1 GB) and ~80 small JSON. **Read** (fixed before the data):
+    held-out var u within 0.9–1.1 at every lag in every bin but G 10.8–11.6, for v3 against v1; ℓ_W within two bootstrap
+    errors across G 9.5–12.9 and again across 12.9–13.5; D smooth in G; κ_r consistent with 0 outside G 10.8–11.6;
+    evolved quiet stars and faint giants agree on κ_W, ℓ_W, D at the same G; the colour bins agree on the quiet side;
+    the giants' red cells by latitude (crowding against chromatic calibration); injections recovered within two errors.
+    Known before the run (laptop, G 11.25–11.6): no form of the G ≈ 11 term tried (the large-error epochs' shared part,
+    a days term on every epoch, within or across fields) brings held-out var u under 1.18 at 0.3–3 d: likely a subset
+    of stars; the per-CCD sample is to tell."""
+    from gaia_asteroseismology.tasks import Run, Stage
+    genx = (lambda mem, time: {}) if local else (lambda mem, time: {**RES["summary"], "mem": mem, "time": time})
+    small = {"max_stars": 300, "n_boot": 1} if local else {}
+    quiet = {"epochs": QUIET_IDS, "flags": f"{QUIET_FLAGS}/merge", "sources": QUIET_SOURCES,
+             "instrument": REFIT_INSTRUMENT, "windows": "dr4-w1", **small}
+    n_g, n_c = len(V3_G.split(",")) - 1, len(V3_COLOUR_G.split(",")) - 1
+    n_pairs = 1 if local else SLOW_EXCESS_TASKS
+    per = 1 if local else -(-TRANSIT_FLAG_BATCHES // n_pairs)
+    from gaia_asteroseismology.tasks.noise_v3 import GIANT_CELLS
+    return Run(NOISE_REFIT_V3, (
+        Stage("quiet", "noise-v3-quiet", {**quiet, "g_edges": V3_G}, count=1 if local else n_g,
+              resources=genx(V3_QUIET_MEM, V3_QUIET_TIME)),
+        *(Stage(f"quiet-{tag}", "noise-v3-quiet", {**quiet, "g_edges": V3_COLOUR_G, "min_colour": lo, "max_colour": hi},
+                count=1 if local else n_c, resources=genx(V3_QUIET_MEM, V3_QUIET_TIME))
+          for tag, lo, hi in COLOUR_SPLIT),
+        Stage("quiet-inject", "noise-v3-quiet", {**quiet, "g_edges": V3_G, "inject": True, "replicas": V3_REPLICAS},
+              count=1 if local else n_g * V3_REPLICAS, resources=genx(V3_QUIET_MEM, V3_INJECT_TIME)),
+        Stage("giant-pairs", "noise-v3-giant-pairs",
+              {"batches": TRANSIT_BATCHES["list"], "n_batches": 1 if local else TRANSIT_FLAG_BATCHES, "per_task": per,
+               "sources": PRECUT_IDS, "instrument": REFIT_INSTRUMENT, "windows": "dr4-w1"},
+              count=n_pairs, resources=genx(V3_PAIRS_MEM, V3_PAIRS_TIME)),
+        Stage("giants", "noise-v3-giants", {"from_stage": "giant-pairs", "from_count": n_pairs,
+                                            **({"n_boot": 1} if local else {})},
+              count=1 if local else len(GIANT_CELLS), resources=genx(V3_GIANTS_MEM, V3_GIANTS_TIME),
+              depends_on=("giant-pairs",)),
+    ), description="Study 124: the noise refit v3: a weeks term and a drift, the G ~ 11 term, from evolved quiet stars "
+                   "and faint giants, with injections and a colour and latitude check")
+
+
+def slow_excess_load(root=None) -> dict:
+    """``dr4-slow-excess-v0``'s merged sums (``giants-merge/sums.npz``) as a dict."""
+    root = Path(root) if root else support.DATA / "runs" / SLOW_EXCESS
+    return dict(np.load(root / "giants-merge" / "sums.npz"))
+
+
+def slow_excess_cells(S: dict, g=(0, 99), colour=(0, 99), lum=None, by_psi: bool = False):
+    """The excess (``observations.slow_excess.excess``) of the cells in a G range, a colour range and the luminosity bins
+    ``lum`` (indices; None: all), summed; with every Δψ together unless ``by_psi``. Returns it and the stars."""
+    ge, ce, le = S["g_edges"], S["colour_edges"], S["lum_edges"]
+    shape = (len(ge) - 1, len(ce) - 1, len(le))
+    gi = (ge[:-1] >= g[0] - 1e-9) & (ge[1:] <= g[1] + 1e-9)
+    ci = (ce[:-1] >= colour[0] - 1e-9) & (ce[1:] <= colour[1] + 1e-9)
+    li = np.zeros(shape[2], bool)
+    li[list(range(shape[2])) if lum is None else lum] = True
+    m = np.zeros(shape, bool)
+    m[np.ix_(gi, ci, li)] = True
+    m = m.ravel()
+    acc = {k: S[k][:, m].sum(1, keepdims=True) for k in ("sum", "n", "pairs")}
+    if not by_psi:
+        acc = {k: v.sum(2, keepdims=True) for k, v in acc.items()}
+    return slow.excess(acc), int(S["stars"][m].sum())
+
+
+def _days_rise(e) -> float:
+    """The rise of the excess from 3–10 d to 300–2100 d [ppt²]: the slow part after a star's own fast signal (hours) has
+    decorrelated."""
+    return float(np.mean(e[8:10]) - e[4])
+
+
+SX_GOOD_G = (11.6, 12.75)            # G away from the G ≈ 11 feature and the window step
+SX_LOW_LUM = [0, 1, 2, 3]            # luminosity bins below 120 L☉
+SX_TERMS_G = ((9.0, 10.0), (10.0, 10.8), (10.8, 11.0), (11.0, 11.25), (11.6, 12.0), (12.0, 12.5), (12.5, 12.75),
+              (12.75, 12.9), (12.9, 13.0))   # the run's G bins for the two-term fit, the G ≈ 11.25–11.6 bump left out
+
+
+def slow_two_terms(e) -> dict:
+    """The slow part of an excess curve (lag bins from 3–10 d on, after a giant's own fast signal), fitted by least
+    squares as c + 2 D τ + 2 κ_W² (1 − e^{−τ/ℓ_W}): a term of weeks and a drift that grows with the lag and does not
+    level off within the mission (an exponential's ℓ runs to its bound there). Unweighted (the v0 run's errors are
+    void). Returns c, D [ppt² d⁻¹], κ_W [ppt], ℓ_W [d] and the rms residual [ppt²]."""
+    from scipy.optimize import least_squares
+    lag = np.sqrt(slow.LAG_EDGES[1:] * slow.LAG_EDGES[:-1])[4:]
+    y = np.asarray(e)[4:]
+
+    def model(p, x):
+        return p[0] + 2 * p[1] * x + 2 * p[2] ** 2 * (1 - np.exp(-x / p[3]))
+    r = least_squares(lambda p: model(p, lag) - y, [y[0], 1e-4, 0.3, 15.0], bounds=([-5, 0, 0, 1], [5, 0.01, 5, 100]))
+    return {"c": r.x[0], "D": r.x[1], "kappa_w": r.x[2], "ell_w": r.x[3], "rms": float(np.sqrt(np.mean(r.fun ** 2))),
+            "model": lambda x: model(r.x, x)}
+
+
+def slow_excess_figures(write: bool = True, root=None) -> dict:
+    """The slow term in the pre-cut giants (``dr4-slow-excess-v0``; DR4 book, "The slow term in the giants"),
+    preliminary: the run's jackknife errors are void (every star in one subset), the means are not. sxg01: the excess
+    against lag by luminosity. sxg02: maps over luminosity × colour of the star's own fast signal (the rise from hours
+    to 3–10 d) and of the slow rise after it (3–10 d to years), with the instrument's level marked. sxg03: κ from the
+    giants below 120 L☉ by G against the evolved quiet stars', and the G ≈ 11 bump. sxg04: κ by colour, giants below
+    120 L☉ and the quiet subgiants. Numbers ``sxg``."""
+    import matplotlib.pyplot as plt
+    from matplotlib.colors import LogNorm
+    from matplotlib.ticker import FormatStrFormatter, NullFormatter
+    S = slow_excess_load(root)
+    ge, ce, le = S["g_edges"], S["colour_edges"], S["lum_edges"]
+    lag = np.sqrt(slow.LAG_EDGES[1:] * slow.LAG_EDGES[:-1])
+    r, _ = slow_excess_cells(S, SX_GOOD_G, (1.0, 1.6), SX_LOW_LUM)
+    kappa_inst = np.sqrt(_days_rise(r["e"][0, 0]) / 2)          # the instrument's level: low-luminosity, blue giants
+    num = json.loads((support.DATA / "numbers.json").read_text())   # section 2.18's quiet stars (``slow_term_figures``)
+    quiet_g = (0.5 * (SLOW_G_EDGES[1:] + SLOW_G_EDGES[:-1]), [float(num[f"sttKappa{w}"]) for w in "ABCDEFGHI"])
+    quiet_c = (0.5 * (SLOW_COLOURS[1:] + SLOW_COLOURS[:-1]),
+               [float(num[f"sttClassB{w}Subgiant"]) for w in "ABCD"])
+    lum_lab = [f"{le[i]:g}--{le[i + 1]:g}" for i in range(len(le) - 1)]
+    lum_lab[-1] = f"$>${le[-2]:g}"
+    nums = {}
+    with ps.style():
+        # sxg01: the excess against lag by luminosity
+        fig, ax = plt.subplots(figsize=(0.7 * ps.WIDTH, 3.4))
+        cols = plt.cm.viridis(np.linspace(0, 0.9, 6))
+        for c, li in zip(cols, (0, 2, 3, 4, 5, 7), strict=True):
+            r, n = slow_excess_cells(S, SX_GOOD_G, (1.0, 1.4), [li])
+            ax.plot(lag, r["e"][0, 0], "o-", ms=3, color=c, label=f"{lum_lab[li]} L$_\\odot$")
+        ax.set_xscale("log")
+        ax.set_yscale("log")
+        ax.set_xlabel("Time between the two epochs [d]")
+        ax.set_ylabel("Excess beyond the errors [ppt$^2$]")
+        ax.yaxis.set_major_formatter(FormatStrFormatter("%g"))
+        ax.yaxis.set_minor_formatter(NullFormatter())
+        ax.set_yticks([0.4, 0.6, 1, 2, 4, 6])
+        ax.set_title(f"Giants, $G$ {SX_GOOD_G[0]}--{SX_GOOD_G[1]}, $BP-RP$ 1.0--1.4", fontsize=10)
+        ax.legend(frameon=False, fontsize=8, title="luminosity", title_fontsize=8)
+        ps.save(fig, "sxg01_excess_by_luminosity.pdf", write)
+        # sxg02: maps over luminosity × colour
+        nl, nc = len(le) - 1, len(ce) - 1
+        fast, slow_m, stars = (np.full((nl, nc), np.nan) for _ in range(3))
+        for li in range(nl):
+            for ci in range(nc):
+                r, n = slow_excess_cells(S, SX_GOOD_G, (ce[ci], ce[ci + 1]), [li])
+                stars[li, ci] = n
+                if n >= 300:
+                    e = r["e"][0, 0]
+                    fast[li, ci] = max(e[4] - e[0], 1e-2)
+                    slow_m[li, ci] = max(_days_rise(e), 1e-2)
+        fig, axes = plt.subplots(1, 2, figsize=(ps.WIDTH, 3.6), sharey=True)
+        for ax, z, title in ((axes[0], fast, "Own fast signal: hours to 3--10 d"),
+                             (axes[1], slow_m, "Slow rise: 3--10 d to years")):
+            im = ax.pcolormesh(np.arange(nc + 1), np.arange(nl + 1), z, norm=LogNorm(0.05, 20), cmap="magma")
+            ax.set_xticks(np.arange(nc + 1), [f"{x:g}" for x in ce], fontsize=7, rotation=90)
+            ax.set_xlabel("$BP-RP$ [mag]")
+            ax.set_title(title, fontsize=9)
+            fig.colorbar(im, ax=ax, label="[ppt$^2$]", shrink=0.9)
+        inst = np.abs(slow_m - 2 * kappa_inst ** 2) < 0.4 * 2 * kappa_inst ** 2      # within 40 % of it
+        for li in range(nl):
+            for ci in range(nc):
+                if inst[li, ci]:
+                    axes[1].add_patch(plt.Rectangle((ci, li), 1, 1, fill=False, ec="cyan", lw=1.5))
+        axes[0].set_yticks(np.arange(nl + 1), [f"{x:g}" for x in le[:-1]] + [""], fontsize=7)
+        axes[0].set_ylabel("Luminosity [L$_\\odot$]")
+        ps.save(fig, "sxg02_who_dominates.pdf", write)
+        # sxg03: κ by G, giants below 120 L☉ and the evolved quiet stars; the G ≈ 11 bump
+        fig, axes = plt.subplots(1, 2, figsize=(ps.WIDTH, 3.1))
+        gm, kap = [], []
+        for a, b in zip(ge[:-1], ge[1:], strict=True):
+            if a >= 13.0:
+                break
+            r, n = slow_excess_cells(S, (a, b), (1.0, 1.6), SX_LOW_LUM)
+            gm.append(0.5 * (a + b))
+            kap.append(np.sqrt(max(_days_rise(r["e"][0, 0]), 0) / 2))
+        axes[0].plot(gm, kap, "o-", ms=4, color=ps.COLOURS[3], label="giants $<$120 L$_\\odot$")
+        axes[0].plot(quiet_g[0], quiet_g[1], "s--", ms=4, color=ps.COLOURS[0], label="quiet stars (2.18)")
+        axes[0].axvline(13.0, color="k", lw=0.8, ls=":")
+        axes[0].axvspan(10.8, 11.6, color="0.9", zorder=0)
+        axes[0].set_xlabel("$G$ [mag]")
+        axes[0].set_ylabel("Slow term $\\kappa$ [ppt]")
+        axes[0].legend(frameon=False, fontsize=8)
+        for (g, c, lab) in (((11.25, 11.6), ps.COLOURS[3], "$G$ 11.25--11.6"),
+                            ((12.0, 12.5), ps.COLOURS[0], "$G$ 12.0--12.5")):
+            r, n = slow_excess_cells(S, g, (1.0, 1.6), SX_LOW_LUM)
+            axes[1].plot(lag, r["e"][0, 0], "o-", ms=3, color=c, label=lab)
+        axes[1].set_xscale("log")
+        axes[1].set_xlabel("Time between the two epochs [d]")
+        axes[1].set_ylabel("Excess beyond the errors [ppt$^2$]")
+        axes[1].legend(frameon=False, fontsize=8)
+        ps.save(fig, "sxg03_giants_by_g.pdf", write)
+        # sxg04: κ by colour
+        fig, ax = plt.subplots(figsize=(0.62 * ps.WIDTH, 3.1))
+        cm_, kc = [], []
+        for a, b in zip(ce[:-1], ce[1:], strict=True):
+            r, n = slow_excess_cells(S, SX_GOOD_G, (a, b), SX_LOW_LUM)
+            if n < 300:
+                continue
+            cm_.append(0.5 * (a + b))
+            kc.append(np.sqrt(max(_days_rise(r["e"][0, 0]), 0) / 2))
+        ax.plot(cm_, kc, "o-", ms=4, color=ps.COLOURS[3], label="giants $<$120 L$_\\odot$")
+        ax.plot(quiet_c[0], quiet_c[1], "s--", ms=4, color=ps.COLOURS[0], label="quiet subgiants")
+        ax.set_xlabel("$BP-RP$ [mag]")
+        ax.set_ylabel("Slow term $\\kappa$ [ppt]")
+        ax.set_title(f"$G$ {SX_GOOD_G[0]}--{SX_GOOD_G[1]}", fontsize=10)
+        ax.legend(frameon=False, fontsize=8)
+        ps.save(fig, "sxg04_giants_by_colour.pdf", write)
+        # sxg05: the two slow terms
+        fig, axes = plt.subplots(1, 2, figsize=(ps.WIDTH, 0.42 * ps.WIDTH))
+        x = np.geomspace(3, 2000, 200)
+        for (a, b), c in zip(((10.0, 10.8), (12.0, 12.5), (12.9, 13.0)), ps.COLOURS, strict=False):
+            r, _ = slow_excess_cells(S, (a, b), (1.0, 1.6), SX_LOW_LUM)
+            e = r["e"][0, 0]
+            f = slow_two_terms(e)
+            base = f["model"](lag[4])
+            axes[0].plot(lag[4:], e[4:] - base, "o", color=c, label=f"$G$ {a:g}--{b:g}")
+            axes[0].plot(x, f["model"](x) - base, "-", color=c)
+            axes[0].plot(x, 2 * f["kappa_w"] ** 2 * (np.exp(-lag[4] / f["ell_w"]) - np.exp(-x / f["ell_w"])), ":",
+                         color=c)
+        axes[0].set_xscale("log")
+        axes[0].set_xlabel("Time between the two epochs [d]")
+        axes[0].set_ylabel("Rise since 3--10 d [ppt$^2$]")
+        axes[0].legend(frameon=False, fontsize=8)
+        fits = [slow_two_terms(slow_excess_cells(S, gb, (1.0, 1.6), SX_LOW_LUM)[0]["e"][0, 0]) for gb in SX_TERMS_G]
+        gm = [0.5 * (a + b) for a, b in SX_TERMS_G]
+        axes[1].plot(gm, [f["kappa_w"] for f in fits], "o-", color=ps.COLOURS[0], label="weeks term $\\kappa_W$")
+        axes[1].plot(gm, [np.sqrt(f["D"] * 1000) for f in fits], "s--", color=ps.COLOURS[1],
+                     label="drift after 1000 d")
+        axes[1].axvspan(11.25, 11.6, color="0.9", zorder=0)
+        axes[1].set_xlabel("$G$ [mag]")
+        axes[1].set_ylabel("rms [ppt]")
+        axes[1].legend(frameon=False, fontsize=8)
+        ps.save(fig, "sxg05_two_slow_terms.pdf", write)
+    # numbers
+    nums["sxgStars"] = f"{int(S['stars'].sum()):,}".replace(",", "\\,")
+    nums["sxgKappaInstrument"] = f"{kappa_inst:.2f}"
+    nums["sxgPairsG"] = f"{S['pairs'].sum() / 1e9:.1f}"
+    for li in range(len(le) - 1):
+        r, n = slow_excess_cells(S, SX_GOOD_G, (1.0, 1.4), [li])
+        e = r["e"][0, 0]
+        w = "ABCDEFGH"[li]
+        nums[f"sxgLum{w}"] = lum_lab[li].replace("$>$", "$>$")
+        nums[f"sxgLum{w}Stars"] = f"{n:,}".replace(",", "\\,")
+        nums[f"sxgLum{w}Fast"] = f"{e[4] - e[0]:.2f}"
+        nums[f"sxgLum{w}Slow"] = f"{_days_rise(e):.2f}"
+    for (a, b), w in zip(((9.0, 10.8), (11.25, 11.6), (12.0, 12.75), (12.75, 12.9), (12.9, 13.0)),
+                         ("Bright", "Bump", "Mid", "Edge", "Step"), strict=True):
+        r, n = slow_excess_cells(S, (a, b), (1.0, 1.6), SX_LOW_LUM)
+        e = r["e"][0, 0]
+        nums[f"sxgKappa{w}"] = f"{np.sqrt(max(_days_rise(e), 0) / 2):.2f}"
+        nums[f"sxgHalf{w}"] = f"{slow.half_lag(e):.0f}"
+        if w == "Bump":
+            nums["sxgBumpDay"] = f"{e[3]:.2f}"
+            nums["sxgBumpDip"] = f"{e[5]:.2f}"
+    for (a, b), w in zip(((0.8, 1.6), (1.6, 1.8), (1.8, 2.0), (2.0, 2.5), (2.5, 3.0)),
+                         ("Blue", "RedA", "RedB", "RedC", "RedD"), strict=True):
+        r, n = slow_excess_cells(S, SX_GOOD_G, (a, b), SX_LOW_LUM)
+        nums[f"sxgColour{w}"] = f"{np.sqrt(max(_days_rise(r['e'][0, 0]), 0) / 2):.2f}"
+        nums[f"sxgColour{w}Stars"] = f"{n:,}".replace(",", "\\,")
+    r, n = slow_excess_cells(S, SX_GOOD_G, (1.0, 1.6), SX_LOW_LUM, by_psi=True)
+    for j, lab in ((8, "Years"), (9, "Long")):
+        nums[f"sxgPsiDiff{lab}"] = f"{r['e'][0, 0, j] - r['e'][0, 2, j]:+.2f}"
+    for gb, w in zip(SX_TERMS_G, "ABCDEFGHI", strict=True):
+        f = slow_two_terms(slow_excess_cells(S, gb, (1.0, 1.6), SX_LOW_LUM)[0]["e"][0, 0])
+        nums[f"sxgTerm{w}KappaW"] = f"{f['kappa_w']:.2f}"
+        nums[f"sxgTerm{w}EllW"] = f"{f['ell_w']:.0f}"
+        nums[f"sxgTerm{w}Drift"] = f"{2 * f['D'] * 1000:.2f}"
+        nums[f"sxgTerm{w}Rms"] = f"{f['rms']:.3f}"
+    if write:
+        support.replace_numbers("sxg", nums)
+    return nums
 
 
 def transit_flags_run(local: bool = False):
@@ -4448,6 +4771,8 @@ if __name__ == "__main__":
         transit_flags_figures()
     elif sys.argv[1:2] == ["slow-term-tests"]:          # stt01–04: where the slow term comes from
         slow_term_figures()
+    elif sys.argv[1:2] == ["slow-excess-figures"]:      # sxg01–04: the slow term in the giants
+        slow_excess_figures()
     elif sys.argv[1:2] == ["noise-refit-figures"]:     # nrf01–06: the noise model refitted in full, read
         print(json.dumps(noise_refit_figures(), indent=1))
     elif sys.argv[1:2] == ["noise-model-figures"]:

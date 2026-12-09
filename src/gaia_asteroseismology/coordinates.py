@@ -12,7 +12,10 @@ ICRS (α, δ) → ecliptic is a rotation by the obliquity ε about the x axis (t
     x = cos δ cos α,   y = cos δ sin α,   z = sin δ,
     û = ( x,  cos ε · y + sin ε · z,  −sin ε · y + cos ε · z ),
 
-and the inverse rotation gives (α, δ) from (λ, β). We use the IAU 1976 obliquity at J2000,
+and the inverse rotation gives (α, δ) from (λ, β). The galactic latitude from (α, δ) (``galactic_latitude``), with
+the north galactic pole at (α_P, δ_P) = (192.85948°, 27.12825°):
+
+    sin b = sin δ sin δ_P + cos δ cos δ_P cos(α − α_P). We use the IAU 1976 obliquity at J2000,
 ε = 23.4392911°. Astropy's ``BarycentricMeanEcliptic`` (IAU 2006, with the ICRS frame bias)
 differs by at most 0.04″ (2×10⁻⁷ rad), far below anything the scanning law resolves.
 
@@ -26,6 +29,7 @@ code                math        meaning
 ``l``, ``b``        l, b        galactic longitude and latitude [deg]
 ``u``               û           unit vector in ecliptic Cartesian coordinates
 ``OBLIQUITY_DEG``   ε           obliquity of the ecliptic [deg]
+``NGP_DEG``         α_P, δ_P    the north galactic pole in ICRS [deg]
 ==================  ==========  ===============================================================
 
 Reference: the model and the code (notes/model), Chapter B1, "Where and how often is a star observed?".
@@ -36,6 +40,15 @@ import numpy as np
 
 OBLIQUITY_DEG = 23.4392911
 """Obliquity of the ecliptic at J2000 (IAU 1976) [deg]."""
+NGP_DEG = (192.85948, 27.12825)
+"""The north galactic pole's (α, δ) in ICRS [deg]."""
+
+
+def galactic_latitude(ra_deg, dec_deg) -> np.ndarray:
+    """Galactic latitude b [deg] from ICRS (α, δ) [deg] (module docstring)."""
+    a, d = np.deg2rad(np.asarray(ra_deg, float)), np.deg2rad(np.asarray(dec_deg, float))
+    ap, dp = np.deg2rad(NGP_DEG)
+    return np.rad2deg(np.arcsin(np.clip(np.sin(d) * np.sin(dp) + np.cos(d) * np.cos(dp) * np.cos(a - ap), -1, 1)))
 
 
 def ecliptic_to_unit_vector(lam_deg, beta_deg) -> np.ndarray:

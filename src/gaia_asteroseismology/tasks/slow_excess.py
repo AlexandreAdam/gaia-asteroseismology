@@ -17,7 +17,7 @@ star's path through the focal plane shows too.
       s² = max(0, (1.4826 MAD(y))² − median(σ)²),
 
   enters the pair weights and the clip (module ``observations.slow_excess``); its cell (``g_edges`` × ``colour_edges`` ×
-  ``lum_edges`` and one luminosity bin more for stars without FLAME); its subset (source_id mod 16); and each transit's
+  ``lum_edges`` and one luminosity bin more for stars without FLAME); its subset (``subsets``: a hash of the source_id); and each transit's
   scan angle ψ from DR4's commanded scan law (``observations.scan_law``; ψ unset where the star is off the scan circle,
   whose pairs are left out). Writes ``sums_<i>.npz`` (the pair sums, the edges, the stars per cell) and ``summary_<i>.json``
   (written last: a task whose summary exists is done). Each task opens only its own batches and F; nothing is listed.
@@ -75,6 +75,13 @@ def cells(g, colour, lum, g_edges, colour_edges, lum_edges) -> np.ndarray:
     il = np.where(np.isfinite(lum), np.searchsorted(lum_edges, np.nan_to_num(lum), side="right") - 1, nl)
     ok = (ig >= 0) & (ig < len(g_edges) - 1) & (ic >= 0) & (ic < len(colour_edges) - 1) & (il >= 0) & (il <= nl)
     return np.where(ok, (ig * (len(colour_edges) - 1) + ic) * (nl + 1) + il, -1)
+
+
+def subsets(source_id) -> np.ndarray:
+    """Each star's jackknife subset, 0 … ``slow.SUBSETS`` − 1, by Knuth's multiplicative hash of its source_id: the
+    source_id's low bits are not random (``sid % 16`` put every star of ``dr4-slow-excess-v0`` in subset 0)."""
+    sid = np.asarray(source_id, np.uint64)
+    return ((sid * np.uint64(2654435761) >> np.uint64(20)) % np.uint64(slow.SUBSETS)).astype(np.int64)
 
 
 def scan_angles(law, t, u) -> np.ndarray:
@@ -140,7 +147,7 @@ def accumulate(acc: dict, stars: np.ndarray, cols: dict, src: dict, law, edges, 
             sig[r] = max(0.0, mad ** 2 - np.median(s) ** 2)
             P[r, :n] = scan_angles(law, t[sl], np.repeat(u_star[k][None], n, 0))
         P[~M] = np.nan
-        slow.pair_sums(acc, T, Y, S, M, cell[blk], sid[starts[blk]] % slow.SUBSETS, P, sig)
+        slow.pair_sums(acc, T, Y, S, M, cell[blk], subsets(sid[starts[blk]]), P, sig)
     return int(used.sum())
 
 

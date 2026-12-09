@@ -2963,6 +2963,168 @@ power sits below about 0.01\,$\mu$Hz; above 13, at 3--4 weeks, below about 0.05\
 the giants' spectrum, where it would otherwise be read as granulation.
 \end{itemize}
 
+\section{The slow term in the giants: star or instrument? (study 124, 2026-12-09, preliminary)}\label{sec:drb_slow_giants}
+\textbf{Preliminary.} The run \texttt{dr4-slow-excess-v0} measured the excess of Section~\ref{sec:drb_slow_origin} over
+\sxgStars{} giants of the pre-cut (\sxgPairsG$\times10^9$ pairs). Its means are sound; its error bars are not (a bug put
+every star in the same jackknife subset), so no errors are shown and the run will be repeated. Nothing below should
+change much, but the error bars will say which cells are noise.
+
+\paragraph{The question.} Section~\ref{sec:drb_slow_origin} measured the slow term on quiet dwarfs and subgiants, which
+vary little themselves. In giants the same excess holds two things: the instrument's drift, which is the same for every
+star of the same $G$, and the star's own variability (granulation, oscillations, and for the most luminous, slow
+pulsation), which grows with luminosity. Where is each one?
+
+\paragraph{How to tell them apart.} Two features separate them.
+\begin{itemize}
+\item \textbf{Speed.} The instrument adds almost nothing between epochs hours apart and a day or two apart: quiet stars'
+excess hardly changes there. A star's granulation does: it decorrelates in hours to days, faster in less luminous stars.
+So the rise from hours to 3--10\,d measures the star itself. Call it the \emph{own fast signal}.
+\item \textbf{Luminosity.} The instrument does not know a star's luminosity. If the rise from 3--10\,d to years (the
+\emph{slow rise}) is the same in giants of 10 and 100\,L$_\odot$, and the same as in quiet stars, it is the instrument.
+If it grows with luminosity, it is the star.
+\end{itemize}
+
+\begin{figure}[htbp]
+\centering
+\drbFigure{0.62}{sxg01_excess_by_luminosity}
+\caption{sxg01, the excess beyond the errors against the time between the two epochs, for giants of $G$ 11.6--12.75
+and $BP-RP$ 1.0--1.4, by luminosity. The 0--20, 40--70 and 70--120\,L$_\odot$ curves run parallel above a day: the same
+slow rise, the instrument's. Above 120\,L$_\odot$ the curves climb faster and keep climbing: the stars' own slow
+variability.}\label{fig:sxg01}
+\end{figure}
+
+\paragraph{By luminosity} (sxg01; $G$ 11.6--12.75, $BP-RP$ 1.0--1.4, where the instrument is cleanest):
+\begin{center}
+\begin{tabular}{lrrr}
+\hline
+luminosity [L$_\odot$] & giants & own fast signal [ppt$^2$] & slow rise [ppt$^2$] \\
+\hline
+\sxgLumA & \sxgLumAStars & \sxgLumAFast & \sxgLumASlow \\
+\sxgLumB & \sxgLumBStars & \sxgLumBFast & \sxgLumBSlow \\
+\sxgLumC & \sxgLumCStars & \sxgLumCFast & \sxgLumCSlow \\
+\sxgLumD & \sxgLumDStars & \sxgLumDFast & \sxgLumDSlow \\
+\sxgLumE & \sxgLumEStars & \sxgLumEFast & \sxgLumESlow \\
+\sxgLumF & \sxgLumFStars & \sxgLumFFast & \sxgLumFSlow \\
+\sxgLumG & \sxgLumGStars & \sxgLumGFast & \sxgLumGSlow \\
+\sxgLumH & \sxgLumHStars & \sxgLumHFast & \sxgLumHSlow \\
+\hline
+\end{tabular}
+\end{center}
+The own fast signal is nearly zero below 20\,L$_\odot$ and grows from there: the giants' granulation shows from about
+20\,L$_\odot$. The slow rise is not like that: it stays at 0.4--0.6\,ppt$^2$ up to 120\,L$_\odot$, the quiet stars'
+value ($2\kappa^2$ with $\kappa\approx$\,\sxgKappaInstrument\,ppt), then doubles and quadruples. So:
+\begin{itemize}
+\item \textbf{below 120\,L$_\odot$ the slow term is the instrument's}, and these giants measure it as well as the quiet
+stars do;
+\item \textbf{above 120\,L$_\odot$ the stars' own slow variability dominates}: there the slow term cannot be separated
+from the star, and the instrument's part must come from the fainter giants and the quiet stars.
+\end{itemize}
+
+\begin{figure}[htbp]
+\centering
+\drbFigure{1}{sxg02_who_dominates}
+\caption{sxg02, who dominates, for giants of $G$ 11.6--12.75, by luminosity and colour. Left, the own fast signal: the
+rise in excess from hours to 3--10\,d, the star's granulation. Right, the slow rise from 3--10\,d to years. Cyan boxes: cells
+whose slow rise is within 40\,\% of the instrument's level ($2\kappa^2$, $\kappa=$\,\sxgKappaInstrument\,ppt), where the
+slow term can be read as the instrument's. Dark is small, bright is large; white cells have too few
+pairs.}\label{fig:sxg02}
+\end{figure}
+
+\paragraph{The map} (sxg02). The two panels read together:
+\begin{itemize}
+\item \textbf{the instrument's region} (cyan, right): below 120\,L$_\odot$ and $BP-RP$ 0.8--1.6 (to 1.8 at the lowest
+luminosities). The fast signal on the left is small there too. These are the cells to fit the instrument on.
+\item \textbf{the stars' region}: above 120\,L$_\odot$, at every colour; both panels are bright. Most of our T1 giants
+live here: their slow term is theirs, not Gaia's, which is what we want to measure.
+\item \textbf{the red edge}: beyond $BP-RP\approx1.6$ the slow rise grows with colour even at low luminosity, where the
+fast signal stays small. It is not the stars' variability (stars of the same luminosity and different colour should
+vary alike); see below.
+\end{itemize}
+
+\begin{figure}[htbp]
+\centering
+\drbFigure{1}{sxg03_giants_by_g}
+\caption{sxg03. Left, the slow term $\kappa$ of giants below 120\,L$_\odot$ and $BP-RP$ 1.0--1.6, against $G$ (red),
+with the quiet stars of Section~\ref{sec:drb_slow_origin} (blue, dashed); grey, the $G\approx11$ feature; dotted, the
+window boundary at $G=13$. Right, the excess against lag in the feature ($G$ 11.25--11.6) and away from it (12.0--12.5).}
+\label{fig:sxg03}
+\end{figure}
+
+\begin{figure}[htbp]
+\centering
+\drbFigure{1}{sxg05_two_slow_terms}
+\caption{sxg05, the two slow terms, from giants below 120\,L$_\odot$ and $BP-RP$ 1.0--1.6. Left, the rise of the excess
+after 3--10\,d at three $G$ (points), the fit of a weeks term plus a drift (solid) and the weeks term alone (dotted).
+Right, by $G$: the weeks term's rms $\kappa_W$, and the rms the drift reaches after 1000\,d. Grey, the $G\approx11$ bump,
+left out.}\label{fig:sxg05}
+\end{figure}
+
+\paragraph{The two slow terms} (sxg05). After its first few days (3--10\,d on, once a giant's own granulation has
+decorrelated) the slow part is the sum of two pieces, at every $G$:
+\begin{itemize}
+\item \textbf{a term of weeks}: it rises over 10--100\,d and levels off. $\kappa_W=$\,\sxgTermFKappaW\,ppt with a memory
+$\ell_W=$\,\sxgTermFEllW\,d at $G$ 12--12.5; \sxgTermAKappaW\,ppt and \sxgTermAEllW\,d at 9--10; the same within
+a few hundredths from $G$ 9 to 12.75. At 12.9--13 it jumps to \sxgTermIKappaW\,ppt with a shorter memory,
+\sxgTermIEllW\,d: the 1D windows make this term larger and faster; they do not create it.
+\item \textbf{a drift that does not level off}: the excess keeps growing in proportion to the lag up to the longest pairs,
+\sxgTermFDrift\,ppt$^2$ per 1000\,d at $G$ 12--12.5 (\sxgTermADrift{} at 9--10, \sxgTermIDrift{} at 12.9--13). An
+exponential with a free memory runs to the longest allowed: the mission is too short to see it saturate. It acts like a
+random walk, a variance $2D\tau$.
+\end{itemize}
+The fit leaves residuals of a few thousandths of a ppt$^2$ (\sxgTermFRms{} at 12--12.5); one exponential leaves ten times
+more. This is what the quiet stars' ``creep over hundreds of days'' was: a weeks term and a drift added together look
+like one term of hundreds of days. It is also why two exponentials were degenerate in the v1 refit: neither term is an
+exponential of hundreds of days.
+
+\paragraph{By magnitude} (sxg03). The giants extend the quiet stars' $\kappa$ to brighter stars:
+\begin{itemize}
+\item \textbf{$G$ 9--10.8}: $\kappa=$\,\sxgKappaBright\,ppt, half-rise \sxgHalfBright\,d; flat, a little under the
+quiet stars' level at 12;
+\item \textbf{$G$ 12--12.75}: \sxgKappaMid\,ppt (half-rise \sxgHalfMid\,d), within a few hundredths of the quiet stars;
+\item \textbf{the step}: \sxgKappaEdge\,ppt at 12.75--12.9, \sxgKappaStep\,ppt at 12.9--13.0, with a half-rise of only
+\sxgHalfStep\,d: the same jump as the quiet stars', at the same $G$, to the 1D windows' 3--4-week term. The pre-cut stops
+at 13, so the giants cannot follow it further.
+\item \textbf{the $G\approx11$ feature} (right panel): the excess jumps to \sxgBumpDay\,ppt$^2$ by 1--3\,d, falls to
+\sxgBumpDip\,ppt$^2$ at 10--30\,d, and only then rises like everywhere else. A term with a memory of a few days, on top
+of the slow term. Measured from 3--10\,d, still inside the bump, the slow part looks small (\sxgKappaBump\,ppt): the low
+point in the left panel is the bump taking the first step of the rise, not a quieter instrument.
+\end{itemize}
+The two agree where both exist: the instrument's slow term is a property of the magnitude, the same in giants and in
+quiet stars.
+
+\begin{figure}[htbp]
+\centering
+\drbFigure{0.62}{sxg04_giants_by_colour}
+\caption{sxg04, the slow term $\kappa$ against colour, for giants below 120\,L$_\odot$ (red) and quiet subgiants (blue,
+dashed), at $G$ 11.6--12.75.}\label{fig:sxg04}
+\end{figure}
+
+\paragraph{By colour} (sxg04). Where both exist ($BP-RP<1.6$) giants and subgiants agree: \sxgColourBlue\,ppt
+(\sxgColourBlueStars{} giants). Redder, the giants' $\kappa$ grows steadily: \sxgColourRedA, \sxgColourRedB,
+\sxgColourRedC{} and \sxgColourRedD\,ppt for $BP-RP$ 1.6--1.8, 1.8--2.0, 2.0--2.5 and 2.5--3.0 (the last only
+\sxgColourRedDStars{} giants), with a long memory. Red clump giants alone show the same. A red clump giant's colour
+beyond 1.6 is mostly reddening, so these are stars behind dust, in the plane, in crowded fields. Two candidates: crowding
+(neighbours entering and leaving the window as the scan direction changes) or the chromatic part of the calibration
+(an error that depends on colour and drifts in time). Either way it is the instrument, and it reaches our T1 giants by
+their colour, so the noise model needs a colour term beyond 1.6. A split by latitude or extinction at fixed colour will
+tell the two apart.
+
+\paragraph{Scan angle.} Pairs of epochs scanned in nearly the same direction ($\Delta\psi<20^\circ$) have a long-lag
+excess that differs from that of pairs scanned at right angles or more by \sxgPsiDiffYears\,ppt$^2$ (300--1000\,d)
+and \sxgPsiDiffLong\,ppt$^2$ (1000--2100\,d): lower, by about a quarter of the slow rise, a little more than in the
+quiet stars.
+
+\paragraph{What it means.}
+\begin{itemize}
+\item The instrument's slow term is fixed by magnitude (and colour beyond 1.6), not by the kind of star: giants below
+120\,L$_\odot$ and quiet stars measure the same $\kappa$.
+\item It can be fitted on the cyan cells and carried to all giants. Above 120\,L$_\odot$ the remainder is the star.
+\item The refit (design \texttt{giants\_noise\_v2.md}, ``The refit v3'') models the slow part as a weeks term at every $G$
+plus a drift, adds a colour term beyond $BP-RP=1.6$, fitted on the low-luminosity giants, and a split by extinction or
+latitude.
+\item To confirm after the rerun: the error bars, the red-edge trend, and whether the cyan region holds at $G<11$.
+\end{itemize}
+
 \section{What DR4 itself says of the stars that are not quiet (study 111)}\label{sec:drb_dr4_flags}
 Study 108 found \drbCatStars{} of the quiet stars not quiet; study 111 looked each of them up in DR4's own tables on the
 mirror: the variability tables (its summary, classifier, eclipsing-binary models and the others), the non-single-star
