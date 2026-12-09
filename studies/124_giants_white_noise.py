@@ -1738,6 +1738,7 @@ V3_GIANTS_MEM, V3_GIANTS_TIME = "6G", "02:00:00"   # 32 pair files (~30 MB each)
 
 NOISE_REFIT_FOV = "dr4-noise-refit-fov-v0"   # the quiet refit v3 on DR4's known fields of view (2026-12-09)
 CUT_G = "10.8,11.0,11.25,11.6,12.0,12.5"     # the large-error cut's bins: the G ≈ 11 feature and a control
+FOV_EXCESS_TIME = "00:30:00"                 # the quiet excess: 6 s a bin on the laptop
 FOV_EPOCHS_MEM, FOV_EPOCHS_TIME = "16G", "00:30:00"   # laptop: 50 of the 256 clean files, 48 588 stars, in 17 s and
                                                       # a 0.46 GB file; all 256: ~2.4 GB, ~1.5 min of work
 
@@ -1764,15 +1765,21 @@ def noise_refit_fov_run(local: bool = False):
                                             the control) with each star's large-error transits dropped
                                             (``drop_large``; Alexandre 2026-12-09: "Add the large-error cut
                                             stages")
+    quiet-excess    noise-v3-quiet-excess   the 10 G bins' same quiet stars through the giants' excess estimator
+                                            (raw and with the drift removed; three colours): the drift's test
+                                            (Alexandre 2026-12-09: "we have tests for the drift?", "Yes, add it")
     ==============  ======================  =================================================================
 
-    No giant stages: the giants' slow terms come from the excess curves, which do not use the field. 7 genx jobs, 42
-    tasks of 1 core: quiet-epochs 1 (16 GB, 30 min), quiet 10 + 6 + cut 5 (4 GB, 2 h), injections 20 (4 GB, 1 h).
-    Worst 62.5 core-hours, expected ~14 (laptop: G 12.5–12.9 with 1 639 stars, the fits and the offsets in 72 s);
+    No giant stages: the giants' slow terms come from the excess curves, which do not use the field. 8 genx jobs, 52
+    tasks of 1 core: quiet-epochs 1 (16 GB, 30 min), quiet 10 + 6 + cut 5 (4 GB, 2 h), injections 20 (4 GB, 1 h),
+    excess 10 (4 GB, 30 min; laptop 6 s a bin). Worst 67.5 core-hours, expected ~14 (laptop: G 12.5–12.9 with 1 639 stars, the fits and the offsets in 72 s);
     about 1 h of wall time after quiet-epochs. On ceph one 2.4 GB epochs file and ~65 small JSON. **The cut's read**:
     held-out var u at 0.3–3 d in G 10.8–12.0 back within 0.9–1.1 (the large-error transits alone make the feature:
     the likelihood drops them, at ~1 % of the weight) or not (a term is needed, per configuration once the per-CCD
-    sample names it); the control bin unchanged within errors. **Read**: the share of pairs at
+    sample names it); the control bin unchanged within errors. **The excess's read**: ``slow_two_terms`` on each bin's
+    curve against the giants' (sxg05) and the likelihood's at the same G; on the laptop (G 12.0–12.5, the campaign's
+    quiet epochs) it gave the giants' drift, 0.21 ppt² per 1000 d against the likelihood's 0.52, and κ_W 0.28 against
+    0.41, the epoch cut and the clip ruled out as the cause: the two estimators, not the stars, differ. **Read**: the share of pairs at
     p_× = ½ (should be 0), τ_o and its error against ``dr4-noise-refit-v2``'s, every other part unchanged within its
     errors; the offsets' covariance across years against 2τ_o² (flat: fixed; falling: the fields' calibrations wander
     apart, and the same-field part of the weeks term and drift is theirs)."""
@@ -1786,7 +1793,11 @@ def noise_refit_fov_run(local: bool = False):
     main = next(s for s in quiet if s.name == "quiet")
     cut = Stage("quiet-cut", main.task, {**main.config, "g_edges": CUT_G, "drop_large": True},
                 1 if local else len(CUT_G.split(",")) - 1, main.resources, ("quiet-epochs",))
-    return Run(NOISE_REFIT_FOV, (first, *quiet, cut),
+    keys = ("epochs", "flags", "sources", "instrument", "g_edges", "windows")
+    excess = Stage("quiet-excess", "noise-v3-quiet-excess", {k: main.config[k] for k in keys},
+                   1 if local else len(V3_G.split(",")) - 1,
+                   {} if local else {**main.resources, "time": FOV_EXCESS_TIME}, ("quiet-epochs",))
+    return Run(NOISE_REFIT_FOV, (first, *quiet, cut, excess),
                description="Study 124: the quiet noise refit v3 on DR4's known fields of view, with the year-by-year "
                            "field offsets")
 

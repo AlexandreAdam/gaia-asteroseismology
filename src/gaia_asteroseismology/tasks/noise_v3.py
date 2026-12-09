@@ -25,6 +25,15 @@
   (σ over ``noise_parts.LARGE`` times its median, those whose CCDs disagree) are dropped before the pairs: the test of
   whether they alone make the G ≈ 11 feature (2026-12-09; at G 10.8–12 they are 14–22 % of the epochs and ~1 % of the
   inverse-variance weight).
+* ``noise-v3-quiet-excess --epochs E --flags F --sources S --instrument I --g-edges G``: index i takes G bin i, the
+  same evolved quiet stars as ``noise-v3-quiet`` (``quiet_rows``; both halves, in the three colour cells
+  ``EXCESS_COLOURS``) through the giants' excess estimator unchanged (``observations.slow_excess.pair_sums``: each
+  star's epochs of σ over 1.5 times its median left out, the clip, the weights, s² from the median absolute
+  deviation), once on the epochs as they are, as for the giants, and once with instrument I's drift removed, as
+  for the likelihood. Writes ``excess_<i>.json`` (⟨e⟩ by lag, its jackknife error and the pair counts, per colour and
+  over all). The drift's test (2026-12-09): the quiet stars' pair likelihood gives a drift 2–3 times the giants'
+  excess curves; the same estimator on the same quiet stars tells the estimators' part (it gives the giants' value)
+  from the stars' (it gives the likelihood's).
 * ``noise-v3-giant-pairs --batches B --n-batches K --per-task P --sources F --instrument I``: index i takes the raw
   batches ``B/batch_<k>.npz`` for k = iP … min((i + 1)P, K) − 1, keeps the stars of F (the pre-cut file: ``source_id``,
   ``phot_g_mean_mag``, ``bp_rp``, ``lum_flame``, ``ra``, ``dec``) below ``max_lum`` L☉ (FLAME), each in its cell of
@@ -102,6 +111,26 @@ def _stack(rows: list[dict], star: list) -> dict:
     return out
 
 
+def quiet_rows(f, flags, sources, lo, hi, max_colour=MAX_COLOUR, min_colour=MIN_COLOUR, margin=EVOLVED_MARGIN,
+               hold_out_sky=HELD_OUT) -> np.ndarray:
+    """The rows of an open ``quiet-epochs`` file ``f`` that a G bin [lo, hi) uses (module docstring): evolved (ϖ from
+    the quiet sources' file), within the colour range, outside the held-out sky, matched and not flagged in F."""
+    from ..stars.quality_flags import binary_or_blend
+    from ..validation.held_out_sky import leave_out
+    with np.load(sources, allow_pickle=False) as q:
+        qs = np.asarray(q["source_id"], np.int64)
+        o = np.argsort(qs)
+        qs, plx, plx_e = qs[o], np.asarray(q["parallax"], float)[o], np.asarray(q["parallax_error"], float)[o]
+    sid, G, C = np.asarray(f["source_id"], np.int64), f["G"], f["bp_rp"]
+    j = np.clip(np.searchsorted(qs, sid), 0, qs.size - 1)
+    has = qs[j] == sid
+    ev = has & evolved(G, C, np.where(has, plx[j], np.nan), np.where(has, plx_e[j], np.nan), margin)
+    fl = binary_or_blend(sid, flags)
+    ok = (~leave_out(sid, hold_out_sky) & fl["matched"] & ~fl["flagged"] & ev & (G >= lo) & (G < hi)
+          & (C < max_colour) & (C >= min_colour))
+    return np.flatnonzero(ok)
+
+
 def quiet_tables(epochs, flags, sources, instrument, lo, hi, b, max_colour=MAX_COLOUR, min_colour=MIN_COLOUR,
                  margin=EVOLVED_MARGIN, hold_out_sky=HELD_OUT, max_stars=4000, per_bin=40, seed=0,
                  windows=CURRENT_WINDOWS, inject: dict | None = None, drop_large: bool = False):
@@ -111,21 +140,9 @@ def quiet_tables(epochs, flags, sources, instrument, lo, hi, b, max_colour=MAX_C
     from ..observations.common_dimming import KEPT, in_common_windows
     from ..star_inference import noise_parts as npt
     from ..star_inference.instrument_fit import InstrumentFit
-    from ..stars.quality_flags import binary_or_blend
-    from ..validation.held_out_sky import leave_out
-    with np.load(sources, allow_pickle=False) as q:
-        qs = np.asarray(q["source_id"], np.int64)
-        o = np.argsort(qs)
-        qs, plx, plx_e = qs[o], np.asarray(q["parallax"], float)[o], np.asarray(q["parallax_error"], float)[o]
     with np.load(epochs, allow_pickle=False) as f:
-        sid, G, C = np.asarray(f["source_id"], np.int64), f["G"], f["bp_rp"]
-        j = np.clip(np.searchsorted(qs, sid), 0, qs.size - 1)
-        has = qs[j] == sid
-        ev = has & evolved(G, C, np.where(has, plx[j], np.nan), np.where(has, plx_e[j], np.nan), margin)
-        fl = binary_or_blend(sid, flags)
-        ok = (~leave_out(sid, hold_out_sky) & fl["matched"] & ~fl["flagged"] & ev & (G >= lo) & (G < hi)
-              & (C < max_colour) & (C >= min_colour))
-        rows = np.flatnonzero(ok)
+        sid = np.asarray(f["source_id"], np.int64)
+        rows = quiet_rows(f, flags, sources, lo, hi, max_colour, min_colour, margin, hold_out_sky)
         y, s, m, t = (f[k][rows] for k in ("y", "sigma", "mask", "t"))
         fov = f["fov"][rows] if "fov" in f.files else None       # DR4's fields (quiet epochs from 2026-12-09 on)
     sid = sid[rows]
@@ -253,6 +270,68 @@ def noise_v3_quiet(ctx, epochs: str = "", flags: str = "", sources: str = "", in
     path.write_text(json.dumps(out, indent=1))
     _bootstrap(path, out, P, n_boot, seed + 100 + b, t0)
     return {"bin": b, "stars": out["stars_fitted"]}
+
+
+EXCESS_COLOURS = (-10.0, 1.0, 1.3, 1.8)   # the quiet excess's colour cells: the colour check's three bins
+
+
+@task("noise-v3-quiet-excess")
+def noise_v3_quiet_excess(ctx, epochs: str = "", flags: str = "", sources: str = "", instrument: str = "",
+                          g_edges: str = "", windows: str = CURRENT_WINDOWS, min_epochs: int = 30):
+    """One G bin's evolved quiet stars through the giants' excess estimator (module docstring)."""
+    from ..observations import slow_excess as slow
+    from ..observations.common_dimming import KEPT, in_common_windows
+    from ..star_inference.instrument_fit import InstrumentFit
+    from .slow_excess import subsets
+    if not (epochs and flags and sources and instrument and g_edges):
+        raise ValueError("noise-v3-quiet-excess needs --epochs, --flags, --sources, --instrument and --g-edges")
+    edges = [float(x) for x in g_edges.split(",")]
+    if ctx.index >= len(edges) - 1:
+        raise ValueError(f"index {ctx.index}: {len(edges) - 1} bins")
+    lo, hi = edges[ctx.index], edges[ctx.index + 1]
+    t0 = time.time()
+    with np.load(_path(ctx, epochs), allow_pickle=False) as f:
+        rows = quiet_rows(f, _path(ctx, flags), _path(ctx, sources), lo, hi, max(EXCESS_COLOURS), min(EXCESS_COLOURS))
+        sid = np.asarray(f["source_id"], np.int64)[rows]
+        C = np.asarray(f["bp_rp"], float)[rows]
+        y, s, m, t = (np.asarray(f[k][rows]) for k in ("y", "sigma", "mask", "t"))
+    m = m.astype(bool) & np.isfinite(y) & np.isfinite(s) & (s > 0)
+    if windows not in ("", KEPT):
+        m &= ~in_common_windows(np.where(m, t, 0.0), windows)
+    cell = np.searchsorted(np.asarray(EXCESS_COLOURS), C, side="right") - 1
+    cell = np.where((cell >= 0) & (cell < len(EXCESS_COLOURS) - 1) & (m.sum(1) >= min_epochs), cell, -1)
+    drift = InstrumentFit.from_npz(_path(ctx, instrument)).drift_curve()
+    n_cells = len(EXCESS_COLOURS) - 1
+    out = {"bin": ctx.index, "g_range": [lo, hi], "colour_edges": list(EXCESS_COLOURS),
+           "stars": [int((cell == c).sum()) for c in range(n_cells)], "windows_dropped": windows}
+    for name, removed in (("raw", False), ("drift_removed", True)):
+        acc = slow.empty(n_cells)
+        tm = np.where(m, t, np.nanmedian(np.where(m, t, np.nan)))
+        yy = y - np.asarray(drift(tm.ravel(), np.zeros(tm.size, int))).reshape(t.shape) \
+            if (removed and drift is not None) else y
+        yy = yy - np.nanmedian(np.where(m, yy, np.nan), 1)[:, None]     # relative to each star's median, as giants
+        mad = 1.4826 * np.nanmedian(np.abs(np.where(m, yy, np.nan)), 1)
+        sig = np.maximum(0.0, mad ** 2 - np.nanmedian(np.where(m, s, np.nan), 1) ** 2)
+        order = np.argsort(m.sum(1))
+        for a in range(0, order.size, 2000):
+            blk = order[a:a + 2000]
+            width = max(int(m[blk].sum(1).max()), 2)
+            T, Y, S = (np.zeros((blk.size, width)) for _ in range(3))
+            M = np.zeros((blk.size, width), bool)
+            for r, k in enumerate(blk):
+                n = int(m[k].sum())
+                T[r, :n], Y[r, :n], S[r, :n], M[r, :n] = t[k][m[k]], yy[k][m[k]], s[k][m[k]], True
+            slow.pair_sums(acc, T, Y, S, M, cell[blk], subsets(sid[blk]), None, sig[blk])
+        ex = slow.excess(acc)
+        tot = slow.excess({k: v.sum(1, keepdims=True) for k, v in acc.items()})
+        out[name] = {"e": ex["e"][:, 0].tolist(), "e_err": ex["e_err"][:, 0].tolist(),
+                     "pairs": ex["pairs"][:, 0].tolist(), "e_all": tot["e"][0, 0].tolist(),
+                     "e_err_all": tot["e_err"][0, 0].tolist(), "pairs_all": tot["pairs"][0, 0].tolist()}
+    out["lag_edges"] = slow.LAG_EDGES.tolist()
+    out["seconds"] = round(time.time() - t0, 1)
+    ctx.output_dir.mkdir(parents=True, exist_ok=True)
+    (ctx.output_dir / f"excess_{ctx.index:04d}.json").write_text(json.dumps(out, indent=1))
+    return {"bin": ctx.index, "stars": sum(out["stars"])}
 
 
 def giant_cells(g, colour, abs_b, cells=GIANT_CELLS) -> np.ndarray:
