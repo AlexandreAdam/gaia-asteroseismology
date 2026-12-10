@@ -60,6 +60,30 @@ def test_rung_3_is_study_115_s_loop_on_rung_1_s_stars():
         assert st[f"fit-{k}"].resources["partition"] == "genx"
 
 
+def test_the_floor_check_runs_v2_s_stage_twice_on_the_sample_differing_only_in_the_instrument():
+    s131 = _study("131_method_ladder.py")
+    import ladder_floor_sample as sample
+    run = s131.floor_run()
+    st = {x.name: x for x in run.stages}
+    assert run.name == "ladder-floor-v0" and len(run.stages) <= 50 and sum(x.count for x in run.stages) <= 500
+    ids = st["select"].config["source_ids"].split(",")
+    assert len(ids) == len(set(ids)) == len(sample.WRONG) + len(sample.FLAGGED) + len(sample.CONTROL)
+    assert st["select"].config["domain"] == "none" and st["select"].config["clean"] == "ladder-sim-v2/clean-list"
+    assert st["floor-instrument"].config["from_instrument"] == s131.DR4_INSTRUMENT
+    for name in ("stars", "rung1"):
+        base, floor = st[f"{name}-base"].config, st[f"{name}-floor"].config
+        assert base["instrument"] == "ladder-sim-v2/instrument/instrument.npz"
+        assert floor["instrument"] == "ladder-floor-v0/floor-instrument/instrument.npz"
+        assert {k: v for k, v in base.items() if k not in ("instrument", "fallback_from")} == \
+               {k: v for k, v in floor.items() if k not in ("instrument", "fallback_from")}
+    assert "floor-instrument" in st["stars-floor"].depends_on
+    for x in run.stages:
+        if x.resources.get("partition") == "gpu":
+            assert x.resources["cpus_per_task"] == 1
+        else:
+            assert x.resources["partition"] == "genx"
+
+
 def test_rung_4_and_unknown_steps_are_refused(monkeypatch):
     s131 = _study("131_method_ladder.py")
     monkeypatch.setenv("LADDER_STEP", "ablation")

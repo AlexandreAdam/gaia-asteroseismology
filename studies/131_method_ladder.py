@@ -66,6 +66,26 @@ instrument planted and fitted, T1's population and cut, light curves richer than
 at its law size (~3 000 stars drawn, ~2 000 kept), with network-dr4-v1's head (``em-dr4-v1/head/model.eqx``, the
 training's latest checkpoint) under ``t1-dr4`` in place of study 62's under ``t1-v1``, and the fits on genx cores.
 Study 66's own law run (``rehearsal-v1-law``, planned with study 62's network) was never submitted; this replaces it.
+**The giants' floor check** (``LADDER_STEP=floor``, ``FLOOR``, ``ladder-floor-v0``; 2026-12-09, Alexandre: "Plan the
+check"). ladder-sim-v2's rung 1 found 164 unflagged stars with a ν_max pull beyond 3 (8 %, 20–35 % below 1 µHz),
+confidently wrong (half-width 0.13 dex against 0.28) and ~4.5 times too high, more often the redder the star at fixed
+ν_max (10 / 28 / 47 % for BP − RP 2–2.5 / 2.5–3 / > 3 below 1 µHz), with a planted white noise of 1.18 ppt against the
+0.71 the stage applied; the flagged share rises with colour likewise. The suspect: the survey plants the giants' floor
+(``DR4_INSTRUMENT``'s ``giant_j0``, up to 6.4 ppt for the reddest), but the stage's instrument, fitted on the quiet
+stars, has none, so the excess white noise is read as power at higher frequency. (DR4's own stage runs with a giants'
+instrument, giants-v1.) The check: the same stars through v2's stage and rung 1 twice, once with v2's instrument
+(``base``, the control: the head's draws are seeded by the star's row, so a subset must be rerun) and once with that
+instrument plus the floor the survey planted (``floor``, ``instrument-giants --from-instrument``; the fitted instrument
+interpolates the floor in G between bin centres where the survey stepped it, close but not exact). The stars
+(``floor_sample``, ``ladder_floor_sample.py``): the 164 ``wrong``, 100 ``flagged`` drawn at random, and 100 ``control``
+stars with pulls within ±2 matched to the wrong ones in ν_max and colour. **The reading, fixed before the data**:
+the cause is **confirmed** if (i) ``base`` reproduces v2 (≥ 70 % of the wrong stars wrong again or flagged: else the
+effect was the draws' noise), (ii) under ``floor`` at most 25 % of them are wrong and fewer than half of ``base``'s,
+and (iii) the controls stay calibrated under ``floor`` (pull median within ±0.3, robust width 0.7–1.5); **refuted** if
+``floor``'s wrong share is within 10 points of ``base``'s. The flagged stars' share still flagged after rung 1, ``base``
+against ``floor``, says how much of v2's 33 % the floor explains (reported, not judged). If confirmed, ladder-sim-v3
+builds the giants' instrument from the simulated giants as DR4's chain does (``instrument-giants --table``).
+
 Rung 3 (``LADDER_STEP=em``, ``EM``) is study 115's loop on rung 1's stars, round 0 being rung 1's draws and rung 2's
 fit; planned after rung 1 and 2 are read (autoslurm has no dependency on another run). Rung 4 refuses to plan.
 
@@ -110,6 +130,9 @@ Usage (Alexandre; on the laptop, offline):
     gaia-seismo-jobs submit ladder-sim-v2 --context --resources
     python studies/131_method_ladder.py rung0 ladder-sim-v2                             # rung 0, after the fetch
     python studies/131_method_ladder.py v2-figures                                      # v2's read, lad04-06
+    python studies/131_method_ladder.py floor-sample                                    # ladder_floor_sample.py
+    LADDER_STEP=floor gaia-seismo-jobs plan studies/131_method_ladder.py --machine rusty
+    gaia-seismo-jobs submit ladder-floor-v0 --context --resources
     LADDER_STEP=em gaia-seismo-jobs plan studies/131_method_ladder.py --machine rusty     # after sim is read
     gaia-seismo-jobs submit ladder-em-v0 --context --resources
 
@@ -146,7 +169,9 @@ CPU_ENV = {"JAX_PLATFORMS": "cpu", "OPENBLAS_NUM_THREADS": "1", "MKL_NUM_THREADS
 FIT_CPU = {"partition": "genx", "cpus_per_task": 1, "mem": "16G", "time": "03:00:00", "environment": CPU_ENV}
 INSTRUMENT_CPU = {"partition": "genx", "cpus_per_task": 1, "mem": "16G", "time": "02:00:00",    # 59 s, 1.2 GB on 4 000
                   "environment": CPU_ENV}                                                     # quiet stars (laptop)
-STEPS = ("sim", "em", "ablation")
+FLOOR = "ladder-floor-v0"
+FLOOR_TASKS = 4                         # A100 tasks per pass: ~91 stars of ~15 s (rung 1: ~40 % of them, ~36 s)
+STEPS = ("sim", "em", "floor", "ablation")
 
 
 def _study(number: str, file: str):
@@ -183,6 +208,78 @@ def em_run(local: bool = False):
     return _study("115", "115_em_conditioned.py").run(local=local, spec=em_spec())
 
 
+def floor_sample(write: bool = True, seed: int = 131) -> dict:
+    """The giants' floor check's stars (module docstring) from ladder-sim-v2's fetched files: every unflagged star with
+    a ν_max pull beyond 3 (``wrong``), 100 flagged ones at random, and 100 controls (pull within ±2) matched to the
+    wrong ones in log ν_max (0.1 dex) and BP − RP (0.2 mag), nearest first; written as ``ladder_floor_sample.py``."""
+    from gaia_asteroseismology.star_inference import star_stage as ss
+    root = Path(__file__).resolve().parent.parent / "data" / "runs" / SIM
+    st = ss.read(root / "merge1" / "stars.h5")["stars"]
+    status = np.char.decode(np.asarray(st["status"]).astype("S8"))
+    sid = np.asarray(st["source_id"], np.int64)
+    with np.load(root / "survey" / "truth.npz") as f:
+        index = {int(x): i for i, x in enumerate(f["source_id"])}
+        truth = np.asarray(f["logy"][:, 0], float)[[index[int(x)] for x in sid]]
+    ok = status == "ok"
+    lo, md, hi = (np.asarray(st[f"numax_{q}"], float) for q in ("16", "50", "84"))
+    pull = (md - truth) / np.where(md > truth, md - lo, hi - md)
+    wrong = ok & (np.abs(pull) > 3)
+    colour = np.asarray(st["bp_rp"], float)
+    rng = np.random.default_rng(seed)
+    flagged = np.sort(sid[rng.choice(np.flatnonzero(~ok), 100, replace=False)])
+    pool = list(np.flatnonzero(ok & (np.abs(pull) < 2)))
+    control = []
+    for i in rng.permutation(np.flatnonzero(wrong))[:100]:
+        d = np.hypot((truth[pool] - truth[i]) / 0.1, (colour[pool] - colour[i]) / 0.2)
+        control.append(int(sid[pool.pop(int(np.argmin(d)))]))
+    out = {"wrong": sorted(int(x) for x in sid[wrong]), "flagged": [int(x) for x in flagged],
+           "control": sorted(control)}
+    if write:
+        body = "\n".join(f"{k.upper()} = {tuple(v)!r}" for k, v in out.items())
+        (Path(__file__).resolve().parent / "ladder_floor_sample.py").write_text(
+            f'''"""The giants' floor check's stars (study 131, ``floor_sample``; generated, do not edit): ladder-sim-v2's source_ids.
+
+``WRONG``: unflagged, ν_max pull beyond 3 ({len(out["wrong"])}); ``FLAGGED``: flagged after rung 1, at random
+({len(out["flagged"])}); ``CONTROL``: pull within ±2, matched to the wrong ones in ν_max and colour ({len(out["control"])}).
+"""
+{body}
+''')
+    return {k: len(v) for k, v in out.items()}
+
+
+def floor_run(local: bool = False):
+    """The giants' floor check (module docstring): v2's stage and rung 1 on the sample, with v2's instrument and with the
+    floor the survey planted."""
+    import ladder_floor_sample as sample
+
+    from gaia_asteroseismology.tasks import Run, Stage
+    v2 = {st.name: st for st in sim_run(local).stages}
+    ids = ",".join(str(x) for x in sample.WRONG + sample.FLAGGED + sample.CONTROL)
+    pilot = f"{FLOOR}/select/pilot.h5"
+    instruments = {"base": f"{SIM}/instrument/instrument.npz", "floor": f"{FLOOR}/floor-instrument/instrument.npz"}
+    hour = {**v2["stars"].resources, "time": "01:00:00"}
+    stages = [Stage("floor-instrument", "instrument-giants",
+                    {"instrument": instruments["base"], "from_instrument": DR4_INSTRUMENT},
+                    resources={**INSTRUMENT_CPU, "mem": "4G", "time": "00:15:00"}),
+              Stage("select", "pilot-select", {**v2["select"].config, "clean": f"{SIM}/clean-list",
+                                               "instrument": instruments["base"], "domain": "none",
+                                               "thermometer": "", "source_ids": ids},
+                    resources=v2["select"].resources)]
+    for arm, inst in instruments.items():
+        after = ("select", "floor-instrument") if arm == "floor" else ("select",)
+        stages += [Stage(f"stars-{arm}", "star-stage", {**v2["stars"].config, "lightcurves": pilot, "instrument": inst},
+                         count=FLOOR_TASKS, resources=hour, depends_on=after),
+                   Stage(f"merge-{arm}", "star-merge", {"from_stage": f"stars-{arm}", "from_count": FLOOR_TASKS},
+                         resources=v2["merge"].resources, depends_on=(f"stars-{arm}",)),
+                   Stage(f"rung1-{arm}", "star-stage", {**v2["rung1"].config, "lightcurves": pilot, "instrument": inst,
+                                                         "fallback_from": f"{FLOOR}/merge-{arm}/stars.h5"},
+                         count=FLOOR_TASKS, resources=hour, depends_on=(f"merge-{arm}",)),
+                   Stage(f"merge1-{arm}", "star-merge", {"from_stage": f"rung1-{arm}", "from_count": FLOOR_TASKS,
+                                                         "over_stage": f"merge-{arm}"},
+                         resources=v2["merge1"].resources, depends_on=(f"rung1-{arm}",))]
+    return Run(FLOOR, tuple(stages), description="Study 131: the giants' floor check on ladder-sim-v2's wrong stars")
+
+
 def run(local: bool = False):
     """The rung ``LADDER_STEP`` names (one of ``STEPS``; ``sim`` by default)."""
     step = os.environ.get("LADDER_STEP", "sim")
@@ -190,6 +287,8 @@ def run(local: bool = False):
         return sim_run(local)
     if step == "em":
         return em_run(local)
+    if step == "floor":
+        return floor_run(local)
     if step == "ablation":
         raise NotImplementedError("rung 4, the noise ablation (PLAN T1.31), needs the likelihood's switches and the "
                                   "full noise model in the per-star likelihood first")
@@ -855,6 +954,8 @@ if __name__ == "__main__":
         r = Path(__file__).resolve().parent.parent / "data" / "runs" / sys.argv[2]
         res = survey_check(r / "select" / "candidates.npz", r / "survey" / "thermometer.npz")
         print({k: res[k] for k in ("checks", "go", "dex", "colour_mag", "loud_ratio")})
+    elif sys.argv[1:2] == ["floor-sample"]:
+        print(floor_sample())
     elif sys.argv[1:2] == ["table"]:
         print({k: v for k, v in dr4_table().items()})
     elif sys.argv[1:2] == ["v0-figures"]:

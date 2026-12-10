@@ -58,6 +58,8 @@ to set beside the jitter the stage applies (``InstrumentFit.jitter``) and Gaia's
 * ``instrument-giants --instrument I --table S``: the instrument file I with the giants' floor from the summary's
   table S (``InstrumentFit.with_giants``: each bin's j(0), the linear extrapolation): ``instrument.npz``, every star's
   jitter max(j₀ e^η, j_g(G, colour)), and ``summary.json`` (the floor per bin and the share of T1's stars it raises).
+  With ``--from-instrument F`` in place of ``--table``, F's floor (``giant_j0`` on its edges) is copied (study 131's
+  giants' floor check: the floor the simulated survey planted).
 * ``short-lag-summary --from-stage S --from-count N``: per (G, colour) bin (``G_EDGES``, ``COLOUR_EDGES``), at most
   ``max_stars`` stars drawn at random, j at both lags with its interval and ε, j(0) both ways, the median σ and
   j_applied: ``short_lag.npz`` (the table) and ``summary.json``.
@@ -342,15 +344,22 @@ def giant_table(table: dict) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
 
 
 @task("instrument-giants")
-def instrument_giants(ctx, instrument: str = "", table: str = ""):
-    """The instrument with the giants' floor (module docstring)."""
+def instrument_giants(ctx, instrument: str = "", table: str = "", from_instrument: str = ""):
+    """The instrument with the giants' floor (module docstring): from the summary's table (``table``), or copied from
+    another instrument file's floor (``from_instrument``; the method ladder's check with the floor its survey planted)."""
     from ..star_inference.instrument_fit import InstrumentFit
-    if not instrument or not table:
-        raise ValueError("instrument-giants needs --instrument and --table")
+    if not instrument or bool(table) == bool(from_instrument):
+        raise ValueError("instrument-giants needs --instrument and one of --table or --from-instrument")
     fitted = InstrumentFit.from_npz(_path(ctx, instrument))
-    with np.load(_path(ctx, table), allow_pickle=False) as z:
-        t = {k: z[k] for k in z.files}
-    ge, ce, j = giant_table(t)
+    if table:
+        with np.load(_path(ctx, table), allow_pickle=False) as z:
+            t = {k: z[k] for k in z.files}
+        ge, ce, j = giant_table(t)
+    else:
+        with np.load(_path(ctx, from_instrument), allow_pickle=False) as z:
+            if "giant_j0" not in z.files:
+                raise ValueError(f"{from_instrument} has no giants' floor (giant_j0)")
+            ge, ce, j = (np.asarray(z[k], float) for k in ("giant_g_edges", "giant_colour_edges", "giant_j0"))
     floored = fitted.with_giants(ge, ce, j)
     ctx.output_dir.mkdir(parents=True, exist_ok=True)
     part = ctx.output_dir / "instrument.part.npz"
