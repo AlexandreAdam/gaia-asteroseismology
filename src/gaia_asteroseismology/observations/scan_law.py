@@ -43,6 +43,7 @@ code                     math        meaning
 ``u``                    û           the star, ecliptic unit vector
 ``every``                —           keep one sample in ``every`` (60: 10 min)
 ``XI_DEG``               ξ           Gaia's solar aspect angle [deg]
+``visit_angles``         ψ_v         ψ at each crossing û·ẑ(t) = 0 of a star's scan circle, from the law alone
 =======================  ==========  ===============================================================================
 
 Reference: the model and the code (notes/model), Chapter B1, "The DR4 sampler, and the commanded law"; the DR4 draft
@@ -63,6 +64,8 @@ AXIS_TOLERANCE_DEG = 0.05          # the two fields' axes agree to this (the tab
 SUN_TOLERANCE_DEG = 2.0            # ẑ's angle from the Sun within ξ ± this (low-precision Sun, ~0.01 deg)
 CIRCLE_TOLERANCE_DEG = 0.5         # a transited star within this of the scan circle (half the field: 0.35 deg)
 EVERY = 60                         # 10 s samples: one in 60 is every 10 min
+GAP_DAYS = 0.05                    # samples further apart are a gap in the law (``visit_angles`` skips it)
+JUMP_DEG = 0.5                     # an axis step beyond this in one sample is a jump (~0.03 deg in 10 min otherwise)
 COLUMNS = tuple(f"{q}_fov{f}" for f in (1, 2) for q in ("bjd", "ra", "dec", "scan_angle"))
 
 
@@ -206,3 +209,27 @@ class ScanLaw:
                              f"{np.max(off):.2f} deg off the scan circle (expected ≤ 0.35): wrong times, fields or "
                              f"stars for this scan law")
         return scan_angle_at(z, u)
+
+    def visit_angles(self, u, t_min: float = -np.inf, t_max: float = np.inf, batch: int = 256) -> list:
+        """Each star's scan directions over the mission, from the law alone (no epochs): ψ [rad] at every visit, a
+        visit being a crossing of the star's scan circle, û·ẑ(t) = 0, between ``t_min`` and ``t_max`` (Gaia then scans
+        the star on a few successive 6-hour turns in nearly one direction). ``u`` ecliptic unit vectors, one per row."""
+        u = np.atleast_2d(np.asarray(u, float))
+        keep = (self.time[0] >= t_min) & (self.time[0] <= t_max)
+        t, z = self.time[0][keep], self.axis[keep]
+        step = np.rad2deg(np.arccos(np.clip(np.sum(z[1:] * z[:-1], -1), -1, 1)))
+        joined = (np.diff(t) < GAP_DAYS) & (step < JUMP_DEG)   # no crossing across a gap or a jump of the axis
+        out = []
+        for a in range(0, len(u), batch):
+            ub = u[a:a + batch]
+            c = z @ ub.T                                   # (samples, stars): û·ẑ
+            for k in range(ub.shape[0]):
+                i = np.flatnonzero((np.signbit(c[:-1, k]) != np.signbit(c[1:, k])) & joined)
+                if not i.size:
+                    out.append(np.array([]))
+                    continue
+                f = c[i, k] / (c[i, k] - c[i + 1, k])
+                zz = _unit(z[i] + f[:, None] * (z[i + 1] - z[i]))
+                out.append(scan_angle_at(zz, np.broadcast_to(ub[k], zz.shape)))
+        return out
+

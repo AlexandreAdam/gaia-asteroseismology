@@ -856,6 +856,117 @@ def v2_diagnosis(write: bool = True) -> dict:
     return nums
 
 
+FLOOR_BARS = {"reproduce": 0.70, "wrong_floor": 0.25, "halve": 0.5, "median": 0.3, "width": (0.7, 1.5),
+              "refute": 0.10}   # the floor check's reading (module docstring), fixed before the data
+
+
+def star_pulls(stars, truth) -> dict:
+    """Each star's status and ν_max pull, (median − truth) over the half-width on the truth's side (as
+    ``floor_sample``), from a merged stage file and a survey's ``truth.npz``: {source_id: (ok, pull)}."""
+    from gaia_asteroseismology.star_inference import star_stage as ss
+    st = ss.read(stars)["stars"]
+    sid = np.asarray(st["source_id"], np.int64)
+    ok = np.char.decode(np.asarray(st["status"]).astype("S8")) == "ok"
+    with np.load(truth) as f:
+        row = {int(x): i for i, x in enumerate(f["source_id"])}
+        t = np.asarray(f["logy"][:, 0], float)[[row[int(x)] for x in sid]]
+    lo, md, hi = (np.asarray(st[f"numax_{q}"], float) for q in ("16", "50", "84"))
+    pull = (md - t) / np.where(md > t, md - lo, hi - md)
+    return {int(k): (bool(o), float(q)) for k, o, q in zip(sid, ok, pull, strict=True)}
+
+
+def floor_verdict(base: dict, floor: dict, groups: dict) -> dict:
+    """The floor check's reading (module docstring) from each arm's ``star_pulls`` after rung 1 and the sample's
+    groups (``ladder_floor_sample``): per arm and group the flagged, wrong (unflagged, |pull| > 3) and right shares,
+    the controls' pull median and robust width; tests (i)–(iii), the refutation and the verdict."""
+    robust = lambda x: float(1.4826 * np.median(np.abs(x - np.median(x)))) if len(x) else float("nan")  # noqa: E731
+    out = {"arms": {}}
+    for arm, P in (("base", base), ("floor", floor)):
+        out["arms"][arm] = {}
+        for g, ids in groups.items():
+            ids = [i for i in ids if i in P]
+            ok = np.array([P[i][0] for i in ids], bool)
+            pull = np.array([P[i][1] for i in ids], float)
+            wrong = ok & (np.abs(pull) > 3)
+            out["arms"][arm][g] = {"stars": len(ids), "flagged": float(np.mean(~ok)) if ids else None,
+                                   "wrong": float(np.mean(wrong)) if ids else None,
+                                   "right": float(np.mean(ok & ~wrong)) if ids else None,
+                                   "pull_median": float(np.median(pull[ok])) if ok.any() else None,
+                                   "pull_width": robust(pull[ok]) if ok.any() else None}
+    b, f = out["arms"]["base"], out["arms"]["floor"]
+    B = FLOOR_BARS
+    c = f["control"]
+    tests = {"i_base_reproduces": b["wrong"]["wrong"] + b["wrong"]["flagged"] >= B["reproduce"],
+             "ii_floor_fixes": (f["wrong"]["wrong"] <= B["wrong_floor"]
+                                and f["wrong"]["wrong"] < B["halve"] * b["wrong"]["wrong"]),
+             "iii_controls_calibrated": (c["pull_median"] is not None and abs(c["pull_median"]) <= B["median"]
+                                         and B["width"][0] <= c["pull_width"] <= B["width"][1])}
+    refuted = abs(f["wrong"]["wrong"] - b["wrong"]["wrong"]) <= B["refute"]
+    if not tests["i_base_reproduces"]:
+        verdict = "void: base does not reproduce v2 (the effect was the draws' noise)"
+    elif refuted:
+        verdict = "refuted: the floor leaves the wrong share within 10 points"
+    elif all(tests.values()):
+        verdict = "confirmed"
+    else:
+        verdict = "neither: " + ", ".join(k for k, v in tests.items() if not v) + " failed"
+    out.update({"tests": tests, "refuted": refuted, "verdict": verdict})
+    return out
+
+
+def floor_read(write: bool = True, base_stars=None, floor_stars=None) -> dict:
+    """The giants' floor check read (module docstring; written 2026-12-10 before its rung 1 ran): ``floor_verdict``
+    on ``ladder-floor-v0``'s ``merge1-base`` and ``merge1-floor`` (or the files given, for a stand-in), against
+    ladder-sim-v2's truth. Figure lad08 (each group's wrong, flagged and right shares, base beside floor; the
+    controls' pulls), numbers ``lfc``."""
+    import ladder_floor_sample as sample
+    import matplotlib.pyplot as plt
+    import plot_style as ps
+    import study_support as support
+    run = support.DATA / "runs" / FLOOR
+    truth = support.DATA / "runs" / SIM / "survey" / "truth.npz"
+    base = star_pulls(base_stars or run / "merge1-base" / "stars.h5", truth)
+    floor = star_pulls(floor_stars or run / "merge1-floor" / "stars.h5", truth)
+    groups = {"wrong": sample.WRONG, "flagged": sample.FLAGGED, "control": sample.CONTROL}
+    res = floor_verdict(base, floor, groups)
+    pct = lambda v: f"{100 * v:.0f}"                                  # noqa: E731
+    word = {"wrong": "Wrong", "flagged": "Flagged", "control": "Control"}
+    nums = {"lfcVerdict": res["verdict"].split(":")[0]}
+    for arm, A in (("base", "Base"), ("floor", "Floor")):
+        for g, G in word.items():
+            r = res["arms"][arm][g]
+            nums.update({f"lfc{A}{G}Wrong": pct(r["wrong"]), f"lfc{A}{G}Flag": pct(r["flagged"]),
+                         f"lfc{A}{G}Stars": str(r["stars"])})
+        c = res["arms"][arm]["control"]
+        nums[f"lfc{A}ControlMedian"] = f"{c['pull_median']:+.2f}".replace("-", "$-$")
+        nums[f"lfc{A}ControlWidth"] = f"{c['pull_width']:.2f}"
+    with ps.style():
+        fig, (a, b) = plt.subplots(1, 2, figsize=(ps.WIDTH, 3.8))
+        x = np.arange(3)
+        for k, (arm, label) in enumerate((("base", "without floor"), ("floor", "with floor"))):
+            bottom = np.zeros(3)
+            for part, colour in (("wrong", ps.COLOURS[3]), ("flagged", "0.6"), ("right", ps.COLOURS[0])):
+                v = np.array([100 * res["arms"][arm][g][part] for g in word])
+                a.bar(x + (k - 0.5) * 0.38, v, 0.36, bottom=bottom, color=colour, alpha=1.0 if k else 0.55,
+                      label=part if k else None)
+                bottom += v
+        a.set_xticks(x, ["wrong in v2", "flagged in v2", "controls"])
+        a.set(ylabel="share after rung 1 [\\%]", ylim=(0, 122), yticks=(0, 25, 50, 75, 100))
+        a.legend(frameon=False, loc="upper center", ncol=3, fontsize="small", handlelength=1.0, columnspacing=1.0)
+        a.set_title("pale: without floor, dark: with floor", fontsize="small")
+        bins = np.linspace(-6, 6, 25)
+        for arm, colour, label in (("base", "0.5", "without floor"), ("floor", ps.COLOURS[0], "with floor")):
+            P = base if arm == "base" else floor
+            v = [P[i][1] for i in sample.CONTROL if i in P and P[i][0]]
+            b.hist(np.clip(v, -6, 6), bins, histtype="step", lw=2, color=colour, label=label)
+        b.set(xlabel=r"controls' $\nu_{\max}$ pull", ylabel="stars")
+        b.legend(frameon=False)
+        ps.save(fig, "lad08_floor_check.pdf", write)
+    if write:
+        support.replace_numbers("lfc", nums)
+    return res
+
+
 DR4_TABLE_EDGES = np.round(np.arange(1.8, 3.61, 0.1), 1)
 DR4_TABLE_DONORS = 32
 DR4_LARGE_RMS = 0.05                   # a star with ŝ above 50 ppt is large-amplitude (3× the relation at ℓ 3.4)
@@ -1041,6 +1152,9 @@ if __name__ == "__main__":
         print({k: res[k] for k in ("checks", "go", "dex", "colour_mag", "loud_ratio")})
     elif sys.argv[1:2] == ["v2-diagnosis"]:
         print(v2_diagnosis())
+    elif sys.argv[1:2] == ["floor-read"]:              # after the fetch of merge1-base and merge1-floor
+        r = floor_read()
+        print(r["verdict"], r["tests"], r["arms"])
     elif sys.argv[1:2] == ["floor-sample"]:
         print(floor_sample())
     elif sys.argv[1:2] == ["table"]:

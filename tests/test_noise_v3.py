@@ -608,3 +608,55 @@ def test_v5_star_v1_run(monkeypatch):
         assert s.resources["partition"] == "genx" and s.resources["cpus_per_task"] == 1
         assert s.resources["mem"] == "6G" and s.resources["time"] == "03:30:00"
     validate_run(run)
+
+
+@pytest.mark.slow
+def test_v5_star_v1_read_runs_on_the_task_s_own_files(tmp_path, monkeypatch):
+    """Study 124's v1 read (``noise_v5_star_v1_figures``) on files the task writes: v0's fit, v1's fit started from it
+    and v1's injections for one small bin, the quiet stars' sources and a scan law; the verdict's four tests, each
+    star's ω̄ against G, M_G and the scan directions, the figures and numbers."""
+    import importlib.util
+    import sys
+    from pathlib import Path
+
+    from gaia_asteroseismology.observations.scan_law import ScanLaw
+    from gaia_asteroseismology.simulation.dr4_files import commanded_scan_law_columns
+    from gaia_asteroseismology.simulation.nominal_scanning_law import NominalScanningLaw
+    root = tmp_path / "root"
+    for sub in ("notes", "figures", "data/runs"):
+        (root / sub).mkdir(parents=True)
+    monkeypatch.setenv("GAIA_SEISMO_ROOT", str(root))
+    monkeypatch.delitem(sys.modules, "study_support", raising=False)
+    opts = _v5_small_bin(tmp_path, monkeypatch, n_star=80)
+    runs = root / "data" / "runs"
+    task.noise_v5_star_fit(TaskContext("v0", "star-fit", 0, 1, runs / "dr4-noise-v5-star-v0"), **opts)
+    v1 = {"white_spread": True, "start_run": str(runs / "dr4-noise-v5-star-v0" / "star-fit")}
+    task.noise_v5_star_fit(TaskContext("v1", "star-fit", 0, 1, runs / "dr4-noise-v5-star-v1"), **opts, **v1)
+    task.noise_v5_star_fit(TaskContext("v1", "star-inject", 0, 1, runs / "dr4-noise-v5-star-v1"), **opts, **v1,
+                           inject=True)
+    rng = np.random.default_rng(0)
+    n = 80
+    src = runs / "dr4-mirror-quiet-v0" / "merge"
+    src.mkdir(parents=True)
+    np.savez(src / "quiet_sources.npz", source_id=np.arange(n) * 7919 + 11, phot_g_mean_mag=rng.uniform(12.0, 12.5, n),
+             parallax=rng.uniform(0.5, 3.0, n), ra=rng.uniform(0, 360, n), dec=rng.uniform(-60, 60, n))
+    law = NominalScanningLaw()
+    (runs / "dr4-mirror-late-v0" / "scan-law").mkdir(parents=True)
+    ScanLaw.from_table(commanded_scan_law_columns(law, law.t), every=1).write(
+        runs / "dr4-mirror-late-v0" / "scan-law" / "scan_law.npz")
+    (root / "data" / "numbers.json").write_text("{}")
+    spec = importlib.util.spec_from_file_location("s124", Path(__file__).parent.parent / "studies" /
+                                                  "124_giants_white_noise.py")
+    s124 = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(s124)
+    out = s124.noise_v5_star_v1_figures(write=True)
+    ver = out["verdict"]
+    assert set(ver["tests"]) == {"1_injections", "2_pit", "3_var_z", "4_beats_v0"} and len(ver["bins"]) == 1
+    assert ver["pulls"]["n"] > 10 and "tau_w" in json.loads(
+        next((runs / "dr4-noise-v5-star-v1" / "star-inject").glob("*.json")).read_text())["fit"]["errors"]
+    reads = out["reads"]
+    assert {"m_g", "scan", "second_group"} <= set(reads) and reads["scan"]["stars"] == n
+    for f in ("vso01_white_spread_and_outliers", "vso02_pit_and_loglike", "vso03_heldout_var_z",
+              "vso04_white_level_reads"):
+        assert (root / "figures" / f"{f}.pdf").exists()
+    assert out["numbers"]["vsoBins"] == "1" and "vsoRhoScan" in out["numbers"]

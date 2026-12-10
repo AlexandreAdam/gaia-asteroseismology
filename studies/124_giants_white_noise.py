@@ -87,6 +87,7 @@ Usage:
     python studies/124_giants_white_noise.py estimator-referee-figures  # erf01-erf02: which slow-term estimator is right
     python studies/124_giants_white_noise.py noise-refit-v5-figures   # rvf01-rvf04: the refit v5, held out, every bin
     python studies/124_giants_white_noise.py noise-v5-star-figures    # vsf01-vsf04: v5 as each star's likelihood
+    python studies/124_giants_white_noise.py noise-v5-star-v1-figures # vso01-vso04: v1, the read and ω̄ (after fetch)
     python studies/124_giants_white_noise.py noise-scale-figures      # nsc01, nsc02 from dr4-noise-scale-v0
     python studies/124_giants_white_noise.py noise-model-figures      # nsc04, nsc05: the forms compared
     python studies/124_giants_white_noise.py six-hour                 # nsc06: each field's scale from the 6 h pairs
@@ -2436,6 +2437,273 @@ def noise_v5_star_figures(write: bool = True) -> dict:
     if write:
         support.replace_numbers("vsf", nums)
     return nums
+
+
+V1_G_STEPS = (10.8, 12.5, 13.0)    # the large-error feature's edges (``CUT_G``) and the 2D/1D window boundary
+V1_BARS = {"pull_mean": 0.25, "pull_sd": (0.8, 1.25), "over_two": 2.0, "ks_floor": 0.03, "var_z": 0.1}
+V1_SATURATION = ((10.8, 12.5), (10.8, 12.0), (0.3, 3.0))   # PIT: bins inside G 10.8-12.5 not judged; var z: cells
+#                                                             of G 10.8-12 at lags 0.3-3 d not judged (as v0)
+
+
+def noise_v5_star_v1_verdict(fit: list, inj: list, start: list) -> dict:
+    """v1 of the per-star fit read against ``noise_v5_star_v1_run``'s go/no-go (fixed before the data; the numeric
+    bars here written 2026-12-10, before the run returned): (1) the injections' pulls (value − truth)/error over every
+    fitted quantity and bin, τ_W included: |mean| ≤ 0.25, sd 0.8-1.25, beyond 2σ at most twice the Gaussian count;
+    (2) each bin's held-out KS below max(its 5 % bar, 0.03), bins inside G 10.8-12.5 not judged; (3) held-out var z at
+    λ̄_k, ω̄_k within 1 ± 0.1 in every cell, those of G 10.8-12 at lags 0.3-3 d not judged; (4) held-out log L above
+    v0's fit (``start``, the same held-out stars) in every bin. ``fit``, ``inj``, ``start``: the bins' JSON, bin order."""
+    from gaia_asteroseismology.star_inference import noise_parts as npt
+    B = V1_BARS
+    pulls = np.array([(d["fit"]["values"][k] - d["truth"][k]) / d["fit"]["errors"][k] for d in inj
+                      for k in d["fit"]["free"] if d["fit"]["errors"].get(k) and k in d["truth"]])
+    over = int(np.sum(np.abs(pulls) > 2))
+    t1 = bool(pulls.size and abs(pulls.mean()) <= B["pull_mean"] and B["pull_sd"][0] <= pulls.std() <= B["pull_sd"][1]
+              and over <= B["over_two"] * 0.0455 * pulls.size)
+    (plo, phi), (vlo, vhi), (llo, lhi) = V1_SATURATION
+    L = np.asarray(npt.LAG_EDGES)
+    bins = []
+    for d, s in zip(fit, start, strict=True):
+        lo, hi = d["g_range"]
+        h = d["held_out"]
+        ks_ok = h["ks"] < max(h["ks_critical_5pc"], B["ks_floor"])
+        judged_ks = not (lo >= plo and hi <= phi)
+        cells = [(k, v) for k, v in enumerate(h["by_lag"]["lam_post"]["var_z"]) if v is not None
+                 and not (lo >= vlo and hi <= vhi and L[k] >= llo and L[k + 1] <= lhi)]
+        bad = [(float(L[k]), float(L[k + 1]), v) for k, v in cells if abs(v - 1) > B["var_z"]]
+        bins.append({"g_range": [lo, hi], "ks": h["ks"], "ks_bar": max(h["ks_critical_5pc"], B["ks_floor"]),
+                     "ks_ok": bool(ks_ok), "ks_judged": judged_ks, "var_z_bad": bad,
+                     "dlogl_v0": h["loglike"] - d["held_out_start"]["loglike"],
+                     "dlogl_pairs": h["loglike"] - d["held_out_pairs_theta"]["loglike"],
+                     "tau_w": d["fit"]["values"]["tau_w"], "tau_w_err": d["fit"]["errors"].get("tau_w"),
+                     "w": d["fit"]["values"]["w"], "w_v0": s["fit"]["values"]["w"],
+                     "c_out": d["fit"]["values"]["c_out"], "c_out_v0": s["fit"]["values"]["c_out"],
+                     "nu": d["fit"]["values"]["nu"], "nu_v0": s["fit"]["values"]["nu"],
+                     "ks_v0": s["held_out"]["ks"]})
+    tests = {"1_injections": t1, "2_pit": all(b["ks_ok"] for b in bins if b["ks_judged"]),
+             "3_var_z": all(not b["var_z_bad"] for b in bins), "4_beats_v0": all(b["dlogl_v0"] > 0 for b in bins)}
+    return {"pulls": {"n": int(pulls.size), "mean": float(pulls.mean()) if pulls.size else None,
+                      "sd": float(pulls.std()) if pulls.size else None, "over_two": over,
+                      "expected_over_two": 0.0455 * pulls.size, "over_three": int(np.sum(np.abs(pulls) > 3))},
+            "bins": bins, "tests": tests, "go": all(tests.values())}
+
+
+def omega_reads(stars: dict, steps=V1_G_STEPS, width: float = 0.2, seed: int = 0) -> dict:
+    """Each star's posterior white level ω̄_k against what might set it (no bar): ``stars`` holds per star ``omega``,
+    ``g`` and the G bin's ``bin``, optionally ``m_g`` (absolute G), ``r_v0`` (v0's outlier probability, held-out half)
+    and ``r2`` (|⟨e^{2iψ}⟩| over its scan visits: 1 for one scan axis, 0 for all). Returns ln ω̄'s median in 0.1-mag
+    G bins and its step across each of ``steps`` (median within ``width`` above minus below, bootstrap error); the
+    Spearman correlation of ln ω̄ (less its bin's median) with M_G less its bin's median and with r2, and medians in
+    their quintiles; v0's second group's (r_v0 ≥ ½) median ω̄ against the rest's and their shares above 1.5."""
+    from scipy.stats import spearmanr
+    rng = np.random.default_rng(seed)
+    lw = np.log(np.asarray(stars["omega"], float))
+    g = np.asarray(stars["g"], float)
+    b = np.asarray(stars["bin"], int)
+    rel = lw - np.array([np.median(lw[b == k]) for k in b])
+    edges = np.round(np.arange(np.floor(g.min() * 10) / 10, g.max() + 0.1, 0.1), 2)
+    gb = np.digitize(g, edges) - 1
+    out = {"g_centres": (edges[:-1] + 0.05).tolist(),
+           "g_median": [float(np.median(lw[gb == k])) if np.sum(gb == k) >= 30 else None
+                        for k in range(len(edges) - 1)],
+           "steps": {}}
+    for s in steps:
+        lo, hi = lw[(g >= s - width) & (g < s)], lw[(g >= s) & (g < s + width)]
+        if lo.size >= 30 and hi.size >= 30:
+            boot = [np.median(rng.choice(hi, hi.size)) - np.median(rng.choice(lo, lo.size)) for _ in range(200)]
+            out["steps"][s] = {"step": float(np.median(hi) - np.median(lo)), "error": float(np.std(boot)),
+                               "stars": [int(lo.size), int(hi.size)]}
+
+    def against(x, name):
+        x = np.asarray(x, float)
+        ok = np.isfinite(x)
+        xr = x - np.array([np.nanmedian(x[b == k]) for k in b])
+        q = np.nanquantile(xr[ok], np.linspace(0, 1, 6))
+        cut = np.clip(np.digitize(xr, q[1:-1]), 0, 4)
+        out[name] = {"spearman": float(spearmanr(xr[ok], rel[ok])[0]), "stars": int(ok.sum()),
+                     "quintile_edges": q.tolist(),
+                     "quintile_median": [float(np.median(rel[ok & (cut == k)])) for k in range(5)]}
+    if "m_g" in stars:
+        against(stars["m_g"], "m_g")
+    if "r2" in stars:
+        against(stars["r2"], "scan")
+    if "r_v0" in stars:
+        r = np.asarray(stars["r_v0"], float)
+        ok = np.isfinite(r)
+        two, rest = ok & (r >= 0.5), ok & (r < 0.5)
+        om = np.exp(lw)
+        out["second_group"] = {"stars": int(two.sum()),
+                               "omega_median": float(np.median(om[two])) if two.any() else None,
+                               "omega_median_rest": float(np.median(om[rest])) if rest.any() else None,
+                               "above_1p5": float(np.mean(om[two] > 1.5)) if two.any() else None,
+                               "above_1p5_rest": float(np.mean(om[rest] > 1.5)) if rest.any() else None}
+    return out
+
+
+def _v1_stars(fit: list, start: list, scan_law=None) -> dict:
+    """Both halves' stars of v1's fit with ω̄_k, G, their bin, M_G (``quiet_sources.npz``, where found), v0's r_k
+    (held-out half: the same stars) and, with a scan law, r2 over their visits within the quiet epochs' span."""
+    sid, om, b, rv0 = [], [], [], []
+    for k, (d, s) in enumerate(zip(fit, start, strict=True)):
+        r0 = dict(zip(np.asarray(s.get("source_id", []), np.int64).tolist(), s.get("star_r", []), strict=True))
+        for ids, w, held in ((d["source_id"], d["star_omega"], True),
+                             (d.get("fit_source_id", []), d.get("fit_star_omega", []), False)):
+            sid += list(ids)
+            om += list(w)
+            b += [k] * len(ids)
+            rv0 += [r0.get(int(i), np.nan) if held else np.nan for i in ids]
+    sid = np.asarray(sid, np.int64)
+    out = {"source_id": sid, "omega": np.asarray(om, float), "bin": np.asarray(b), "r_v0": np.asarray(rv0, float)}
+    src = support.DATA / "runs" / "dr4-mirror-quiet-v0" / "merge" / "quiet_sources.npz"
+    if not src.exists():
+        raise FileNotFoundError(f"{src}: the quiet stars' G, parallax and position")
+    with np.load(src, allow_pickle=False) as z:
+        qs = {k: np.asarray(z[k]) for k in ("source_id", "phot_g_mean_mag", "parallax", "ra", "dec")}
+    o = np.argsort(qs["source_id"])
+    i = np.clip(np.searchsorted(qs["source_id"][o], sid), 0, o.size - 1)
+    found = qs["source_id"][o][i] == sid
+    j = o[i]
+    nan = np.full(sid.size, np.nan)
+    out["g"] = np.where(found, qs["phot_g_mean_mag"][j], nan)
+    plx = np.where(found, qs["parallax"][j], nan)
+    out["m_g"] = np.where(plx > 0, out["g"] + 5 * np.log10(np.where(plx > 0, plx, 1) / 100), nan)
+    if scan_law is not None:
+        from gaia_asteroseismology.coordinates import radec_to_ecliptic_unit_vector
+        u = radec_to_ecliptic_unit_vector(np.where(found, qs["ra"][j], 0), np.where(found, qs["dec"][j], 0))
+        visits = scan_law.visit_angles(u[found], t_min=V1_EPOCH_SPAN[0], t_max=V1_EPOCH_SPAN[1])
+        r2 = nan.copy()
+        r2[found] = [abs(np.mean(np.exp(2j * v))) if v.size else np.nan for v in visits]
+        out["r2"] = r2
+    keep = np.isfinite(out["g"])
+    return {k: v[keep] for k, v in out.items()}
+
+
+V1_EPOCH_SPAN = (1666.4, 3672.0)   # the scan law's span, TCB d since 2010.0: every quiet epoch lies in it
+SCAN_LAW = "dr4-mirror-late-v0/scan-law/scan_law.npz"
+
+
+def noise_v5_star_v1_figures(write: bool = True, scan: bool = True) -> dict:
+    """v1 of the per-star fit read (``NOISE_V5_STAR_V1``; written 2026-12-10, before the run returned; Alexandre:
+    "Build both"): ``noise_v5_star_v1_verdict`` (the go/no-go) and ``omega_reads`` (ω̄_k against the G steps, M_G and,
+    with ``scan``, the scan directions from the law, ``SCAN_LAW``). vso01: τ_W and the outlier class against G, v1
+    beside v0. vso02: held-out KS, v1 beside v0, and the log L gained per star. vso03: held-out var z at λ̄_k, ω̄_k by
+    G and lag. vso04: ln ω̄ against G (the steps marked), against M_G and against the scan's concentration, each less
+    its bin's median. Numbers ``vso``."""
+    import matplotlib.pyplot as plt
+
+    from gaia_asteroseismology.observations.scan_law import ScanLaw
+    from gaia_asteroseismology.star_inference import noise_parts as npt
+    fit = _run_bins(NOISE_V5_STAR_V1, "star-fit", "star_fit_*.json")
+    inj = _run_bins(NOISE_V5_STAR_V1, "star-inject", "star_inject_*.json")
+    start = _run_bins(NOISE_V5_STAR, "star-fit", "star_fit_*.json")
+    if not fit or len(fit) != len(start):
+        raise FileNotFoundError(f"{NOISE_V5_STAR_V1}/star-fit and {NOISE_V5_STAR}/star-fit: fetch them first")
+    ver = noise_v5_star_v1_verdict(fit, inj, start)
+    law = ScanLaw.read(support.DATA / "runs" / SCAN_LAW) if scan else None
+    stars = _v1_stars(fit, start, law)
+    reads = omega_reads(stars)
+    G = np.array([np.mean(b["g_range"]) for b in ver["bins"]])
+    labels = [f"{b['g_range'][0]:g}--{b['g_range'][1]:g}" for b in ver["bins"]]
+    n_held = np.array([d["held_out"]["stars"] for d in fit])
+    L = np.asarray(npt.LAG_EDGES)
+    keep = [k for k in range(len(L) - 1) if any(d["held_out"]["by_lag"]["lam_post"]["var_z"][k] is not None
+                                                 for d in fit)]
+
+    def lagtxt(x):
+        return f"{x * 24:g}\\,h" if x < 1 else f"{x:g}\\,d"
+    with ps.style():
+        fig, (a, b) = plt.subplots(1, 2, figsize=(ps.WIDTH, 3.4))
+        a.errorbar(G, [x["tau_w"] for x in ver["bins"]], [x["tau_w_err"] or 0 for x in ver["bins"]], fmt="o", ms=7,
+                   color=ps.COLOURS[0])
+        a.set(xlabel="$G$ [mag]", ylabel=r"spread of white level $\tau_W$", ylim=(0, None))
+        b.plot(G, [100 * x["w_v0"] for x in ver["bins"]], "s", ms=7, mfc="none", color="0.45", label="v0")
+        b.plot(G, [100 * x["w"] for x in ver["bins"]], "o", ms=7, color=ps.COLOURS[0], label="v1")
+        b.set(xlabel="$G$ [mag]", ylabel="outlier class [\\% of stars]", ylim=(0, None))
+        b.legend(frameon=False)
+        fig.tight_layout()
+        ps.save(fig, "vso01_white_spread_and_outliers.pdf", write)
+
+        fig, (a, b) = plt.subplots(1, 2, figsize=(ps.WIDTH, 3.4))
+        a.plot(G, [x["ks_v0"] for x in ver["bins"]], "s", ms=7, mfc="none", color="0.45", label="v0")
+        a.plot(G, [x["ks"] for x in ver["bins"]], "o", ms=7, color=ps.COLOURS[0], label="v1")
+        a.plot(G, [x["ks_bar"] for x in ver["bins"]], "_", ms=16, color="k", label="bar")
+        a.set(xlabel="$G$ [mag]", ylabel="held-out KS distance", yscale="log")
+        a.legend(frameon=False, fontsize=9)
+        b.plot(G, [x["dlogl_v0"] / n for x, n in zip(ver["bins"], n_held, strict=True)], "o", ms=7,
+               color=ps.COLOURS[0])
+        b.axhline(0, color="k", lw=0.8)
+        b.set(xlabel="$G$ [mag]", ylabel="log $L$ gained per star, v1 $-$ v0")
+        fig.tight_layout()
+        ps.save(fig, "vso02_pit_and_loglike.pdf", write)
+
+        fig, ax = plt.subplots(figsize=(ps.WIDTH, 4.2))
+        rows = [[d["held_out"]["by_lag"]["lam_post"]["var_z"][k] for k in keep] for d in fit]
+        im = _var_u_map(ax, rows, labels, [f"{lagtxt(L[k])}--{lagtxt(L[k + 1])}" for k in keep], "")
+        ax.set(xlabel="time between epochs", ylabel="$G$ [mag]")
+        fig.colorbar(im, ax=ax, label="held-out var $z$")
+        fig.tight_layout()
+        ps.save(fig, "vso03_heldout_var_z.pdf", write)
+
+        panels = [("g", None)] + [(k, k) for k in ("m_g", "scan") if k in reads]
+        fig, axes = plt.subplots(1, len(panels), figsize=(ps.WIDTH, 3.3), squeeze=False)
+        a = axes[0, 0]
+        m = np.array([np.nan if v is None else v for v in reads["g_median"]])
+        a.plot(reads["g_centres"], m, "o-", ms=4, color=ps.COLOURS[0])
+        for s in V1_G_STEPS:
+            a.axvline(s, color="0.6", lw=1, ls="--")
+        a.set(xlabel="$G$ [mag]", ylabel=r"median $\ln\bar\omega$")
+        for ax, (k, _) in zip(axes[0, 1:], panels[1:], strict=True):
+            q = reads[k]
+            c = 0.5 * (np.array(q["quintile_edges"][:-1]) + np.array(q["quintile_edges"][1:]))
+            ax.plot(c, q["quintile_median"], "o-", ms=6, color=ps.COLOURS[0])
+            ax.axhline(0, color="k", lw=0.8)
+            ax.set(xlabel={"m_g": r"$\Delta M_G$ in its bin [mag]", "scan": "scan concentration"}[k],
+                   ylabel=r"$\Delta\ln\bar\omega$ in its bin")
+        fig.tight_layout()
+        ps.save(fig, "vso04_white_level_reads.pdf", write)
+
+    def rng_(xs, f=".2f"):
+        return f"{min(xs):{f}}", f"{max(xs):{f}}"
+
+    def num(x):
+        return f"{x:,.0f}".replace(",", "\\,")
+
+    def sgn(x, f=".2f"):
+        return f"{x:+{f}}".replace("-", "$-$")
+    bins, p = ver["bins"], ver["pulls"]
+    nums = {"vsoGo": "go" if ver["go"] else "no-go", "vsoBins": str(len(bins)),
+            "vsoInjPulls": str(p["n"]), "vsoInjMean": sgn(p["mean"] + 0.0), "vsoInjSd": f"{p['sd']:.2f}",
+            "vsoInjOverTwo": str(p["over_two"]), "vsoInjExpect": f"{p['expected_over_two']:.0f}",
+            "vsoInjOverThree": str(p["over_three"]),
+            "vsoPitPass": str(sum(b["ks_ok"] for b in bins)),
+            "vsoPitPassJudged": str(sum(b["ks_ok"] for b in bins if b["ks_judged"])),
+            "vsoPitJudged": str(sum(b["ks_judged"] for b in bins)),
+            "vsoVarZBins": str(sum(not b["var_z_bad"] for b in bins)),
+            "vsoBeatsVZero": str(sum(b["dlogl_v0"] > 0 for b in bins)),
+            "vsoStars": num(len(stars["omega"]))}
+    for name, key in (("Tau", "tau_w"), ("W", "w"), ("WVZero", "w_v0"), ("Nu", "nu"), ("NuVZero", "nu_v0")):
+        f = ".0f" if name.startswith("Nu") else ".2f"
+        scale = 100 if name.startswith("W") else 1
+        nums.update(dict(zip((f"vso{name}Lo", f"vso{name}Hi"), rng_([scale * b[key] for b in bins], f),
+                             strict=True)))
+    nums.update(dict(zip(("vsoKsLo", "vsoKsHi"), rng_([b["ks"] for b in bins], ".3f"), strict=True)))
+    nums.update(dict(zip(("vsoDlogLLo", "vsoDlogLHi"), (num(min(b["dlogl_v0"] for b in bins)),
+                                                         num(max(b["dlogl_v0"] for b in bins))), strict=True)))
+    for s, word in zip(V1_G_STEPS, ("A", "B", "C"), strict=True):
+        if s in reads["steps"]:
+            st = reads["steps"][s]
+            nums[f"vsoStep{word}"] = sgn(st["step"])
+            nums[f"vsoStep{word}Err"] = f"{st['error']:.2f}"
+    for k, word in (("m_g", "Mg"), ("scan", "Scan")):
+        if k in reads:
+            nums[f"vsoRho{word}"] = sgn(reads[k]["spearman"])
+    sg = reads.get("second_group")
+    if sg and sg["stars"]:
+        nums.update({"vsoTwoStars": num(sg["stars"]), "vsoTwoOmega": f"{sg['omega_median']:.2f}",
+                     "vsoRestOmega": f"{sg['omega_median_rest']:.2f}", "vsoTwoAbove": f"{100 * sg['above_1p5']:.0f}",
+                     "vsoRestAbove": f"{100 * sg['above_1p5_rest']:.0f}"})
+    if write:
+        support.replace_numbers("vso", nums)
+    return {"verdict": ver, "reads": reads, "numbers": nums}
 
 
 FOV_EPOCHS_MEM, FOV_EPOCHS_TIME = "16G", "00:30:00"   # laptop: 50 of the 256 clean files, 48 588 stars, in 17 s and
@@ -6968,6 +7236,9 @@ if __name__ == "__main__":
         print(json.dumps(early_epochs_figures(), indent=1))
     elif sys.argv[1:2] == ["estimator-referee-figures"]:   # erf01–02: which estimator of the slow term is right
         print(json.dumps(estimator_referee_figures(), indent=1))
+    elif sys.argv[1:2] == ["noise-v5-star-v1-figures"]:   # vso01–04: v1 of the per-star fit, read
+        r = noise_v5_star_v1_figures(scan="--no-scan" not in sys.argv)
+        print(r["verdict"]["tests"], r["verdict"]["go"], r["numbers"])
     elif sys.argv[1:2] == ["noise-v5-star-figures"]:   # vsf01–04: v5 as each star's likelihood, read
         print(json.dumps(noise_v5_star_figures(), indent=1))
     elif sys.argv[1:2] == ["noise-refit-v5-figures"]:   # rvf01–03: the refit v5 read, every G and lag bin held out

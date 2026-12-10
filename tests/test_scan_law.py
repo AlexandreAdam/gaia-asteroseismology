@@ -78,3 +78,18 @@ def test_the_compact_form_round_trips(tmp_path, table):
     np.testing.assert_array_equal(back.time, sl.time)
     np.testing.assert_array_equal(back.axis, sl.axis)
     assert back.meta == sl.meta and back.meta["every"] == 60 and back.meta["release"] == "simulated"
+
+
+def test_each_star_s_visits_are_its_transits_directions(law, table):
+    """``visit_angles`` from the law alone: one visit per group of the simulator's transits (runs of 6-hour turns),
+    each transit's ψ near its visit's (within 1° typically; ψ turns faster during a visit near the ecliptic pole)."""
+    sl = ScanLaw.from_table(table, every=1)
+    for lon, lat in ((40.0, -20.0), (200.0, 5.0), (120.0, 70.0)):
+        u = ecliptic_to_unit_vector(lon, lat)
+        t, _ = law.transits(u)
+        psi = scan_angle(law, u, t)
+        visits = sl.visit_angles(u[None])[0]
+        groups = 1 + int(np.sum(np.diff(np.sort(t)) > 2.0))
+        assert abs(visits.size - groups) <= 0.1 * groups + 2, (visits.size, groups)
+        near = np.min(np.abs(_wrap(psi[:, None] - visits[None, :])), axis=1)
+        assert np.median(near) < np.deg2rad(1.0) and np.quantile(near, 0.95) < np.deg2rad(10.0)

@@ -150,3 +150,34 @@ def test_the_dr4_population_draws_dr4_s_luminosities_branch_errors_reddening_and
     assert abs(big.mean() - np.dot(table.DENSITY, table.LARGE)) < 0.004 and s["amplitude"][big].min() >= 0.05
     with pytest.raises(ValueError, match="t1_table"):
         survey_population(0.1, True, t1_table="dr5").sample(2, np.random.default_rng(0))
+
+
+def test_the_floor_check_reads_its_three_tests_as_fixed():
+    """``floor_verdict``: confirmed when base reproduces v2, the floor cuts the wrong share below a quarter and half of
+    base's, and the controls stay calibrated; refuted when the floor leaves it within 10 points; void if base does not
+    reproduce v2."""
+    import numpy as np
+    s131 = _study("131_method_ladder.py")
+    rng = np.random.default_rng(0)
+    groups = {"wrong": list(range(100)), "flagged": list(range(100, 150)), "control": list(range(150, 250))}
+
+    def arm(wrong_share, flagged_share, control_shift=0.0):
+        P = {}
+        for i in groups["wrong"]:
+            u = i / 100
+            P[i] = (u >= flagged_share, 5.0 if u >= flagged_share + 0 and u < flagged_share + wrong_share else 0.1)
+        for i in groups["flagged"]:
+            P[i] = (False, 0.0)
+        for i in groups["control"]:
+            P[i] = (True, rng.normal(control_shift, 1.0))
+        return P
+
+    confirmed = s131.floor_verdict(arm(0.6, 0.3), arm(0.1, 0.3), groups)
+    assert confirmed["verdict"] == "confirmed" and all(confirmed["tests"].values())
+    assert confirmed["arms"]["base"]["wrong"]["wrong"] == pytest.approx(0.6)
+    refuted = s131.floor_verdict(arm(0.6, 0.3), arm(0.55, 0.3), groups)
+    assert refuted["verdict"].startswith("refuted")
+    void = s131.floor_verdict(arm(0.3, 0.2), arm(0.05, 0.2), groups)
+    assert void["verdict"].startswith("void")
+    shifted = s131.floor_verdict(arm(0.6, 0.3), arm(0.1, 0.3, control_shift=1.0), groups)
+    assert shifted["verdict"].startswith("neither") and not shifted["tests"]["iii_controls_calibrated"]
