@@ -35,6 +35,8 @@ THERMOMETERS = {                       # the thermometer's versions (study 83; t
 INSTRUMENTS = {                        # the instrument files (instrument-fit and its refinements)
     "bright-v0": ref("dr4-bright-grid-v0", "instrument/instrument.npz"),          # the quiet stars' fit (whole sky)
     "giants-v1": ref("dr4-instrument-giants-v1", "instrument/instrument.npz"),    # + the giants' floor (study 124)
+    "giants-v2": ref("dr4-instrument-giants-v2", "instrument/instrument.npz"),    # v5's 1-day drift and the giants'
+                                                    # noise curves with the sky term (T1.35 (2) (a), (b); not yet read)
 }
 HEADS = {                              # the networks
     "template-v0": ref("template-head-lsp-gband-v0", "train/model_00.eqx"),       # study 62's, the rehearsal's route

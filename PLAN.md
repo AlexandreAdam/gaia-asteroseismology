@@ -1755,9 +1755,19 @@ design document. Every remedy counts only if its rows of study 07 return to the 
         workstream, in the audit's order:
         - [ ] (a) **One drift.** v5 was fitted around `dr4-quiet-refit-v2/unflagged`'s 1-day drift; the stage subtracts
           bright-v0's 30-day drift (fitted with the common windows kept). The stage's instrument carries the drift v5 was
-          fitted around, or v5 is refitted around the stage's.
+          fitted around, or v5 is refitted around the stage's. **Built 2026-12-10** (your "Start (a) and (b)"): the two
+          curves are 0.17 ppt rms apart (0.09 ppt in their 30-day means); `InstrumentFit.with_drift` and
+          `instrument-errors --drift` give the stage's file the refit's 1-day drift (recorded as `drift_source`). In
+          `dr4-instrument-giants-v2` (study 124, `STUDY124_RUN=instrument-v2`; planned, not yet submitted).
         - [ ] (b) **One white form.** j_g is the white noise beyond σ² at s = 1; v5's s (1.5–3.3) beside it counts
-          (s − 1)σ² twice. Choose one (e.g. the giants' total white variance v(σ) by G and colour).
+          (s − 1)σ² twice. Choose one (e.g. the giants' total white variance v(σ) by G and colour). **Chosen and built
+          2026-12-10**: the giants' own noise curve v(σ) at zero lag by G and colour, the whole white variance, with the
+          sky term j_q² − ⟨j_q²⟩ (j_q = j₀ e^η, never the floor; `short-lag-errors --instrument` now measures ⟨j_q²⟩);
+          v5's s and j and j_g are not added. The giants' s is 3.6–11 against the quiet stars' 1.5–3.3: the quiet form
+          does not carry to them. Same run as (a). Its read: the curves' fold pull widths (never run on DR4: errors-v0's
+          table predates the curves), then study 127 and the floor check before it becomes `CURRENT`. Known limits: the
+          curve is against the pair's mean σ (blurs the top tail; per-epoch errors need `dr4-short-lag-v2`'s pairs), and
+          it holds the fields' renewed offset, to come off once (e) puts v5's τ_o in the covariance.
         - [ ] (c) **θ to a star.** No code maps a G bin's θ to a star, and θ is not smooth (ℓ_E ~100 d, 4 d at G
           12–12.9, ~20 d; κ_W doubles at G 13; ℓ_r at its 300 d bound; 8 bootstrap draws a bin): step-aware
           interpolation, or T1.34 (1)'s smooth model.
@@ -2374,6 +2384,7 @@ The *Forward constraints* section of [design/M1_core_objects.md](design/M1_core_
 | 2026-12-09 | T1.34 (1): **the per-star fit's v0 read (no-go: the stars differ in white noise), and v1 built** (your words: "Yes, build v1"). `noise_star_fit` gains each star's own white level (ln ω_k normal, spread τ_W, 8 Gauss–Hermite nodes; analytic τ gradient; each star's ω̄_k; the log-density PIT by Monte Carlo); `noise-v5-star-fit --white-spread --start-run`; study 124 `noise-v5-star-v1` (`dr4-noise-v5-star-v1`, 20 genx tasks, planned); v0's figures vsf01–04 (the book section came with 2b31d09) | (this commit) |
 | 2026-12-10 | T1.32, T1.34 (1): **the two overnight runs' reads written before their results** (your words: "Build both"). Study 131 `floor-read` (`floor_verdict`: ladder-floor-v0's tests (i)–(iii), the refutation, the verdict; lad08, `lfc`), tried on a stand-in; the fetched base arm reproduces v2's stage. Study 124 `noise-v5-star-v1-figures` (`noise_v5_star_v1_verdict` with numeric bars set before the data; `omega_reads`: ω̄ against the G steps, M_G and the scan's concentration; vso01–04, `vso`). `ScanLaw.visit_angles`: each star's scan directions from the law alone | (this commit) |
 | 2026-12-10 | T1.35, T1.34: **the pilot's scatter diagnosed and the next pilot planned** (your words: "let's plan forward", "Yes, write it up", "Yes, keep the bit", "Plan the run"): T1.35 written (the hot cut, v5 downstream with the audit's fix order (a)–(f), the grid arm); the noisier calibration stars are stars hotter than 6 200 K (vsh, vsg) plus the G ≈ 13 AF window-class step that DR4's `transit_acq_flags` bit 4 labels (vsr01–03); the calibration sample's cuts, HR diagram and coverage of the targets (ncs01–02, 22 % of targets covered); the expected ν_max from the spectra's log g (lgc01–03); v1 per-star white level and scan-angle reads (vso, vsp, `object_nuisance.scan_dependence`); the joint fit named (design noise_pipeline §6a); the reader keeps `af_window` per epoch (register A10) and `dr4-quiet-window-v1` planned to re-clean the quiet stars with it. DR4 book sections drb_v1_star … drb_g13, drb_logg_numax. |
+| 2026-12-10 | T1.35 (2) (a), (b): **one drift and one white form for the stage** (your "Start (a) and (b)"): `InstrumentFit.with_drift` and `instrument-errors --drift` hand the stage's file the 1-day drift v5 was fitted around (0.17 ppt rms from bright-v0's 30-day drift); the white noise is the giants' own noise curve v(σ) by G and colour with the sky term (`short-lag-errors --instrument` measures ⟨j_q²⟩; the shift uses j₀ e^η, never the floor), v5's s and j and j_g not added; `dr4-instrument-giants-v2` planned. `dr4-quiet-window-v1` read: all 309 627 quiet stars carry the AF window class, bit 4's share by G as DR4's labels. |
 
 ## Parking lot
 Ideas not yet scheduled:

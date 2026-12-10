@@ -672,3 +672,39 @@ def test_v5_star_v1_read_runs_on_the_task_s_own_files(tmp_path, monkeypatch):
     assert 0.0 <= p.min() and p.max() <= 1.0 and abs(np.median(p) - 0.5) < 0.25   # no scan signal planted
     assert abs(np.mean(scan["pair_corr"]["rest"])) < 0.1
     assert (root / "figures" / "vsp01_scan_angle_correlation.pdf").exists()
+
+
+def _s124(monkeypatch, which):
+    import importlib.util
+    from pathlib import Path
+    monkeypatch.setenv("STUDY124_RUN", which)
+    spec = importlib.util.spec_from_file_location("s124", Path(__file__).parent.parent / "studies" /
+                                                  "124_giants_white_noise.py")
+    s124 = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(s124)
+    return s124
+
+
+def test_instrument_v2_run(monkeypatch):
+    """``STUDY124_RUN=instrument-v2`` (T1.35 (2) (a), (b)): the error table with the sky term from bright-v0, then
+    giants-v1 with its curves and the quiet refit's 1-day drift; 2 genx jobs of 1 core."""
+    s124 = _s124(monkeypatch, "instrument-v2")
+    run = s124.run()
+    st = {s.name: s for s in run.stages}
+    assert run.name == "dr4-instrument-giants-v2" and list(st) == ["errors", "instrument"]
+    assert st["errors"].config["instrument"] == s124.INSTRUMENT and st["errors"].config["folds"] == 8
+    assert st["instrument"].config["drift"] == "dr4-quiet-refit-v2/unflagged/instrument.npz"
+    assert st["instrument"].config["instrument"] == "dr4-instrument-giants-v1/instrument/instrument.npz"
+    assert st["instrument"].depends_on == ("errors",)
+    for s in run.stages:
+        assert s.count == 1 and s.resources["partition"] == "genx" and s.resources["cpus_per_task"] == 1
+
+
+def test_quiet_window_run(monkeypatch):
+    """``STUDY124_RUN=quiet-window``: the 256 quiet raw batches re-cleaned, 6 a task, then the quiet epochs."""
+    run = _s124(monkeypatch, "quiet-window").run()
+    st = {s.name: s for s in run.stages}
+    assert run.name == "dr4-quiet-window-v1" and list(st) == ["clean-quiet", "quiet-epochs"]
+    assert st["clean-quiet"].count == 43 and st["clean-quiet"].config["per_task"] == 6
+    assert st["quiet-epochs"].config == {"clean": "dr4-quiet-window-v1/clean-quiet", "batches": 256}
+    assert st["quiet-epochs"].depends_on == ("clean-quiet",)

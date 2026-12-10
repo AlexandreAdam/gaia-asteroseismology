@@ -34,7 +34,7 @@ to set beside the jitter the stage applies (``InstrumentFit.jitter``) and Gaia's
   and with K the table fitted again K times, each fold of ``held_out_sky.fold_by_sky`` left out in turn
   (``short_lag_folds.npz``: j(0) per bin per fold; the summary's largest relative departure from the full table): the
   table's stability across the sky, by cross-validation instead of a held-out set.
-* ``short-lag-errors --from-dir D --from-count N --hold-out-sky test --folds K`` (the giants' noise curves; T1.25 (e)):
+* ``short-lag-errors --from-dir D --from-count N --hold-out-sky test --folds K [--instrument I]`` (the giants' noise curves; T1.25 (e)):
   in each (G, colour) bin the pairs split into ``N_CELLS`` = 8 cells by the pair's reported variance
   σ̄² = (σ₁² + σ₂²)/2 (quantiles ``QUANTILES``, finer in the tail), each cell's per-epoch variance measured at both lags,
   V(λ) = median σ̄² + j(λ)², and extrapolated to zero lag as j is (``zero_lag``). Each bin's **noise curve** is then its
@@ -52,9 +52,10 @@ to set beside the jitter the stage applies (``InstrumentFit.jitter``) and Gaia's
   with its profile interval (``fit_by_luminosity``). If the white noise is the instrument's, j(0) does not change with ℓ
   within a bin; a trend is the stars' share. Writes ``short_lag_luminosity.npz`` and ``summary.json`` (per bin the
   trend, d ln j(0)/dℓ, and its error from the quantiles' intervals).
-* ``instrument-errors --instrument I --errors E``: the instrument file I with the noise curves E
+* ``instrument-errors --instrument I --errors E [--drift D]``: the instrument file I with the noise curves E
   (``InstrumentFit.with_noise_curves``): every star's per-epoch variance v(σ), its bin's curve at zero lag, with the
-  sky term on it where E holds ``sky_j2`` (study 124's noise-scale table).
+  sky term on it where E holds ``sky_j2`` (``short-lag-errors --instrument``, or study 124's noise-scale table); with D,
+  D's drift in place of I's (``InstrumentFit.with_drift``; the drift the quiet stars' noise model was fitted around).
 * ``instrument-giants --instrument I --table S``: the instrument file I with the giants' floor from the summary's
   table S (``InstrumentFit.with_giants``: each bin's j(0), the linear extrapolation): ``instrument.npz``, every star's
   jitter max(j₀ e^η, j_g(G, colour)), and ``summary.json`` (the floor per bin and the share of T1's stars it raises).
@@ -400,10 +401,13 @@ def _cell_variance(pairs_by_star, which, lag_name):
 
 
 def error_table(stars: dict, g_edges=G_EDGES, colour_edges=COLOUR_EDGES, n_cells: int = N_CELLS,
-                max_stars: int = 3000, seed: int = 0, min_pairs: int = 200, edges_from: dict | None = None) -> dict:
+                max_stars: int = 3000, seed: int = 0, min_pairs: int = 200, edges_from: dict | None = None,
+                jq2=None) -> dict:
     """The calibrated error table (module docstring): per bin and cell, median σ̄², V at both lags and V(0); per bin
     the line's s and j at zero lag and at the short lag, and the cells' edges in σ̄² (``edges_from``: another table's
-    edges, for a fold scored against its training table)."""
+    edges, for a fold scored against its training table). With ``jq2`` (each star's j_q², the quiet stars' jitter at
+    its place), each bin's ``sky_j2``: its mean over the bin's stars weighted by their short-lag pairs, so that
+    ``instrument-errors`` keeps the sky term on the curves."""
     rng = np.random.default_rng(seed)
     G, c = np.asarray(stars["G"], float), np.asarray(stars["bp_rp"], float)
     nG, nC = len(g_edges) - 1, len(colour_edges) - 1
@@ -411,6 +415,9 @@ def error_table(stars: dict, g_edges=G_EDGES, colour_edges=COLOUR_EDGES, n_cells
     out.update({k: np.full((nG, nC), np.nan) for k in ("scale", "floor", "scale_short", "floor_short")})
     out.update({k: np.full((nG, nC, CURVE_LOG_SIGMA.size), np.nan) for k in ("curve_v0", "curve_short")})
     out["cell_edges"] = np.full((nG, nC, n_cells + 1), np.nan)
+    if jq2 is not None:
+        jq2 = np.asarray(jq2, float)
+        out["sky_j2"] = np.full((nG, nC), np.nan)
     for gi, (a, b) in enumerate(zip(g_edges[:-1], g_edges[1:], strict=True)):
         for ci, (p, q) in enumerate(zip(colour_edges[:-1], colour_edges[1:], strict=True)):
             idx = np.flatnonzero((G >= a) & (G < b) & (c >= p) & (c < q))
@@ -427,6 +434,10 @@ def error_table(stars: dict, g_edges=G_EDGES, colour_edges=COLOUR_EDGES, n_cells
             if not np.all(np.isfinite(edges)):
                 continue
             out["cell_edges"][gi, ci] = edges
+            if jq2 is not None:
+                n_pairs = np.array([d.size for d, _ in sub["short"]], float)
+                if n_pairs.sum() > 0:
+                    out["sky_j2"][gi, ci] = float(np.sum(n_pairs * jq2[idx]) / n_pairs.sum())
             for k in range(n_cells):
                 lo, hi = edges[k], edges[k + 1] if k < n_cells - 1 else np.inf
                 which = {name: [((s2 / 2.0) >= lo) & ((s2 / 2.0) < hi) for _, s2 in sub[name]] for name in LAGS}
@@ -499,8 +510,9 @@ def fold_pulls(stars: dict, table: dict, n_cells: int = N_CELLS) -> np.ndarray:
 
 @task("short-lag-errors")
 def short_lag_errors(ctx, from_dir: str = "", from_count: int = 0, hold_out_sky: str = HELD_OUT, folds: int = 0,
-                     n_cells: int = N_CELLS, max_stars: int = 3000):
-    """The calibrated error table and its cross-validation (module docstring)."""
+                     n_cells: int = N_CELLS, max_stars: int = 3000, instrument: str = ""):
+    """The calibrated error table and its cross-validation (module docstring); with ``instrument`` (the quiet stars'
+    fit), each bin's ``sky_j2`` from its j₀ e^η at the stars' places (``InstrumentFit.sky_jitter``)."""
     from ..validation.held_out_sky import fold_by_sky, leave_out
     from .runner import missing_indices
     if not from_dir or from_count < 1:
@@ -512,7 +524,12 @@ def short_lag_errors(ctx, from_dir: str = "", from_count: int = 0, hold_out_sky:
     stars = read_shards([stage_dir / f"short_lag_{i:04d}.npz" for i in range(from_count)])
     n_read = int(stars["G"].size)
     stars = subset(stars, ~leave_out(stars["source_id"], hold_out_sky))
-    table = error_table(stars, n_cells=n_cells, max_stars=max_stars)
+    jq2 = None
+    if instrument:
+        from ..star_inference.instrument_fit import InstrumentFit
+        jq2 = InstrumentFit.from_npz(_path(ctx, instrument)).sky_jitter(stars["source_id"], stars["G"],
+                                                                        stars["bp_rp"]) ** 2
+    table = error_table(stars, n_cells=n_cells, max_stars=max_stars, jq2=jq2)
     ctx.output_dir.mkdir(parents=True, exist_ok=True)
     np.savez(ctx.output_dir / "error_table.npz", **table)
     summary = {"stars_read": n_read, "stars": int(stars["G"].size), "held_out_dropped": n_read - int(stars["G"].size),
@@ -536,8 +553,9 @@ def short_lag_errors(ctx, from_dir: str = "", from_count: int = 0, hold_out_sky:
 
 
 @task("instrument-errors")
-def instrument_errors(ctx, instrument: str = "", errors: str = ""):
-    """The instrument with the calibrated error model (module docstring)."""
+def instrument_errors(ctx, instrument: str = "", errors: str = "", drift: str = ""):
+    """The instrument with the calibrated error model (module docstring); with ``drift``, another instrument file's
+    drift in place of its own (``InstrumentFit.with_drift``: the drift the noise model was fitted around)."""
     from ..star_inference.instrument_fit import InstrumentFit
     if not instrument or not errors:
         raise ValueError("instrument-errors needs --instrument and --errors")
@@ -546,11 +564,14 @@ def instrument_errors(ctx, instrument: str = "", errors: str = ""):
         t = {k: z[k] for k in z.files}
     model = fitted.with_noise_curves(t["g_edges"], t["colour_edges"], t["curve_log_sigma"], t["curve_v0"],
                                      sky_j2=t.get("sky_j2"))           # the sky term on the curves, where measured
+    if drift:
+        model = model.with_drift(InstrumentFit.from_npz(_path(ctx, drift)), drift)
     ctx.output_dir.mkdir(parents=True, exist_ok=True)
     part = ctx.output_dir / "instrument.part.npz"
     model.to_npz(part)
     part.replace(ctx.output_dir / "instrument.npz")
-    return {"bins": int(np.isfinite(t["scale"]).sum())}
+    return {"bins": int(np.isfinite(t["scale"]).sum()), "curves": int(np.all(np.isfinite(t["curve_v0"]), axis=2).sum()),
+            "sky_term": "sky_j2" in t, "drift_source": model.drift_source or "own"}
 
 
 def fit_by_luminosity(stars: dict, ell, n_l: int = N_LUMINOSITY, g_edges=G_EDGES, colour_edges=COLOUR_EDGES,

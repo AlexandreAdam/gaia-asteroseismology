@@ -391,3 +391,62 @@ def test_experiment_two_tells_the_stars_colour_from_the_instruments():
     assert abs(d_c0 + 0.45 * (ts["a0"][0, 0, -1] - ts["a0"][0, 0, 0])) < 0.02
     assert abs(d_star - np.log(10) * d_c0) < 0.35                 # Δ ln j = ln 10 · Δ(BP − RP)₀ ≈ −1.4
     assert np.allclose(ts["colour"][0, 0], 2.0) and np.allclose(ts["e_bprp"][0, 0] + ts["c0"][0, 0], 2.0)
+
+
+def _fit(**kw):
+    from gaia_asteroseismology.star_inference.instrument_fit import InstrumentFit
+    return InstrumentFit(g_edges=np.array([8.0, 13.0]), colour_edges=np.array([0.5, 6.0]), j0=np.full((1, 1), 7e-4),
+                         j0_error=np.full((1, 1), 0.1), eps=np.full((1, 1), 0.01), n_bin=np.full((1, 1), 100), **kw)
+
+
+def test_the_error_table_s_sky_term_is_the_pair_weighted_mean():
+    """``error_table(jq2=…)``: each bin's ``sky_j2`` is its stars' j_q² weighted by their short-lag pairs; none without
+    ``jq2``."""
+    rng = np.random.default_rng(3)
+    stars = _error_stars(rng, 400, 1.5, 1.0, 7e-4)
+    stars["short"] = [(d[: 4 + k % 9], s2[: 4 + k % 9]) for k, (d, s2) in enumerate(stars["short"])]
+    jq2 = rng.uniform(1e-7, 9e-7, 400)
+    t = sl.error_table(stars, g_edges=(10.0, 12.0), colour_edges=(1.0, 2.0), n_cells=4, min_pairs=50, jq2=jq2)
+    n = np.array([d.size for d, _ in stars["short"]], float)
+    assert np.isclose(t["sky_j2"][0, 0], np.sum(n * jq2) / n.sum())
+    assert "sky_j2" not in sl.error_table(stars, g_edges=(10.0, 12.0), colour_edges=(1.0, 2.0), n_cells=4,
+                                          min_pairs=50)
+
+
+def test_the_sky_term_uses_the_quiet_stars_jitter_not_the_floor():
+    """On a file with the giants' floor, the curves' sky shift is (j₀ e^η)² − ⟨j_q²⟩: the floor, far above j₀, would
+    otherwise shift every star by j_g² − ⟨j_q²⟩ (T1.35 (2) (b): one white form)."""
+    from gaia_asteroseismology.star_inference.instrument_fit import NPIX, pixel_of
+    eta = np.zeros(NPIX)
+    sid = np.int64(5) * 2**35 * 4**8
+    eta[pixel_of(sid)] = 0.3
+    fit = _fit(eta=eta).with_giants([8.0, 13.0], [0.5, 6.0], [[3e-3]])
+    grid = np.log(np.geomspace(1e-4, 1e-2, 5))
+    model = fit.with_noise_curves([8.0, 13.0], [0.5, 6.0], grid, np.full((1, 1, 5), -14.0),
+                                  sky_j2=np.full((1, 1), (7e-4) ** 2))
+    assert np.isclose(model.instrument_for(sid, 11.0, 1.8).curve_shift, (7e-4) ** 2 * (np.exp(0.6) - 1))
+
+
+def test_one_drift_is_handed_over_and_recorded(tmp_path):
+    """``with_drift``: the file takes the other fit's drift (edges, values, errors) and records its source, through the
+    file; a fit without a drift raises. ``instrument-errors --drift`` writes it."""
+    from gaia_asteroseismology.star_inference.instrument_fit import InstrumentFit
+    from gaia_asteroseismology.tasks.registry import TaskContext
+    own = _fit(drift_edges=np.array([0.0, 30.0, 60.0]), drift=np.array([1e-4, -1e-4]),
+               drift_error=np.array([1e-5, 1e-5]))
+    daily = _fit(drift_edges=np.arange(0.0, 61.0), drift=np.linspace(-2e-4, 2e-4, 60), drift_error=np.full(60, 1e-5))
+    got = own.with_drift(daily, "refit/unflagged/instrument.npz")
+    assert np.array_equal(got.drift, daily.drift) and np.array_equal(got.drift_edges, daily.drift_edges)
+    assert got.drift_source == "refit/unflagged/instrument.npz" and own.drift_source is None
+    with pytest.raises(ValueError, match="no drift"):
+        own.with_drift(_fit(), "empty")
+    for name, f in (("base.npz", own), ("daily.npz", daily)):
+        f.to_npz(tmp_path / name)
+    grid = np.log(np.geomspace(1e-4, 1e-2, 5))
+    np.savez(tmp_path / "table.npz", g_edges=[8.0, 13.0], colour_edges=[0.5, 6.0], curve_log_sigma=grid,
+             curve_v0=np.full((1, 1, 5), -14.0), scale=np.ones((1, 1)), sky_j2=np.full((1, 1), 4.9e-7))
+    out = sl.instrument_errors(TaskContext("r", "instrument", 0, 1, tmp_path / "out"), instrument=str(tmp_path / "base.npz"),
+                               errors=str(tmp_path / "table.npz"), drift=str(tmp_path / "daily.npz"))
+    assert out["curves"] == 1 and out["sky_term"] and out["drift_source"].endswith("daily.npz")
+    written = InstrumentFit.from_npz(tmp_path / "out" / "instrument" / "instrument.npz")
+    assert np.array_equal(written.drift, daily.drift) and str(written.drift_source).endswith("daily.npz")

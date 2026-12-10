@@ -33,6 +33,8 @@ Usage:
     STUDY124_RUN=instrument gaia-seismo-jobs plan studies/124_giants_white_noise.py --machine rusty   # the floor
     gaia-seismo-jobs submit dr4-instrument-giants-v1 --context --resources     # v1: no held-out sky, 8 sky folds
     STUDY124_RUN=errors gaia-seismo-jobs plan studies/124_giants_white_noise.py --machine rusty   # the error table
+    STUDY124_RUN=instrument-v2 gaia-seismo-jobs plan studies/124_giants_white_noise.py --machine rusty  # one drift, one white
+    gaia-seismo-jobs submit dr4-instrument-giants-v2 --context --resources
     gaia-seismo-jobs submit dr4-instrument-errors-v0 --context --resources
     STUDY124_RUN=luminosity gaia-seismo-jobs plan studies/124_giants_white_noise.py --machine rusty   # experiment 1
     gaia-seismo-jobs submit dr4-short-lag-luminosity-v0 --context --resources
@@ -110,6 +112,11 @@ follows it (study 112's ``gpf`` by colour). **The floor** (``instrument_run``, `
 star's jitter max(j₀ e^η, the giants' j(0)) (``InstrumentFit.with_giants``); figure ``gwn02``, numbers ``gwc``. v0's
 table (and its floor, ``dr4-instrument-giants-v0``, retired) included DR4's held-out sky; v1 refits it from the same
 shards without it, and by sky fold (Alexandre, 2026-12-04: the held-out sky is kept even from the noise model).
+
+**One drift and one white form** (``instrument_v2_run``, ``STUDY124_RUN=instrument-v2``, ``dr4-instrument-giants-v2``;
+PLAN T1.35 (2) (a), (b)): the giants' noise curves at zero lag by G and colour with the sky term, and the 1-day drift
+the quiet stars' noise model v5 was fitted around, in place of giants-v1's floor and bright-v0's 30-day drift.
+2 genx jobs, 2 tasks.
 
 **The noise with the error scale s fitted** (``noise_scale_run``, ``STUDY124_RUN=noise-scale``, ``dr4-noise-scale-v0``;
 design ``giants_noise_v2.md``): per (G, colour) bin the forms M0–M5 of v(σ) = s(σ) σ² + j² fitted on the short- and
@@ -222,6 +229,8 @@ def run(local: bool = False):
     import os
     if os.environ.get("STUDY124_RUN") == "instrument":
         return instrument_run(local)
+    if os.environ.get("STUDY124_RUN") == "instrument-v2":
+        return instrument_v2_run(local)
     if os.environ.get("STUDY124_RUN") == "errors":
         return errors_run(local)
     if os.environ.get("STUDY124_RUN") == "luminosity":
@@ -328,6 +337,52 @@ def errors_run(local: bool = False):
               depends_on=("errors",)),
     ), description="Study 124: the calibrated error table (scale and floor by G and colour, cells of reported sigma, "
                    "no held-out sky, 8 sky folds) and its instrument")
+
+
+GIANT_INSTRUMENT_V2 = "dr4-instrument-giants-v2"   # one drift and one white form (T1.35 (2) (a), (b); 2026-12-10)
+V2_ERRORS_MEM, V2_ERRORS_TIME = "4G", "01:00:00"   # errors-v0's stage: 530 s, 1.65 GB peak on rusty (8 folds)
+
+
+def instrument_v2_run(local: bool = False):
+    """The giants' instrument with one drift and one white form (``GIANT_INSTRUMENT_V2``; ``STUDY124_RUN=instrument-v2``;
+    Alexandre, 2026-12-10: "Start (a) and (b)", the pipeline audit's first two fixes; PLAN T1.35 (2) (a), (b);
+    ``instrument_fit``'s "One drift and one white form"). The stage's file today (``giants-v1``) removes bright-v0's
+    30-day drift, fitted with the common windows kept, while the quiet stars' noise model v5 was fitted around
+    ``dr4-quiet-refit-v2``'s 1-day drift without them: 0.17 ppt rms apart (0.09 ppt in their 30-day means). And it adds
+    the giants' white noise j_g at scale 1 beside nothing, where v5 has its own s σ² + j²: two white forms. This file
+    carries the 1-day drift and one white form, the giants' own noise curve v(σ) at zero lag by G and colour, with the
+    sky term:
+
+    ==============  ======================  =================================================================
+    stage           task                    what it does
+    ==============  ======================  =================================================================
+    errors          short-lag-errors        ``dr4-short-lag-v0``'s 32 shards without DR4's held-out sky: each
+                                            (G, colour) bin's variance in 8 cells of reported σ at zero lag, its
+                                            curve, the 8 sky folds' cross-validation of the curves, and now each
+                                            bin's ⟨j_q²⟩ from bright-v0's j₀ e^η (the sky term)
+    instrument      instrument-errors       ``giants-v1`` with those curves (every star's white variance its
+                                            bin's v(σ) + j_q² − ⟨j_q²⟩; the floor's rule only where a colour bin
+                                            has no curve) and ``dr4-quiet-refit-v2/unflagged``'s 1-day drift
+    ==============  ======================  =================================================================
+
+    2 genx jobs, 2 tasks of 1 core: errors 4 GB, 1 h (errors-v0's same stage: 530 s, 1.65 GB on rusty; its shards are on
+    ceph only); instrument 4 GB, 15 min. Worst 1.25 core-hours. On ceph 3 small files and one instrument file (< 1 MB).
+    **Read** (fixed before the data): the folds' pull widths of the curves (median ~1, 5–95 % within ~0.9–1.1; errors-v0's
+    were 0.84, 0.68–1.00); ``instrument/done``'s ``curves`` = 25 and ``sky_term`` true; ``drift_source`` the refit's file.
+    Then, before it becomes ``dr4_inputs.CURRENT``: the Kepler/TESS calibration (study 127) once with giants-v1 and once
+    with this file, and the ladder's floor check on it."""
+    from gaia_asteroseismology.tasks import Run, Stage
+    genx = (lambda mem, time: {}) if local else (lambda mem, time: {**RES["summary"], "mem": mem, "time": time})
+    return Run(GIANT_INSTRUMENT_V2, (
+        Stage("errors", "short-lag-errors", {"from_dir": f"{NAME}/short-lag", "from_count": 1 if local else TASKS,
+                                             "hold_out_sky": "test", "folds": FOLDS, "instrument": INSTRUMENT},
+              resources=genx(V2_ERRORS_MEM, V2_ERRORS_TIME)),
+        Stage("instrument", "instrument-errors", {"instrument": dr4_inputs.INSTRUMENTS["giants-v1"],
+                                                  "errors": f"{GIANT_INSTRUMENT_V2}/errors/error_table.npz",
+                                                  "drift": REFIT_INSTRUMENT},
+              resources=genx("4G", "00:15:00"), depends_on=("errors",)),
+    ), description="Study 124: the giants' instrument v2, the drift v5 was fitted around and the giants' own noise "
+                   "curves with the sky term (one drift, one white form)")
 
 
 LUMINOSITY_RUN = "dr4-short-lag-luminosity-v0"   # experiment 1 (2026-12-04)

@@ -100,6 +100,19 @@ leaking into the instrument): where the file holds each curve bin's pair-weighte
 its giants (``curve_sky_j2``), a star's variance is v(σ) + j_q² − ⟨j_q²⟩, j_q = ``jitter`` (j₀ e^{η_p}) at its place,
 the mean the bin it falls in (``InstrumentModel.curve_shift``). Files without it (giants-v1) keep the sky average alone.
 
+**One drift and one white form** (2026-12-10; PLAN T1.35 (2) (a), (b), the pipeline audit's first two). The quiet
+stars' noise model v5 was fitted on epochs with ``dr4-quiet-refit-v2``'s drift removed (1-day bins, the common windows
+dropped), while the stage's instrument carried bright-v0's (30-day bins, the windows kept): 0.17 ppt rms apart, a common
+variation in every giant that no term of v5 holds. ``with_drift`` gives a file another fit's drift (its edges, values
+and errors), and records where it came from (``drift_source``), so the stage removes the drift v5 was fitted around.
+The white noise is one form, the giants' own: their noise curve v(σ) at zero lag by G and colour (above), the whole
+per-epoch white variance, its sky term the shift j_q² − ⟨j_q²⟩ with j_q = j₀ e^{η_p} the quiet stars' jitter at the
+star's place (never the floor). v5's s and j and the giants' floor j_g are not added to it: j_g is that same white
+noise at scale 1, and v5's s σ² + j² is the quiet stars' (bluer, fainter-noise) version of it, so either beside the curve
+counts (s − 1) σ² twice. The curve holds the fields' renewed offset (the zero-lag pairs cross fields; each star's mean
+over its pairs removes only the lasting part): once v5's τ_o is a term of the stage's covariance (T1.35 (2) (e)), τ_o²'s
+renewed share comes off the curve.
+
 Symbols
 -------
 ==================  ==========  ===============================================================
@@ -126,6 +139,7 @@ code                math        meaning
 ``curve_log_var``   log v(σ)    the giants' noise curves at zero lag, per (G, colour) bin, on ``curve_log_sigma``
 ``curve_sky_j2``    ⟨j_q²⟩      per curve bin, the quiet stars' j² averaged over its giants' pairs [relative flux²]
 ``common_windows``  —           the common windows' version the quiet stars' clean-up dropped (``observations.common_dimming``)
+``drift_source``    —           the file whose drift this one carries (``with_drift``); None: its own fit's
 ==================  ==========  ===============================================================
 
 Reference: the lab notebook (notes/lab_notebook), Chapter A46, "How we will fit it on DR4 (T1.16)", "No error scale" and "The drift";
@@ -436,11 +450,26 @@ class InstrumentFit:
     curve_log_var: np.ndarray | None = None       # (nG3, nC3, K): log v at zero lag on it; NaN: no curve there
     curve_sky_j2: np.ndarray | None = None        # (nG3, nC3): ⟨j_q²⟩ over the bin's giants' pairs; None: no sky term
     common_windows: str | None = None             # the windows the fitted epochs' clean-up dropped (R5); None: unrecorded
+    drift_source: str | None = None               # the file whose drift this carries (``with_drift``); None: its own
 
     def windows(self) -> str:
         """The common windows' version the fitted epochs' clean-up dropped (``observations.common_dimming``), or
         ``unrecorded`` for a file from before R5 (2026-12-06)."""
         return "unrecorded" if self.common_windows is None else str(self.common_windows)
+
+    def with_drift(self, other: InstrumentFit, source: str) -> InstrumentFit:
+        """This fit with ``other``'s drift (module docstring, "One drift and one white form"): its edges, values and
+        errors, ``source`` recorded as ``drift_source``. Raises if ``other`` has no drift."""
+        if other.drift is None:
+            raise ValueError(f"{source} has no drift to give")
+        return replace(self, drift_edges=np.asarray(other.drift_edges, float), drift=np.asarray(other.drift, float),
+                       drift_error=None if other.drift_error is None else np.asarray(other.drift_error, float),
+                       drift_source=str(source))
+
+    def sky_jitter(self, source_id, G, colour) -> np.ndarray:
+        """j_q = j₀(G, colour) e^{η_p}: the quiet stars' jitter at the star's place, never the floor or the error
+        model (the noise curves' sky term)."""
+        return self.base(G, colour) * np.exp(self.eta[pixel_of(np.atleast_1d(source_id))])
 
     def drift_curve(self) -> TimeDrift | None:
         """The fitted drift, or None if it was not fitted."""
@@ -531,7 +560,7 @@ class InstrumentFit:
         mean = float(np.asarray(self.curve_sky_j2, float)[gi, ci])
         if not np.isfinite(mean):
             return 0.0
-        return float(self.jitter(source_id, G, colour)[0]) ** 2 - mean
+        return float(self.sky_jitter(source_id, G, colour)[0]) ** 2 - mean
 
     def with_error_model(self, g_edges, colour_edges, scale, floor) -> InstrumentFit:
         """This fit with the calibrated error model (module docstring): ``scale`` and ``floor`` (nG'', nC'')."""
