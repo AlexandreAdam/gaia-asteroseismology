@@ -44,6 +44,13 @@
   over all). The drift's test (2026-12-09): the quiet stars' pair likelihood gives a drift 2–3 times the giants'
   excess curves; the same estimator on the same quiet stars tells the estimators' part (it gives the giants' value)
   from the stars' (it gives the likelihood's).
+* ``noise-v5-calibrate --epochs E --flags F --sources S --instrument I --g-edges G --theta-run R``: index i takes
+  G bin i's held-out half (the same stars as ``noise-v3-quiet``'s check), each star judged by its own Gaussian
+  likelihood under the bin's fitted v5 (``R/bin_<i>.json``'s main parts; ``star_inference.instrument_kernel``,
+  ``star_calibration``): at λ = 1 and over the per-star scale's prior from the fit's ν, with q = yᵀS⁻¹y/(n − 1), λ̂
+  and its pairs' z by lag (PLAN T1.31 (0) (ii), 2026-12-09: can the pair fit's terms be the per-star likelihood's
+  covariance?). Writes ``calibrate_<i>.json`` (``instrument_kernel.calibration_summary`` and, per star, ``star_n``, ``star_q``,
+  ``star_lam_hat``, ``star_ll_one``, ``star_ll_mixture``).
 * ``noise-v3-giant-pairs --batches B --n-batches K --per-task P --sources F --instrument I``: index i takes the raw
   batches ``B/batch_<k>.npz`` for k = iP … min((i + 1)P, K) − 1, keeps the stars of F (the pre-cut file: ``source_id``,
   ``phot_g_mean_mag``, ``bp_rp``, ``lum_flame``, ``ra``, ``dec``) below ``max_lum`` L☉ (FLAME), each in its cell of
@@ -397,6 +404,60 @@ def noise_v3_quiet_excess(ctx, epochs: str = "", flags: str = "", sources: str =
     ctx.output_dir.mkdir(parents=True, exist_ok=True)
     (ctx.output_dir / f"excess_{ctx.index:04d}.json").write_text(json.dumps(out, indent=1))
     return {"bin": ctx.index, "stars": sum(out["stars"])}
+
+
+@task("noise-v5-calibrate")
+def noise_v5_calibrate(ctx, epochs: str = "", flags: str = "", sources: str = "", instrument: str = "",
+                       g_edges: str = "", bins: str = "", theta_run: str = "", max_colour: float = MAX_COLOUR,
+                       min_colour: float = MIN_COLOUR, evolved_margin: float = EVOLVED_MARGIN,
+                       hold_out_sky: str = HELD_OUT, max_stars: int = 4000, per_bin: int = 40, seed: int = 0,
+                       windows: str = CURRENT_WINDOWS, min_epochs: int = 30):
+    """One G bin's held-out quiet stars judged by their own Gaussian likelihood under the bin's v5 (module
+    docstring)."""
+    from ..observations.common_dimming import KEPT, in_common_windows
+    from ..star_inference import instrument_kernel as ik
+    from ..star_inference.instrument_fit import InstrumentFit
+    if not (epochs and flags and sources and instrument and g_edges and theta_run):
+        raise ValueError("noise-v5-calibrate needs --epochs, --flags, --sources, --instrument, --g-edges, --theta-run")
+    edges = [float(x) for x in g_edges.split(",")]
+    chosen = [int(x) for x in bins.split(",")] if bins else list(range(len(edges) - 1))
+    if ctx.index >= len(chosen):
+        raise ValueError(f"index {ctx.index}: bins {chosen}")
+    b = chosen[ctx.index]
+    lo, hi = edges[b], edges[b + 1]
+    fit = json.loads(_path(ctx, f"{theta_run}/bin_{b:04d}.json").read_text())
+    theta = fit["parts"][fit["main"]]
+    t0 = time.time()
+    with np.load(_path(ctx, epochs), allow_pickle=False) as f:
+        rows = quiet_rows(f, _path(ctx, flags), _path(ctx, sources), lo, hi, max_colour, min_colour, evolved_margin,
+                          hold_out_sky)
+        sid = np.asarray(f["source_id"], np.int64)[rows]
+        y, sg, m, t, fov = (f[k][rows] for k in ("y", "sigma", "mask", "t", "fov"))
+    drift = InstrumentFit.from_npz(_path(ctx, instrument)).drift_curve()
+    halves = {0: [], 1: []}
+    for k, h in enumerate(_half(sid)):
+        if len(halves[h]) < max_stars:
+            halves[h].append(k)
+    rng = np.random.default_rng(seed + b)
+    stars, ids = [], []
+    for k in halves[1]:
+        mk = m[k] if windows in ("", KEPT) else m[k] & ~in_common_windows(t[k], windows)
+        mk = mk & np.isin(fov[k], (1, 2))
+        if mk.sum() < min_epochs:
+            continue
+        o = np.argsort(t[k][mk])
+        tt, ss, ff = t[k][mk][o], sg[k][mk][o], fov[k][mk][o]
+        yy = y[k][mk][o] - (drift(tt, np.zeros(tt.size, int)) if drift is not None else 0.0)
+        stars.append(ik.star_calibration(theta, tt, yy, ss, ff, theta["nu"], rng, per_bin=per_bin))
+        ids.append(int(sid[k]))
+    out = {"bin": b, "g_range": [lo, hi], "theta_run": theta_run, "main": fit["main"], "theta": theta,
+           **ik.calibration_summary(stars, theta["nu"], rng), "lag_edges": list(ik.npt.LAG_EDGES),
+           "source_id": ids, "star_n": [s["n"] for s in stars], "star_q": [s["q"] for s in stars],
+           "star_lam_hat": [s["lam_hat"] for s in stars], "star_ll_one": [s["ll_one"] for s in stars],
+           "star_ll_mixture": [s["ll_mixture"] for s in stars], "seconds": round(time.time() - t0, 1)}
+    ctx.output_dir.mkdir(parents=True, exist_ok=True)
+    (ctx.output_dir / f"calibrate_{ctx.index:04d}.json").write_text(json.dumps(out, indent=1))
+    return {"bin": b, "stars": len(stars)}
 
 
 def giant_cells(g, colour, abs_b, cells=GIANT_CELLS) -> np.ndarray:

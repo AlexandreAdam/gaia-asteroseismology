@@ -3749,7 +3749,7 @@ likelihood on the epochs after 2015-06 still finds a slow term that grows to the
 For the noise model this led to the refit v4: the early epochs' own levels, and a long-memory term in place of the drift
 whose memory the data choose.
 
-\section{The refit v4: early levels and a long memory in place of the drift (study 124, planned 2026-12-09)}\label{sec:drb_refit_v4}
+\section{The refit v4: early levels and a long memory in place of the drift (study 124, 2026-12-09; failed)}\label{sec:drb_refit_v4}
 Section~\ref{sec:drb_early_epochs} found an excess in the epochs before 2015-06 and, as first read, a slow term after it
 that levels off. The refit v4 writes both into the model in place of the drift, with the memory of the slow term left to
 the data,
@@ -3769,13 +3769,20 @@ held-out var\,$u$ within $1\pm0.1$ in every lag bin, past 1000\,d too, and withi
 epoch; $\kappa_L$ and $\ell_L$ from all the epochs and from the cut within two bootstrap errors; $E_1>E_2>0$; the
 injections recovered. If it passes, v4 replaces the drift wherever the noise model is used.
 
-\paragraph{Status (2026-12-09, a partial read).} Submitted; the read below waits for the main stage's remaining bins and
-goes into figures and numbers then. What the first files show: the early levels do improve the held-out pairs that
-contain an early epoch, and $E_1>E_2>0$, but $E_1$ is several times smaller than eep01's excess suggested; and on the
-epochs after 2015-06 the long-memory term runs to its 5000\,d bound in most $G$ bins, where v4 is v3 again. The slow term
-after 2015-06 is not a term that levels off within the mission. The excess estimator on the same cut epochs rises too,
-by less: its disagreement with the likelihood survives the cut, and Section~\ref{sec:drb_estimator_referee} settles
-it.
+\paragraph{The read (2026-12-09, complete): v4 fails.}
+\begin{itemize}
+\item \textbf{The long memory is the drift.} $\ell_L$ reaches 4000\,d or more in \rvfVfourEllLBound{} of the
+\rvfBins{} $G$ bins with every epoch, and in \rvfVfourEllLCutBound{} on the epochs from 2015-06; there v4 fits no better
+than v3 (by at most \rvfVfourCutGainHi{} in $-\ln L$). After 2015-06 the slow term does not level off within the mission.
+\item \textbf{The early excess is not white.} The early levels help: v4 beats v3 by \rvfVfourGainLo--\rvfVfourGainHi{}
+in $-\ln L$ with every epoch, all of it from the early epochs. But the held-out pairs with an early epoch come out at
+var\,$u$ \rvfVfourEarlyLo--\rvfVfourEarlyHi, too low at hours (an early epoch's excess is mostly shared with an early
+epoch close in time) and too high at 30--300\,d. $E_1$ is \rvfVfourEOneLo--\rvfVfourEOneHi\,ppt, and is below $E_2$ in
+some bins.
+\item The injections recover every term: the failures are the model's, not the fit's.
+\end{itemize}
+Both point to the same model: keep the drift, and give the early epochs a term correlated in time
+(Section~\ref{sec:drb_refit_v5}).
 
 \section{Which estimator of the slow term is right (study 124, 2026-12-09)}\label{sec:drb_estimator_referee}
 Two estimators have measured the slow term, and on the same stars they disagree by a factor of 2--3
@@ -3870,6 +3877,165 @@ the quiet stars, where both can be run.
 \end{itemize}
 Not settled here: the shape of the slow term past 3000\,d (the last lag bin spans 300--3000\,d), and the fields, which
 are guessed on these epochs (both models and both estimators see the same guess).
+
+\section{The refit v5: the drift kept, the early epochs correlated (study 124, 2026-12-09)}\label{sec:drb_refit_v5}
+\paragraph{The question.} v4 showed two things (Section~\ref{sec:drb_refit_v4}): after 2015-06 the slow term is the
+drift, and the early epochs' excess is shared between early epochs close in time. Does a model with v3's drift and a
+correlated term for the early epochs describe the held-out stars at every lag?
+
+\paragraph{The model.} An epoch before 2015-06-03 carries $g(t)=a_{p(t)}\,x(t)$, $x$ a process of unit variance and
+correlation $e^{-|\tau|/\ell_E}$, $a$ its period's amplitude: $\kappa_{E1}$ before the first decontamination
+(2014-09-23), $\kappa_{E2}$ to the second, 0 after. Added to v3 (Section~\ref{sec:drb_noise_now}),
+\begin{equation}
+\mathrm{Var}(y_j-y_i) = \underbrace{s(\sigma_i^2+\sigma_j^2) + 2j^2 + 2\tau_o^2p_\times + 2\kappa_W^2\bigl(1-e^{-\tau/\ell_W}\bigr)
+ + 2D\tau + \dots}_{\text{v3}} + a_{p(i)}^2 + a_{p(j)}^2 - 2a_{p(i)}a_{p(j)}e^{-\tau/\ell_E}.
+\end{equation}
+Two early epochs close in time share the term, and it cancels in their difference; a pair with one early epoch carries
+$a^2$ at any lag. ($\ell_E$ is left free between 1 and 1000\,d.)
+
+\paragraph{The experiment.} The run \texttt{dr4-noise-refit-v5-v0} uses the same stars as every refit since the known
+fields (Section~\ref{sec:drb_refit_fov}): evolved quiet stars in \rvfBins{} $G$ bins, every epoch with its field of view.
+In each bin the stars are split in two by a hash of their source\_id. On the first half, v5 and v3 are fitted to the same
+pairs (at most 40 per lag bin and star) by the Student-t likelihood; at $G$ 10.8--11.6 v5 also has v3's term for the
+large-error epochs. The second half is the referee. For each of its pairs, $u$ is $d/\sqrt{\mathrm{Var}}$ mapped to a
+standard normal through the fitted Student-t, and var\,$u$ in each lag bin is 1 where the model's variance is right. The
+errors come from 8 bootstrap draws over the fitted stars. A second stage draws the same stars, at their own times and
+errors, under a known v5 and fits them again. The run took at most \rvfMinutesHi{} minutes a bin. What counts as a pass
+was fixed before the data:
+(1) var\,$u$ within $1\pm0.15$ in every lag bin for the pairs with an early epoch;
+(2) v5's drift within two bootstrap errors of v3's on the epochs from 2015-06 (the early term took the early excess and
+nothing else);
+(3) $\kappa_{E1}\ge\kappa_{E2}>0$, with $\ell_E$ inside its bounds;
+(4) the injections recovered within about 10\,\%.
+
+\paragraph{The held-out stars, every $G$ bin and every lag.} Figure~\ref{fig:rvf01} is the whole held-out check for
+v5. The cells in bold are more than 0.15 from 1.
+\begin{figure}[htbp]
+\centering
+\drbFigure{1}{rvf01_heldout_all_pairs}
+\caption{rvf01. Held-out var\,$u$ under v5, all pairs, by $G$ bin and time between epochs (1 where the model's
+variance is right; bold beyond $1\pm0.15$). The empty lag bin, 2.2--3.6\,h, has no pairs: Gaia never revisits a star
+then.}\label{fig:rvf01}
+\end{figure}
+Past 30\,d every cell is within $1\pm0.05$, and at 10--30\,d within $1\pm0.13$. Two features remain, and v5 leaves them
+as v3 left them: the excess at 7\,h--10\,d at $G$ 10.8--12 (up to 1.31), which is the saturation correction
+(Sections~\ref{sec:drb_ccd_gates} and~\ref{sec:drb_saturation_relation}), and the deficit at 3.6\,h--10\,d at $G$
+12.9--13, the bin of the gate's step.
+
+\paragraph{Why this map looks like v3's.} Set beside v3's (Figure~\ref{fig:nrv02}), Figure~\ref{fig:rvf01} hardly
+differs, and that is expected. v5 changes the variance only of pairs with an epoch before 2015-06. Among the held-out
+pairs those are \rvfShareMidLo--\rvfShareMidHi\,\% at 10--100\,d and \rvfShareLongLo--\rvfShareLongHi\,\% at
+300--3000\,d, so the map is mostly the later pairs. And v3 had already balanced its two errors: its drift,
+\rvfDriftVthreeLo--\rvfDriftVthreeHi\,ppt$^2$ per 1000\,d in this run, is about \rvfDriftDropPct\,\% larger than v5's,
+because it absorbed the early excess. Under v3 the early pairs past 30\,d spread too much (up to
+\rvfEarlyVthreeLongHi) and the later pairs too little (\rvfLateVthreeLo--\rvfLateVthreeHi, median
+\rvfLateVthreeMed), and the mix comes out near 1. The average hid that v3 was wrong for both groups, in opposite
+directions. The difference shows when the two groups are taken apart: the early pairs (Figure~\ref{fig:rvf02}) and the
+later ones (Figure~\ref{fig:rvf04}). (Figure~\ref{fig:nrv02} also comes from an older run, with the fields guessed, and
+has a wider colour scale; the v3 in Figures~\ref{fig:rvf02} and~\ref{fig:rvf04} is the one fitted beside v5 on the same
+pairs.)
+
+Figure~\ref{fig:rvf02} shows the pairs the new term is for: those with an epoch before 2015-06.
+\begin{figure}[htbp]
+\centering
+\drbFigure{1}{rvf02_heldout_early_pairs}
+\caption{rvf02. Held-out var\,$u$ for the pairs with an epoch before 2015-06, under v3 (top) and v5 (bottom).}
+\label{fig:rvf02}
+\end{figure}
+Under v3 they spread too much at every lag past a day, up to \rvfEarlyVthreeLongHi{} at 30--3000\,d, most of all at $G$
+12--13. Under v5 every cell from 3\,d on is within $1\pm0.15$ (\rvfEarlyDayLo--\rvfEarlyDayHi), and at 1--3\,d every cell but the saturation feature's. \rvfEarlyOut{} of the
+\rvfEarlyCells{} cells miss, all below 3\,d and all the same under v3: the saturation feature at 1--3\,d ($G$
+10.8--11.25); pairs a few hours apart at $G$ 12.5--13, 1.16--1.25; and one low cell, 0.82 at 4.8--7.2\,h at $G$
+11.6--12. The high ones are mostly pairs of two early epochs in one visit, where the correlated term cancels: some of
+the early excess is white after all.
+
+The later pairs, those with both epochs from 2015-06 on (Figure~\ref{fig:rvf04}), are where v3's inflated drift showed.
+\begin{figure}[htbp]
+\centering
+\drbFigure{1}{rvf04_heldout_later_pairs}
+\caption{rvf04. Held-out var\,$u$ for the pairs with both epochs from 2015-06 on, under v3 (top) and v5 (bottom).}
+\label{fig:rvf04}
+\end{figure}
+Past 30\,d they are \rvfLateVthreeLo--\rvfLateVthreeHi{} under v3 (median \rvfLateVthreeMed), mostly below 1 because
+its drift is too large for them; under v5, \rvfLateVfiveLo--\rvfLateVfiveHi{} (median \rvfLateVfiveMed). At shorter
+lags v3 and v5 agree cell by cell: the saturation feature and the gate's step bin are the same in both.
+
+\paragraph{The early term and the drift.}
+\begin{figure}[htbp]
+\centering
+\drbFigure{1}{rvf03_early_term_and_drift}
+\caption{rvf03. Against $G$: the early term's rms in its two periods, its memory, and v5's drift beside v3's on the
+epochs from 2015-06 (where the early term has nothing to take).}\label{fig:rvf03}
+\end{figure}
+\begin{center}
+\small
+\begin{tabular}{@{}lcccccc@{}}
+\toprule
+$G$ & $\kappa_{E1}$ [ppt] & $\kappa_{E2}$ [ppt] & $\ell_E$ [d] & $D$, v5 & $D$, v3 from 2015-06 & $-\ln L$: v3 $-$ v5 \\
+\midrule
+\rvfAG & \rvfAKeOne\,$\pm$\,\rvfAKeOneErr & \rvfAKeTwo\,$\pm$\,\rvfAKeTwoErr & \rvfAEllE\,$\pm$\,\rvfAEllEErr & \rvfADrift\,$\pm$\,\rvfADriftErr & \rvfADriftCut & \rvfANllVthree \\
+\rvfBG & \rvfBKeOne\,$\pm$\,\rvfBKeOneErr & \rvfBKeTwo\,$\pm$\,\rvfBKeTwoErr & \rvfBEllE\,$\pm$\,\rvfBEllEErr & \rvfBDrift\,$\pm$\,\rvfBDriftErr & \rvfBDriftCut & \rvfBNllVthree \\
+\rvfCG & \rvfCKeOne\,$\pm$\,\rvfCKeOneErr & \rvfCKeTwo\,$\pm$\,\rvfCKeTwoErr & \rvfCEllE\,$\pm$\,\rvfCEllEErr & \rvfCDrift\,$\pm$\,\rvfCDriftErr & \rvfCDriftCut & \rvfCNllVthree \\
+\rvfDG & \rvfDKeOne\,$\pm$\,\rvfDKeOneErr & \rvfDKeTwo\,$\pm$\,\rvfDKeTwoErr & \rvfDEllE\,$\pm$\,\rvfDEllEErr & \rvfDDrift\,$\pm$\,\rvfDDriftErr & \rvfDDriftCut & \rvfDNllVthree \\
+\rvfEG & \rvfEKeOne\,$\pm$\,\rvfEKeOneErr & \rvfEKeTwo\,$\pm$\,\rvfEKeTwoErr & \rvfEEllE\,$\pm$\,\rvfEEllEErr & \rvfEDrift\,$\pm$\,\rvfEDriftErr & \rvfEDriftCut & \rvfENllVthree \\
+\rvfFG & \rvfFKeOne\,$\pm$\,\rvfFKeOneErr & \rvfFKeTwo\,$\pm$\,\rvfFKeTwoErr & \rvfFEllE\,$\pm$\,\rvfFEllEErr & \rvfFDrift\,$\pm$\,\rvfFDriftErr & \rvfFDriftCut & \rvfFNllVthree \\
+\rvfGG & \rvfGKeOne\,$\pm$\,\rvfGKeOneErr & \rvfGKeTwo\,$\pm$\,\rvfGKeTwoErr & \rvfGEllE\,$\pm$\,\rvfGEllEErr & \rvfGDrift\,$\pm$\,\rvfGDriftErr & \rvfGDriftCut & \rvfGNllVthree \\
+\rvfHG & \rvfHKeOne\,$\pm$\,\rvfHKeOneErr & \rvfHKeTwo\,$\pm$\,\rvfHKeTwoErr & \rvfHEllE\,$\pm$\,\rvfHEllEErr & \rvfHDrift\,$\pm$\,\rvfHDriftErr & \rvfHDriftCut & \rvfHNllVthree \\
+\rvfIG & \rvfIKeOne\,$\pm$\,\rvfIKeOneErr & \rvfIKeTwo\,$\pm$\,\rvfIKeTwoErr & \rvfIEllE\,$\pm$\,\rvfIEllEErr & \rvfIDrift\,$\pm$\,\rvfIDriftErr & \rvfIDriftCut & \rvfINllVthree \\
+\rvfJG & \rvfJKeOne\,$\pm$\,\rvfJKeOneErr & \rvfJKeTwo\,$\pm$\,\rvfJKeTwoErr & \rvfJEllE\,$\pm$\,\rvfJEllEErr & \rvfJDrift\,$\pm$\,\rvfJDriftErr & \rvfJDriftCut & \rvfJNllVthree \\
+\bottomrule
+\end{tabular}
+\end{center}
+$D$ in ppt$^2$ per 1000\,d. The early term is \rvfKeOneLo--\rvfKeOneHi\,ppt before 2014-09
+($\kappa_{E1}^2$ \rvfKeOneSqLo--\rvfKeOneSqHi\,ppt$^2$, the size of eep01's excess) and \rvfKeTwoLo--\rvfKeTwoHi\,ppt to
+2015-06, in every bin. Its memory is weeks at $G\ge12$ and months brighter. v5's drift, \rvfDriftLo--\rvfDriftHi\,ppt$^2$
+per 1000\,d, matches v3's on the later epochs (\rvfDriftCutLo--\rvfDriftCutHi) within two errors in 7 bins; at $G$
+11.6--12.9 it is 10--15\,\% lower. That is 3--5 of v5's own errors, but those are small (0.01) and leave out the cut fit's
+error. v5 beats v3 by \rvfNllVthreeLo--\rvfNllVthreeHi{} in $-\ln L$, and v4 by \rvfNllVfourLo--\rvfNllVfourHi, in every
+bin. The injections recover every term within \rvfInjDevPct\,\% ($\ell_E$ within \rvfInjEllEPct\,\%).
+
+\paragraph{Verdict.} v5 passes in substance. (3) and (4) pass; (1) passes from 3\,d on, and its misses at shorter lags are
+v3's too; (2) holds to 15\,\%. It is the quiet stars' noise model to carry forward. Adopting it means changing the
+simulation, the network's training stream and the instrument task, which needs its own plan. Two open details: a small
+white early level would take the early pairs a few hours apart, and the drift at $G$ 11.6--12.9 should be checked with the
+cut fit's bootstrap.
+
+\section{What the noise fits have taught us (study 124, to 2026-12-09)}\label{sec:drb_noise_lessons}
+Every model below was fitted to pairs of quiet stars' epochs and judged on stars it had not seen: var\,$u$ by lag on the
+held-out half.
+\begin{enumerate}
+\item \textbf{Gaia's errors are too small, and not only by a floor.} The white noise beyond $\sigma$ is the instrument's,
+not the stars' (the giants' own pairs at zero lag), and it scales with $\sigma$ as well as adding a floor $j$
+($s\approx1.5$--3). The forms tried first, with $s$ a function of $\sigma$ fitted per bin, failed their own checks
+(2 of 13).
+\item \textbf{The noise has memory.} Pairs further apart differ more: a term of weeks ($\kappa_W$, $\ell_W$) and a part
+that keeps growing over the mission (v1, then v3). A white model is wrong past a few days.
+\item \textbf{Each field of view has an offset}, and it must be known, not guessed. With every epoch's field read from
+DR4 nothing at short lags changed, but the offset turned out not to be fixed: only 16--35\,\% of it lasts the mission,
+and past $G\approx12.9$ part of it is common to all stars (Section~\ref{sec:drb_refit_fov}).
+\item \textbf{The $G\approx11$ feature is saturation.} The excess at 0.3--3\,d at $G$ 10.8--12 is carried by transits
+whose CCDs were corrected for saturation (Section~\ref{sec:drb_ccd_gates}); the error ratio stands in for the flag
+the epoch table lacks (Section~\ref{sec:drb_saturation_relation}). No noise model has removed it; it is a correction
+to the data, still to apply.
+\item \textbf{The noise is not stationary.} It falls over the mission, by about half from the first year to the last
+(Section~\ref{sec:drb_refit_periods}). The early epochs, before the second decontamination, carry an excess of their own
+(Section~\ref{sec:drb_early_epochs}).
+\item \textbf{The model-free estimator reads low.} The giants' excess estimator gives a slow term 2--3 times below the
+likelihood's on the same stars. Held-out stars and injections show the likelihood is right
+(Section~\ref{sec:drb_estimator_referee}). A ``flat'' curve from it is not flat, and the giants' slow term, which only
+it can measure, is low.
+\item \textbf{The drift is real, and the early excess is correlated.} v4 tried to replace the drift with a long but
+finite memory, and white levels for the early epochs; the memory went to its bound and the early pairs came out the wrong
+shape. v5 keeps the drift and lets the early epochs share a term over weeks to months; it fits the held-out stars at
+every lag past 3\,d, and at shorter lags wherever v3 did.
+\end{enumerate}
+\paragraph{The model now} (v5): $s(\sigma_i^2+\sigma_j^2)+2j^2$, the fields' offsets, a weeks term, a drift, the early
+epochs' correlated term, and at $G\approx11$ the large-error epochs' term. \paragraph{What is open.} The saturation
+correction (the data, not the model); the bin of the gate's step at $G$ 12.9--13; whether the offsets' renewed part
+should enter the model (the variance's new form, Section~\ref{sec:drb_refit_fov}); the giants' slow term, to be
+corrected for the excess estimator's low reading; and v5 downstream, in the simulation and the network's training.
+Two lessons in method: fix what counts as a pass before the data, which caught v4; and judge an estimator by held-out
+stars and injections, not by its agreement with another.
 
 \section{The gate and the saturation correction, read from the CCDs (study 124, 2026-12-09)}\label{sec:drb_ccd_gates}
 The first batch of the per-CCD sample (Section~\ref{sec:drb_ccd_pilot}): \ccsStars{} quiet stars at $G$ 10.5--12,

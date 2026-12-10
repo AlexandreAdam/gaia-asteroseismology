@@ -71,12 +71,18 @@ class Solver(Protocol):
 
 
 class GPSolver:
-    """C = K + diag(variance) for a tinygp quasiseparable kernel at times ``t`` (sorted, ascending)."""
+    """C = K + diag(variance) for a tinygp quasiseparable kernel at times ``t`` (sorted, ascending), or at structured
+    inputs (a pytree whose leaves are per-row arrays, sorted by the kernel's ``coord_to_sortable``:
+    ``instrument_kernel.EpochInputs``)."""
 
     def __init__(self, kernel, t, variance):
-        t = jnp.asarray(t, float)
-        self.n = t.shape[0]
-        gp = GaussianProcess(kernel, t, diag=jnp.broadcast_to(jnp.asarray(variance, float), t.shape))
+        if isinstance(t, tuple):
+            t = type(t)(*(jnp.asarray(v, float) for v in t))
+            self.n = jax.tree_util.tree_leaves(t)[0].shape[0]
+        else:
+            t = jnp.asarray(t, float)
+            self.n = t.shape[0]
+        gp = GaussianProcess(kernel, t, diag=jnp.broadcast_to(jnp.asarray(variance, float), (self.n,)))
         self._solver = gp.solver
         # tinygp's normalisation is ½ log det C + ½ n log 2π
         self.log_det = 2.0 * self._solver.normalization() - self.n * LOG_2PI

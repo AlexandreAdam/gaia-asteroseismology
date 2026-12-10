@@ -430,3 +430,64 @@ def test_v5_run(monkeypatch):
     assert st["quiet-v5"].resources["time"] == "05:00:00" and st["inject-v5"].resources["time"] == "03:00:00"
     assert sum(s.count for s in run.stages) == 20
     validate_run(run)
+
+
+def test_v5_calibrate_task_runs_on_a_small_bin(tmp_path, monkeypatch):
+    """``noise-v5-calibrate`` reads a bin's v5 θ and judges the held-out half's stars by their own likelihood."""
+    import json
+
+    from gaia_asteroseismology.star_inference import instrument_fit
+    rng = np.random.default_rng(41)
+    n_star, n_ep = 40, 80
+    t = np.zeros((n_star, n_ep))
+    fov = np.zeros((n_star, n_ep), int)
+    for k in range(n_star):
+        v = np.sort(rng.uniform(1670, 3600, n_ep // 2))
+        t[k] = np.sort(np.r_[v, v + 106.5 / 1440])
+        fov[k] = np.where(np.isin(t[k], v), 1, 2)
+    sigma = np.full((n_star, n_ep), 8e-4)
+    theta = TRUTH_V5 | {"nu": 5.0, "model": "v5", "with_r": False}
+    y = np.array([npt.simulate_v3(t[k], sigma[k], theta, rng, fov=fov[k]) for k in range(n_star)])
+    np.savez(tmp_path / "epochs.npz", source_id=np.arange(n_star) * 7919 + 11, y=y, sigma=sigma,
+             mask=np.ones_like(y, bool), t=t, fov=fov, G=np.full(n_star, 12.2), bp_rp=np.full(n_star, 1.2))
+    (tmp_path / "fit").mkdir()
+    (tmp_path / "fit" / "bin_0000.json").write_text(json.dumps({"main": "v5", "parts": {"v5": theta}}))
+    for name in ("flags", "sources", "instrument"):
+        (tmp_path / name).write_text("")
+    monkeypatch.setattr(task, "quiet_rows", lambda f, *a, **k: np.arange(len(f["source_id"])))
+
+    class NoDrift:
+        @staticmethod
+        def from_npz(path):
+            return type("M", (), {"drift_curve": lambda self: None})()
+    monkeypatch.setattr(instrument_fit, "InstrumentFit", NoDrift)
+    out = tmp_path / "out"
+    r = task.noise_v5_calibrate(TaskContext("r", "calibrate", 0, 1, out), epochs=str(tmp_path / "epochs.npz"),
+                                flags=str(tmp_path / "flags"), sources=str(tmp_path / "sources"),
+                                instrument=str(tmp_path / "instrument"), g_edges="12.0,12.5",
+                                theta_run=str(tmp_path / "fit"), windows="")
+    res = json.loads((out / "calibrate" / "calibrate_0000.json").read_text())
+    assert r["stars"] == res["stars"] > 5 and len(res["star_q"]) == res["stars"]
+    assert res["ll_mixture"] < res["ll_one"] + 5          # drawn at λ = 1: the mixture gains nothing
+    v = [x for x in res["by_lag"]["one"]["var_z"] if x is not None]
+    assert abs(np.median(v) - 1) < 0.15
+
+
+def test_v5_calibrate_run(monkeypatch):
+    """v5 per star: one genx job of 10 tasks reading the v5 run's fits and the fov run's epochs."""
+    import importlib.util
+    from pathlib import Path
+
+    from gaia_asteroseismology.tasks import validate_run
+    monkeypatch.setenv("STUDY124_RUN", "noise-v5-calibrate")
+    spec = importlib.util.spec_from_file_location("s124", Path(__file__).parent.parent / "studies" /
+                                                  "124_giants_white_noise.py")
+    s124 = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(s124)
+    run = s124.run()
+    (s,) = run.stages
+    assert run.name == "dr4-noise-v5-calibrate-v0" and s.task == "noise-v5-calibrate" and s.count == 10
+    assert s.config["theta_run"] == "dr4-noise-refit-v5-v0/quiet-v5" and s.depends_on == ()
+    assert s.config["epochs"] == "dr4-noise-refit-fov-v0/quiet-epochs/epochs.npz"
+    assert s.resources["partition"] == "genx" and s.resources["cpus_per_task"] == 1 and s.resources["time"] == "01:00:00"
+    validate_run(run)

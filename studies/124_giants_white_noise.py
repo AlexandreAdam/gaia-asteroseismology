@@ -66,6 +66,8 @@ Usage:
     gaia-seismo-jobs submit dr4-noise-refit-v4-v0 --context --resources
     STUDY124_RUN=noise-refit-v5 gaia-seismo-jobs plan studies/124_giants_white_noise.py --machine rusty  # v5
     gaia-seismo-jobs submit dr4-noise-refit-v5-v0 --context --resources
+    STUDY124_RUN=noise-v5-calibrate gaia-seismo-jobs plan studies/124_giants_white_noise.py --machine rusty  # v5 per star
+    gaia-seismo-jobs submit dr4-noise-v5-calibrate-v0 --context --resources
     GAIA_SEISMO_ROOT=~/ceph/gaia-seismo python studies/124_giants_white_noise.py ccd-sample-fetch --part 0 --parts 2
                                                        # login node, tmux; and part 1 (inputs: the runs on ceph)
     python studies/124_giants_white_noise.py transit-flags-figures    # tfl01-tfl03 from dr4-transit-flags-v0
@@ -80,6 +82,7 @@ Usage:
     python studies/124_giants_white_noise.py saturation-relation-figures  # csr01: the error ratio for the CCDs
     python studies/124_giants_white_noise.py early-epochs-figures # eep01-eep03: does the drift live in the early epochs
     python studies/124_giants_white_noise.py estimator-referee-figures  # erf01-erf02: which slow-term estimator is right
+    python studies/124_giants_white_noise.py noise-refit-v5-figures   # rvf01-rvf03: the refit v5, held out, every bin
     python studies/124_giants_white_noise.py noise-scale-figures      # nsc01, nsc02 from dr4-noise-scale-v0
     python studies/124_giants_white_noise.py noise-model-figures      # nsc04, nsc05: the forms compared
     python studies/124_giants_white_noise.py six-hour                 # nsc06: each field's scale from the 6 h pairs
@@ -148,7 +151,11 @@ jobs, 40 tasks. Read 2026-12-09: it fails its checks (the long-memory term is th
 
 **The quiet refit v5** (``noise_refit_v5_run``, ``STUDY124_RUN=noise-refit-v5``, ``dr4-noise-refit-v5-v0``; DR4 book,
 "The refit v4"): v3's drift kept and a correlated term for the epochs before 2015-06, beside v3 on the same pairs, and
-injections. 2 genx jobs, 20 tasks.
+injections. 2 genx jobs, 20 tasks. Read 2026-12-09: passes in substance.
+
+**v5 as each star's likelihood** (``noise_v5_calibrate_run``, ``STUDY124_RUN=noise-v5-calibrate``,
+``dr4-noise-v5-calibrate-v0``; PLAN T1.31 (0)): each held-out quiet star judged by its own Gaussian likelihood under
+v5, with and without a per-star noise scale. 1 genx job, 10 tasks.
 """
 from __future__ import annotations
 
@@ -229,6 +236,8 @@ def run(local: bool = False):
         return noise_refit_v4_run(local)
     if os.environ.get("STUDY124_RUN") == "noise-refit-v5":
         return noise_refit_v5_run(local)
+    if os.environ.get("STUDY124_RUN") == "noise-v5-calibrate":
+        return noise_v5_calibrate_run(local)
     if os.environ.get("STUDY124_RUN") == "noise-parts-quiet":
         return noise_parts_quiet_run()
     if os.environ.get("STUDY124_RUN") == "noise-parts-rerun":
@@ -1923,6 +1932,223 @@ def noise_refit_v5_run(local: bool = False):
     return Run(NOISE_REFIT_V5, stages,
                description="Study 124: the quiet noise refit v5: v3's drift and a correlated term for the epochs "
                            "before 2015-06, with injections")
+
+
+NOISE_V5_CALIBRATE = "dr4-noise-v5-calibrate-v0"
+V5_CAL_TIME = "01:00:00"     # laptop 0.02–0.03 s a star (dense, ≤ 366 epochs); ×12 on rusty and 4 000 stars: ~20 min
+
+
+def noise_v5_calibrate_run(local: bool = False):
+    """v5 as each star's own likelihood (``NOISE_V5_CALIBRATE``; ``STUDY124_RUN=noise-v5-calibrate``; PLAN T1.31 (0)
+    (ii); Alexandre, 2026-12-09: "Yes, start (0)", after "my main worry is that we're building a noise model which we
+    can't evaluate as a likelihood"). The pair fit's Student-t estimated v5's terms; the per-star likelihood is a
+    Gaussian of covariance λ C_noise + XΛXᵀ (``star_inference.instrument_kernel``), λ a per-star scale. On each G bin's
+    held-out half (the stars ``dr4-noise-refit-v5-v0`` judged its pairs on), under that bin's fitted v5:
+
+    ==============  ======================  =================================================================
+    stage           task                    what it does
+    ==============  ======================  =================================================================
+    calibrate       noise-v5-calibrate      per star: log L at λ = 1 and over λ's Inv-Gamma(ν/2, ν/2) prior,
+                                            q = yᵀS⁻¹y/(n − 1), λ̂, and its pairs' z by lag at λ = 1 and λ̂
+    ==============  ======================  =================================================================
+
+    1 genx job, 10 tasks of 1 core, 4 GB, 1 h (``V5_CAL_TIME``). Worst 10 core-hours, expected ~3; all at once,
+    ~30 min. On ceph 10 JSON files (~1 MB each, the per-star values).
+    **Read** (fixed before the data), per G bin: (1) the scale mixture beats λ = 1 in held-out log L; (2) q's quantiles
+    match the mixture's prediction (λ χ²/(n − 1)) within 20 %, where λ = 1's (χ²/(n − 1)) are far too narrow: the pair
+    fit's tails are stars' own noise levels; (3) var z by lag within 1 ± 0.1 at each star's λ̂, every lag bin outside
+    the saturation feature (G 10.8–12, 0.3–3 d): v5's covariance has the right shape within a star. Go: (1)–(3) in
+    every bin, then v5 with the scale mixture is the per-star likelihood's noise. Else: refit the terms by the per-star
+    likelihood (PLAN T1.31 (0) (ii), the third version)."""
+    from gaia_asteroseismology.tasks import Run, Stage
+    fov = noise_refit_fov_run(local)
+    main = next(s for s in fov.stages if s.name == "quiet")
+    keys = ("epochs", "flags", "sources", "instrument", "g_edges", "max_colour", "min_colour", "evolved_margin",
+            "hold_out_sky", "max_stars", "per_bin", "seed", "windows")
+    cfg = {k: main.config[k] for k in keys if k in main.config}
+    cfg["theta_run"] = f"{NOISE_REFIT_V5}/quiet-v5"
+    res = main.resources if local else {**main.resources, "time": V5_CAL_TIME}
+    return Run(NOISE_V5_CALIBRATE, (Stage("calibrate", "noise-v5-calibrate", cfg, main.count, res),),
+               description="Study 124: v5 as each held-out quiet star's own Gaussian likelihood, with a per-star "
+                           "scale")
+
+
+def _run_bins(run: str, stage: str, pattern: str = "bin_*.json") -> list:
+    """A cluster run's per-bin JSON files of one stage, in bin order."""
+    return [json.loads(f.read_text()) for f in sorted((support.DATA / "runs" / run / stage).glob(pattern))]
+
+
+RVF_RANGE = (0.75, 1.25)      # rvf01–02's colour scale for var u
+
+
+def _var_u_map(ax, rows, labels, lag_labels, title):
+    """One G × lag grid of held-out var u, each cell's value written in it (None: no pairs, left blank)."""
+    a = np.array([[np.nan if x is None else x for x in r] for r in rows], float)
+    im = ax.imshow(a, cmap="RdBu_r", vmin=RVF_RANGE[0], vmax=RVF_RANGE[1], aspect="auto", origin="lower")
+    for i in range(a.shape[0]):
+        for j in range(a.shape[1]):
+            if np.isfinite(a[i, j]):
+                far = abs(a[i, j] - 1) > 0.15
+                ax.text(j, i, f"{a[i, j]:.2f}", ha="center", va="center", fontsize=7,
+                        color="white" if far else "black", fontweight="bold" if far else "normal")
+    ax.set_xticks(range(len(lag_labels)), lag_labels, rotation=45, ha="right", fontsize=8)
+    ax.set_yticks(range(len(labels)), labels, fontsize=8)
+    ax.set_title(title, fontsize=10)
+    return im
+
+
+def noise_refit_v5_figures(write: bool = True) -> dict:
+    """The quiet refit v5 read (``NOISE_REFIT_V5``; DR4 book, "The refit v5"; Alexandre, 2026-12-09: "I want to see the
+    variance on the held out set for all G bins and all lags bin for this new model"), beside v4's final read
+    (``NOISE_REFIT_V4``). rvf01: held-out var u, every G bin × every lag bin, all pairs, under v5 (the main model:
+    v5r at G 10.8–11.6). rvf02: the same for the pairs with an epoch before 2015-06, under v3 and under v5. rvf03:
+    against G, the early term's amplitudes and memory, and v5's drift beside v3's on the epochs from 2015-06
+    (``dr4-noise-refit-v4-v0``'s quiet-v4-cut). rvf04: as rvf02 for the pairs of later epochs only (Alexandre,
+    2026-12-09: "add the late pairs panel", since the all-pairs map looks like v3's). Numbers ``rvf``."""
+    import matplotlib.pyplot as plt
+
+    from gaia_asteroseismology.star_inference import noise_parts as npt
+    q5 = _run_bins(NOISE_REFIT_V5, "quiet-v5")
+    i5 = _run_bins(NOISE_REFIT_V5, "inject-v5", "inject_*.json")
+    q4 = _run_bins(NOISE_REFIT_V4, "quiet-v4")
+    c4 = _run_bins(NOISE_REFIT_V4, "quiet-v4-cut")
+    L = np.asarray(npt.LAG_EDGES)
+    keep = [k for k in range(len(L) - 1)
+            if any(d["heldout"][d["main"]]["gaussianised"]["var_z"][k] is not None for d in q5)]
+
+    def lagtxt(x):
+        return f"{x * 24:g}\\,h" if x < 1 else f"{x:g}\\,d"
+    lag_labels = [f"{lagtxt(L[k])}--{lagtxt(L[k + 1])}" for k in keep]
+    labels = [f"{d['g_range'][0]:g}--{d['g_range'][1]:g}" for d in q5]
+
+    def early(d, m, span="early"):
+        return [None if (c := d["by_period"][m][span][k]) is None or c.get("pairs", 0) < 50 else c["var_z"]
+                for k in keep]
+    allp = [[d["heldout"][d["main"]]["gaussianised"]["var_z"][k] for k in keep] for d in q5]
+    e5 = [early(d, d["main"]) for d in q5]
+    e3 = [early(d, "v3") for d in q5]
+    l5 = [early(d, d["main"], "late") for d in q5]
+    l3 = [early(d, "v3", "late") for d in q5]
+    with ps.style():
+        fig, ax = plt.subplots(figsize=(ps.WIDTH, 4.2))
+        im = _var_u_map(ax, allp, labels, lag_labels, "")
+        ax.set(xlabel="time between epochs", ylabel="$G$ [mag]")
+        fig.colorbar(im, ax=ax, label="held-out var $u$")
+        fig.tight_layout()
+        ps.save(fig, "rvf01_heldout_all_pairs.pdf", write)
+        fig, axes = plt.subplots(2, 1, figsize=(ps.WIDTH, 7.6), sharex=True)
+        for ax, rows, title in ((axes[0], e3, "v3: the drift alone"),
+                                (axes[1], e5, "v5: the drift and the early term")):
+            im = _var_u_map(ax, rows, labels, lag_labels, title)
+            ax.set_ylabel("$G$ [mag]")
+            fig.colorbar(im, ax=ax, label="held-out var $u$")
+        axes[1].set_xlabel("time between epochs")
+        ps.save(fig, "rvf02_heldout_early_pairs.pdf", write)
+        fig, axes = plt.subplots(2, 1, figsize=(ps.WIDTH, 7.6), sharex=True)
+        for ax, rows, title in ((axes[0], l3, "v3: the drift alone"),
+                                (axes[1], l5, "v5: the drift and the early term")):
+            im = _var_u_map(ax, rows, labels, lag_labels, title)
+            ax.set_ylabel("$G$ [mag]")
+            fig.colorbar(im, ax=ax, label="held-out var $u$")
+        axes[1].set_xlabel("time between epochs")
+        ps.save(fig, "rvf04_heldout_later_pairs.pdf", write)
+        G = np.array([np.mean(d["g_range"]) for d in q5])
+        par = [d["parts"][d["main"]] for d in q5]
+        err = [d["errors"] for d in q5]
+        fig, axes = plt.subplots(1, 3, figsize=(ps.WIDTH, 3.0))
+        for key, lab, col, mk in (("kappa_e1", "before 2014-09", ps.COLOURS[3], "o"),
+                                  ("kappa_e2", "2014-09 to 2015-06", ps.COLOURS[1], "s")):
+            axes[0].errorbar(G, [1e3 * p[key] for p in par], [1e3 * e[key] for e in err], fmt=mk, ms=5, color=col,
+                             label=lab)
+        axes[0].set(xlabel="$G$ [mag]", ylabel="early term's rms [ppt]", ylim=(0, None))
+        axes[0].legend(frameon=False, fontsize=8)
+        axes[1].errorbar(G, [p["ell_e"] for p in par], [e["ell_e"] for e in err], fmt="o", ms=5, color=ps.COLOURS[0])
+        axes[1].set(xlabel="$G$ [mag]", ylabel="its memory [d]", yscale="log")
+        axes[2].errorbar(G - 0.03, [1e9 * p["drift"] for p in par], [1e9 * e["drift"] for e in err], fmt="o", ms=5,
+                         color=ps.COLOURS[0], label="v5, every epoch")
+        axes[2].plot(G + 0.03, [1e9 * c["parts"]["v3"]["drift"] for c in c4], "s", ms=5, mfc="none",
+                     color=ps.COLOURS[3], label="v3, from 2015-06")
+        axes[2].set(xlabel="$G$ [mag]", ylabel="drift [ppt$^2$ per 1000\\,d]", ylim=(0, None))
+        axes[2].legend(frameon=False, fontsize=8)
+        fig.tight_layout()
+        ps.save(fig, "rvf03_early_term_and_drift.pdf", write)
+
+    def num(x, f=".0f"):
+        return f"{x:,{f}}".replace(",", "\\,")
+    nums = {}
+    for w, d, c, d4 in zip("ABCDEFGHIJ", q5, c4, q4, strict=True):
+        p, e = d["parts"][d["main"]], d["errors"]
+        nums.update({f"rvf{w}G": labels["ABCDEFGHIJ".index(w)].replace("--", "--"),
+                     f"rvf{w}KeOne": f"{1e3 * p['kappa_e1']:.2f}", f"rvf{w}KeOneErr": f"{1e3 * e['kappa_e1']:.2f}",
+                     f"rvf{w}KeTwo": f"{1e3 * p['kappa_e2']:.2f}", f"rvf{w}KeTwoErr": f"{1e3 * e['kappa_e2']:.2f}",
+                     f"rvf{w}EllE": f"{p['ell_e']:.0f}", f"rvf{w}EllEErr": f"{e['ell_e']:.0f}",
+                     f"rvf{w}Drift": f"{1e9 * p['drift']:.2f}", f"rvf{w}DriftErr": f"{1e9 * e['drift']:.2f}",
+                     f"rvf{w}DriftCut": f"{1e9 * c['parts']['v3']['drift']:.2f}",
+                     f"rvf{w}NllVthree": num(d["parts"]["v3"]["nll"] - d["parts"]["v5"]["nll"]),
+                     f"rvf{w}NllVfour": num(d4["parts"]["v4"]["nll"] - d["parts"]["v5"]["nll"])})
+    day = [j for j, k in enumerate(keep) if L[k] >= 3.0]
+    e5d = [x for r in e5 for j, x in enumerate(r) if j in day and x is not None]
+    e3l = [x for r in e3 for j, x in enumerate(r) if L[keep[j]] >= 30 and x is not None]
+    flat5 = [x for r in e5 for x in r if x is not None]
+    out = [x for x in flat5 if abs(x - 1) > 0.15]
+    ke1 = [1e3 * d["parts"][d["main"]]["kappa_e1"] for d in q5]
+    ke2 = [1e3 * d["parts"][d["main"]]["kappa_e2"] for d in q5]
+    dr5 = [1e9 * d["parts"][d["main"]]["drift"] for d in q5]
+    drc = [1e9 * c["parts"]["v3"]["drift"] for c in c4]
+    g3 = [d["parts"]["v3"]["nll"] - d["parts"]["v5"]["nll"] for d in q5]
+    g4 = [d4["parts"]["v4"]["nll"] - d["parts"]["v5"]["nll"] for d, d4 in zip(q5, q4, strict=True)]
+    terms = ("kappa_e1", "kappa_e2", "drift", "s", "kappa_w", "tau_o")
+    dev = max(abs(i["fit"][k] / i["truth"][k] - 1) for i in i5 for k in terms)
+    dev_e = max(abs(i["fit"]["ell_e"] / i["truth"]["ell_e"] - 1) for i in i5)
+    ll4 = [d["parts"]["v4"]["ell_l"] for d in q4]
+    llc = [c["parts"]["v4"]["ell_l"] for c in c4]
+    gv4 = [d["parts"]["v3"]["nll"] - d["parts"]["v4"]["nll"] for d in q4]
+    gc4 = [c["parts"]["v3"]["nll"] - c["parts"]["v4"]["nll"] for c in c4]
+    e4 = [x for d in q4 for x in early(d, "v4") if x is not None]
+    e14 = [1e3 * d["parts"][d["main"]]["early_1"] for d in q4]
+    nums.update({
+        "rvfEarlyDayLo": f"{min(e5d):.2f}", "rvfEarlyDayHi": f"{max(e5d):.2f}",
+        "rvfEarlyVthreeLongHi": f"{max(e3l):.2f}", "rvfEarlyOut": str(len(out)), "rvfEarlyCells": str(len(flat5)),
+        "rvfKeOneLo": f"{min(ke1):.2f}", "rvfKeOneHi": f"{max(ke1):.2f}",
+        "rvfKeOneSqLo": f"{min(ke1) ** 2:.1f}", "rvfKeOneSqHi": f"{max(ke1) ** 2:.1f}",
+        "rvfKeTwoLo": f"{min(ke2):.2f}", "rvfKeTwoHi": f"{max(ke2):.2f}",
+        "rvfDriftLo": f"{min(dr5):.2f}", "rvfDriftHi": f"{max(dr5):.2f}",
+        "rvfDriftCutLo": f"{min(drc):.2f}", "rvfDriftCutHi": f"{max(drc):.2f}",
+        "rvfNllVthreeLo": num(min(g3)), "rvfNllVthreeHi": num(max(g3)),
+        "rvfNllVfourLo": num(min(g4)), "rvfNllVfourHi": num(max(g4)),
+        "rvfInjDevPct": f"{100 * dev:.0f}", "rvfInjEllEPct": f"{100 * dev_e:.0f}",
+        "rvfMinutesHi": f"{max(d['seconds']['total'] for d in q5) / 60:.0f}",
+        "rvfVfourEllLBound": str(sum(x >= 4000 for x in ll4)), "rvfVfourEllLCutBound": str(sum(x >= 4000 for x in llc)),
+        "rvfVfourGainLo": num(min(gv4)), "rvfVfourGainHi": num(max(gv4)),
+        "rvfVfourCutGainHi": num(max(gc4)),
+        "rvfVfourEarlyLo": f"{min(e4):.2f}", "rvfVfourEarlyHi": f"{max(e4):.2f}",
+        "rvfVfourEOneLo": f"{min(e14):.2f}", "rvfVfourEOneHi": f"{max(e14):.2f}",
+        "rvfBins": str(len(q5))})
+    thirty = [j for j, k in enumerate(keep) if L[k] >= 30.0]
+
+    def cells(rows, cols):
+        return [x for r in rows for j, x in enumerate(r) if j in cols and x is not None]
+
+    def share(d, k):
+        ne, nl = (d["by_period"]["v3"][sp][k] for sp in ("early", "late"))
+        ne, nl = (0 if c is None else c["pairs"] for c in (ne, nl))
+        return ne / (ne + nl) if ne + nl else np.nan
+    sh_mid = [share(d, k) for d in q5 for k in keep if 10.0 <= L[k] < 100.0]
+    sh_long = [share(d, k) for d in q5 for k in keep if L[k] >= 300.0]
+    dv3 = [1e9 * d["parts"]["v3"]["drift"] for d in q5]
+    nums.update({
+        "rvfLateVthreeLo": f"{min(cells(l3, thirty)):.2f}", "rvfLateVthreeHi": f"{max(cells(l3, thirty)):.2f}",
+        "rvfLateVfiveLo": f"{min(cells(l5, thirty)):.2f}", "rvfLateVfiveHi": f"{max(cells(l5, thirty)):.2f}",
+        "rvfLateVthreeMed": f"{np.median(cells(l3, thirty)):.2f}", "rvfLateVfiveMed": f"{np.median(cells(l5, thirty)):.2f}",
+        "rvfEarlyVthreeLongLo": f"{min(cells(e3, thirty)):.2f}",
+        "rvfEarlyVfiveLongLo": f"{min(cells(e5, thirty)):.2f}", "rvfEarlyVfiveLongHi": f"{max(cells(e5, thirty)):.2f}",
+        "rvfShareMidLo": f"{100 * np.nanmin(sh_mid):.0f}", "rvfShareMidHi": f"{100 * np.nanmax(sh_mid):.0f}",
+        "rvfShareLongLo": f"{100 * np.nanmin(sh_long):.0f}", "rvfShareLongHi": f"{100 * np.nanmax(sh_long):.0f}",
+        "rvfDriftVthreeLo": f"{min(dv3):.2f}", "rvfDriftVthreeHi": f"{max(dv3):.2f}",
+        "rvfDriftDropPct": f"{100 * np.median(1 - np.array(dr5) / np.array(dv3)):.0f}"})
+    if write:
+        support.replace_numbers("rvf", nums)
+    return nums
 
 
 FOV_EPOCHS_MEM, FOV_EPOCHS_TIME = "16G", "00:30:00"   # laptop: 50 of the 256 clean files, 48 588 stars, in 17 s and
@@ -6455,6 +6681,8 @@ if __name__ == "__main__":
         print(json.dumps(early_epochs_figures(), indent=1))
     elif sys.argv[1:2] == ["estimator-referee-figures"]:   # erf01–02: which estimator of the slow term is right
         print(json.dumps(estimator_referee_figures(), indent=1))
+    elif sys.argv[1:2] == ["noise-refit-v5-figures"]:   # rvf01–03: the refit v5 read, every G and lag bin held out
+        print(json.dumps(noise_refit_v5_figures(), indent=1))
     elif sys.argv[1:2] == ["instrument-events"]:        # evt01: the common drift against Gaia's events
         print(json.dumps(instrument_events_figure(), indent=1))
     elif sys.argv[1:2] == ["noise-refit-figures"]:     # nrf01–06: the noise model refitted in full, read

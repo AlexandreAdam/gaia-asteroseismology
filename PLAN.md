@@ -1575,12 +1575,38 @@ design document. Every remedy counts only if its rows of study 07 return to the 
     precision is in fact needed, at various level of SNR"). T1.30 asks whether a noise model is calibrated (held-out
     z); this asks whether its calibration changes the science (ν_max, Δν, the amplitude, the detection), and where.
     **Expectation to test** (yours): at high S/N the calibration matters little; toward low S/N it matters more and more.
+    **Refocused 2026-12-09** (your words: "now with the work that we've done I need us to refocus on our goal ... was that
+    work even necessary, is the giants signal affected by these effects?"): the quiet stars' noise model is v5 (DR4 book,
+    "The refit v5"), the ablation is the next step, and it starts with (0).
+    - [ ] (0) **v5 as a per-star likelihood** (before any ablation arm; your worry: "a noise model which we can't
+      evaluate as a likelihood ... our likelihood is a Student-t, not a gaussian"). v5 defines a covariance for every
+      pair of a star's epochs, not only the variance of their differences, and each term is a valid covariance: s σ² +
+      j² and the large-error white excess on the diagonal; the field offsets as two nuisance columns (prior τ_o², as
+      `object_nuisance.fov_offsets`); the weeks term and the large-error shared term (per field, D K D) as exponential
+      kernels; the drift as a Wiener process (an exponential with ℓ ≫ the mission, κ² = D ℓ; the star's mean column takes
+      the constant); the early term as D K D with D = diag(a_p(t)). All quasiseparable, so S = K_signal + K_noise + XΛXᵀ
+      keeps the present solver's linear cost. **The Student-t**: the pair fit's t was an estimator of the terms, robust
+      to stars that differ in noise level and to outlier epochs, not the per-star distribution (`tail-sources`,
+      2026-12-07: per star the tail left is mild, ν ≈ 10–25). So per star: a Gaussian with the noise covariance times a
+      per-star scale λ, marginalised over a few nodes (as the jitter and the blend mixtures are), prior from the pair
+      fits' ν, and the existing outlier mixture. Care: the pair terms are Student-t scales (variance ν/(ν − 2) larger).
+      **Steps**: (i) the kernel in the per-star likelihood, with the switches of (a); (ii) **calibration on held-out
+      quiet stars with the full per-star likelihood**: whitened residuals N(0, 1) by lag and G, and held-out
+      log-likelihood of three versions (the pair terms plugged in; with the per-star λ; the terms refitted by the
+      per-star likelihood itself over many stars); go if the plugged-in or λ version is calibrated, else refit; (iii)
+      the simulator draws from the same covariance. Then the ablation.
+    - [ ] (0b) **A first answer, nulls first**: no oscillation, noise drawn from v5 at the pilots' giants' times and σ,
+      fitted with the template under L1 (white only) and under the full v5: how often the template finds a signal, and at
+      which ν_c. v5's slow terms have corner frequencies of 0.02–0.5 µHz (ℓ_W 8–36 d, ℓ_E 4–100 d) and rms of
+      0.3–2 ppt, where luminous giants' granulation and ν_max sit; the low-S/N bias of A66 may be partly this. Cheap (a
+      laptop-timed cluster run), and it says whether the rest of the ablation is worth its cost.
     - [ ] (a) **The likelihoods, a nested ladder**, each a switch in the per-star likelihood:
       - L0 the reported errors alone, Var = σ²; L0′ the renormalised errors alone, σ² + a(G)²
         (`observations.gaia_renormalisation`). The two references, with no other term.
       - L1 the white part (the present s σ² + j², then MW, the free form in σ: DR4 book, "The calibration run");
         L2 + the field-of-view offsets (`object_nuisance.fov_offsets`); L3 + the slow instrumental kernel (κ, ℓ by G);
-        L4 + the drift; then each of the outlier mixture, the blend columns and the sky term η on and off one at a time
+        L4 + the drift; **L5 + v5's early term; L6 + the large-error term at G 10.8–11.6 (revised 2026-12-09: the
+        ladder follows v5)**; then each of the outlier mixture, the blend columns and the sky term η on and off one at a time
         on the fullest model, and the noise term the template carries for its own model error (A66).
       - **The outlier distribution** (added 2026-12-07, Alexandre: "do all models use the student-t instead of Cauchy, if
         we found it was better"): the per-star likelihood's Gaussian + ε Cauchy (A37, the instrument fit's too) against a
@@ -1622,6 +1648,16 @@ design document. Every remedy counts only if its rows of study 07 return to the 
       the per-star likelihood first.
     Go/no-go of each rung fixed in study 131's docstring before the data. Then DR4 again (em-dr4-v2 runs meanwhile on
     the grid pilot's stars with the fixed flag).
+  - [ ] **T1.33 A model for saturation** (**added 2026-12-09, deferred**: your words, "we need to test a model for
+    saturation, this is something I want to do but now ... I need us to refocus on our goal"; after T1.31's first
+    answer). The G ≈ 11 feature (held-out var u 1.1–1.3 at 0.3–3 d, G 10.8–12) is the CCDs' saturation correction (DR4
+    book, "The gate and the saturation correction, read from the CCDs"); no noise term has removed it (v3r, v4r, v5r all
+    leave it). Candidates: (1) correct the data with the adopted error-ratio relation b(r) = A max(0, 1 − (r₀/r)²)
+    (`observations.saturation_offset.apply_form`; it removes about half of the day-scale covariance on one batch);
+    (2) a per-epoch noise term tied to the error ratio r (a σ-switched slow term, T1.30 (i.2) T1); (3) transits rebuilt
+    from the CCDs with the corrected CCDs out, for the stars brighter than G ≈ 12.4 (the per-CCD sample, once complete).
+    Judged as v5 was: held-out var u at 0.3–3 d within 1 ± 0.1 at G 10.8–12, the control bins unchanged, injections.
+    Whether it matters for the science is T1.31's question at G ≈ 11.
   - [ ] **T1.7g The thermometer's inputs tested** (**added 2026-11-25**, your call, after a collaborator's concern). 2MASS
     observed once (1998–2001) while Gaia's magnitudes are 2014–2020 means: every G − K_s colour mixes a mean with a
     snapshot at an unknown phase, and L comes from K_s; the thermometer carries it as a provisional variance (v_x r)², never
@@ -2200,6 +2236,7 @@ The *Forward constraints* section of [design/M1_core_objects.md](design/M1_core_
 | 2026-12-08 | T1.32: **the ladder's rungs 1–2 read; its survey recalibrated on DR4, ladder-sim-v1 planned** (your words: "Recalibrate the amplitude law on DR4 and plan ladder-sim-v1"). ladder-sim-v0: the truth fit passes (exponent pulls +0.1, +0.1, −0.3, +0.5), but every posterior is prior-wide (1.3 dex at every G) because the survey's giants followed the Kepler amplitude relation, 5–6× quieter than DR4's at fixed νmax (S/N median 0.52 against 3.7). Study 131 `calibrate`: DR4's ŝ fitted forward, A₀ 5.0 ppt at 1 µHz (was 0.86), b −0.69, σ 0.09, LSP share 0.1 (`population_model.AMPLITUDES["dr4"]`, survey `--amplitude dr4`); figure lad01, numbers `mla`; rung 0 (the survey against DR4) added to the reading. |
 | 2026-12-08 | T1.28 (f), R6 (1/2), the move (your call: "Do we have a central implementation for this selection function? We should", then "Yes, build it"): T1's selection defined once in `stars/selection.py` (NumPy only: `Domain`, `T1` the band, `T1_BOX` the old box, `DOMAINS`, `domain(name)`, `require_covered`); `amortized/domain.py` keeps `observables`, `select`, `in_domain`. Copies removed: `star_list.G_T1`, `plot_style`'s `T1_BOX`/`T1_BAND` dicts (its `t1_hot_edge`, `t1_inside`, `t1_outline` read `T1`), `dr4_book_checks.T1_G`, the G 8–13 typed in studies 124 and 130, `pilot-select`'s `min_rows`/`max_scale` defaults; callers that imported the box as `T1` name it `T1_BOX` (tasks `detected_weights`, `grid_refinement`, `head_probe`; studies 34, 36, 55, 71, 86; `test_t1_population`). Every caller updated (tasks, studies, tests). No result changes |
 | 2026-12-08 | T1.28 (f), R6 (2/2), the rewrite (your call: "Yes, build it", the band as every task's default): `population-fit`, `population-predictive` and `pilot-select` take `--domain` through `stars.selection.domain`: `t1` (the band) by default, `none` for no cut, an empty name refused; the fit records it (`fit.json`'s `domain`), pilot-select in its provenance. Study 66 v1's selection follows its survey's T1 table (`SELECTION`: the December list's → `t1-box`, DR4's → `t1`), refused at plan time if the table does not cover the cut (`selection_for`, `require_covered`); its `select` cuts on (ℓ̂, τ̂) with the survey's thermometer, as DR4's chain; `fit-nosel` and the local G bins name `none`; study 66_full names `none`. **Changes results**: ladder-sim-v2 (planned, not submitted) now leaves the stars outside the band out at `select` instead of at the fit, so it must be planned again; runs that named no domain now cut on the band. Tests `test_domain` (2 new), `test_rehearsal_v1` (1 new), `test_method_ladder`, `test_exponent_fit_draws` |
+| 2026-12-09 | T1.30–T1.31 (0): **the noise model v5 read and written up; v5 as a per-star likelihood built; T1.33 (saturation, deferred) added** (your words: "Drift + correlated early", "I want to see the variance on the held out set for all G bins", "start (0)"). v5 (v3's drift and a correlated term for the epochs before 2015-06) passes in substance (DR4 book, "The refit v5", rvf01–04, numbers `rvf`; "What the noise fits have taught us"). `star_inference.instrument_kernel`: v5's covariance as quasiseparable kernels with switches, a per-star scale λ ~ Inv-Gamma(ν/2, ν/2) over 8 nodes, the dense calibration; `GPSolver` takes structured inputs; task `noise-v5-calibrate`, study 124 `noise-v5-calibrate` (`dr4-noise-v5-calibrate-v0`, 10 genx tasks, planned) | (this commit) |
 
 ## Parking lot
 Ideas not yet scheduled:
