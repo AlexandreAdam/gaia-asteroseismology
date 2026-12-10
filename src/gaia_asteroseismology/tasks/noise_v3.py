@@ -51,6 +51,16 @@
   and its pairs' z by lag (PLAN T1.31 (0) (ii), 2026-12-09: can the pair fit's terms be the per-star likelihood's
   covariance?). Writes ``calibrate_<i>.json`` (``instrument_kernel.calibration_summary`` and, per star, ``star_n``, ``star_q``,
   ``star_lam_hat``, ``star_ll_one``, ``star_ll_mixture``).
+* ``noise-v5-star-fit --epochs E --flags F --sources S --instrument I --g-edges G --theta-run R [--inject]``: index i
+  takes G bin i's evolved quiet stars (``_quiet_stars``: the same stars and halves as ``noise-v5-calibrate``), and
+  fits v5's terms by each star's own likelihood on half 0 (``star_inference.noise_star_fit.fit``: a multivariate
+  Student-t per star, its mean integrated out, the stars' spread of noise levels ν and an outlier class w, c_o; started
+  at R's pair fit; sandwich errors), then judges half 1 (``noise_star_fit.evaluate``: the stars' probability integral
+  transforms, held-out log L beside R's θ in the same form, var z by lag over the core stars) (2026-12-09; PLAN T1.31
+  (0) (iii), T1.34 (1): ``dr4-noise-v5-calibrate-v0`` found the typical star quieter than the pairs' variance, the
+  stars' spread narrower than the pairs' ν, and ~1 % not quiet). With ``inject`` both halves are redrawn under R's θ
+  and ``INJECT_SCALE`` at their own times. Writes ``star_fit_<i>.json`` (with each held-out star's ``source_id``,
+  ``star_lp``, ``star_r``, ``star_m``, ``star_n``, ``star_lam_post``, ``star_pit``) or ``star_inject_<i>.json``.
 * ``noise-v3-giant-pairs --batches B --n-batches K --per-task P --sources F --instrument I``: index i takes the raw
   batches ``B/batch_<k>.npz`` for k = iP … min((i + 1)P, K) − 1, keeps the stars of F (the pre-cut file: ``source_id``,
   ``phot_g_mean_mag``, ``bp_rp``, ``lum_flame``, ``ra``, ``dec``) below ``max_lum`` L☉ (FLAME), each in its cell of
@@ -406,28 +416,13 @@ def noise_v3_quiet_excess(ctx, epochs: str = "", flags: str = "", sources: str =
     return {"bin": ctx.index, "stars": sum(out["stars"])}
 
 
-@task("noise-v5-calibrate")
-def noise_v5_calibrate(ctx, epochs: str = "", flags: str = "", sources: str = "", instrument: str = "",
-                       g_edges: str = "", bins: str = "", theta_run: str = "", max_colour: float = MAX_COLOUR,
-                       min_colour: float = MIN_COLOUR, evolved_margin: float = EVOLVED_MARGIN,
-                       hold_out_sky: str = HELD_OUT, max_stars: int = 4000, per_bin: int = 40, seed: int = 0,
-                       windows: str = CURRENT_WINDOWS, min_epochs: int = 30):
-    """One G bin's held-out quiet stars judged by their own Gaussian likelihood under the bin's v5 (module
-    docstring)."""
+def _quiet_stars(ctx, epochs, flags, sources, instrument, lo, hi, max_colour, min_colour, evolved_margin,
+                 hold_out_sky, max_stars, windows, min_epochs) -> dict:
+    """G bin [lo, hi)'s evolved quiet stars as records for a per-star likelihood, by half ({0: fitted, 1: held out}):
+    ``t`` sorted, ``y`` with instrument I's drift removed, ``sigma``, ``fov`` (epochs with a known field only, the
+    common windows out), ``source_id``; at most ``max_stars`` a half, at least ``min_epochs`` epochs."""
     from ..observations.common_dimming import KEPT, in_common_windows
-    from ..star_inference import instrument_kernel as ik
     from ..star_inference.instrument_fit import InstrumentFit
-    if not (epochs and flags and sources and instrument and g_edges and theta_run):
-        raise ValueError("noise-v5-calibrate needs --epochs, --flags, --sources, --instrument, --g-edges, --theta-run")
-    edges = [float(x) for x in g_edges.split(",")]
-    chosen = [int(x) for x in bins.split(",")] if bins else list(range(len(edges) - 1))
-    if ctx.index >= len(chosen):
-        raise ValueError(f"index {ctx.index}: bins {chosen}")
-    b = chosen[ctx.index]
-    lo, hi = edges[b], edges[b + 1]
-    fit = json.loads(_path(ctx, f"{theta_run}/bin_{b:04d}.json").read_text())
-    theta = fit["parts"][fit["main"]]
-    t0 = time.time()
     with np.load(_path(ctx, epochs), allow_pickle=False) as f:
         rows = quiet_rows(f, _path(ctx, flags), _path(ctx, sources), lo, hi, max_colour, min_colour, evolved_margin,
                           hold_out_sky)
@@ -438,18 +433,52 @@ def noise_v5_calibrate(ctx, epochs: str = "", flags: str = "", sources: str = ""
     for k, h in enumerate(_half(sid)):
         if len(halves[h]) < max_stars:
             halves[h].append(k)
+    out = {}
+    for h, ks in halves.items():
+        stars = []
+        for k in ks:
+            mk = m[k] if windows in ("", KEPT) else m[k] & ~in_common_windows(t[k], windows)
+            mk = mk & np.isin(fov[k], (1, 2))
+            if mk.sum() < min_epochs:
+                continue
+            o = np.argsort(t[k][mk])
+            tt, ss, ff = t[k][mk][o], sg[k][mk][o], fov[k][mk][o]
+            yy = y[k][mk][o] - (drift(tt, np.zeros(tt.size, int)) if drift is not None else 0.0)
+            stars.append({"t": tt, "y": yy, "sigma": ss, "fov": ff, "source_id": int(sid[k])})
+        out[h] = stars
+    return out
+
+
+def _bin_of(ctx, g_edges: str, bins: str) -> tuple[int, float, float]:
+    edges = [float(x) for x in g_edges.split(",")]
+    chosen = [int(x) for x in bins.split(",")] if bins else list(range(len(edges) - 1))
+    if ctx.index >= len(chosen):
+        raise ValueError(f"index {ctx.index}: bins {chosen}")
+    b = chosen[ctx.index]
+    return b, edges[b], edges[b + 1]
+
+
+@task("noise-v5-calibrate")
+def noise_v5_calibrate(ctx, epochs: str = "", flags: str = "", sources: str = "", instrument: str = "",
+                       g_edges: str = "", bins: str = "", theta_run: str = "", max_colour: float = MAX_COLOUR,
+                       min_colour: float = MIN_COLOUR, evolved_margin: float = EVOLVED_MARGIN,
+                       hold_out_sky: str = HELD_OUT, max_stars: int = 4000, per_bin: int = 40, seed: int = 0,
+                       windows: str = CURRENT_WINDOWS, min_epochs: int = 30):
+    """One G bin's held-out quiet stars judged by their own Gaussian likelihood under the bin's v5 (module
+    docstring)."""
+    from ..star_inference import instrument_kernel as ik
+    if not (epochs and flags and sources and instrument and g_edges and theta_run):
+        raise ValueError("noise-v5-calibrate needs --epochs, --flags, --sources, --instrument, --g-edges, --theta-run")
+    b, lo, hi = _bin_of(ctx, g_edges, bins)
+    fit = json.loads(_path(ctx, f"{theta_run}/bin_{b:04d}.json").read_text())
+    theta = fit["parts"][fit["main"]]
+    t0 = time.time()
+    halves = _quiet_stars(ctx, epochs, flags, sources, instrument, lo, hi, max_colour, min_colour, evolved_margin,
+                          hold_out_sky, max_stars, windows, min_epochs)
     rng = np.random.default_rng(seed + b)
-    stars, ids = [], []
-    for k in halves[1]:
-        mk = m[k] if windows in ("", KEPT) else m[k] & ~in_common_windows(t[k], windows)
-        mk = mk & np.isin(fov[k], (1, 2))
-        if mk.sum() < min_epochs:
-            continue
-        o = np.argsort(t[k][mk])
-        tt, ss, ff = t[k][mk][o], sg[k][mk][o], fov[k][mk][o]
-        yy = y[k][mk][o] - (drift(tt, np.zeros(tt.size, int)) if drift is not None else 0.0)
-        stars.append(ik.star_calibration(theta, tt, yy, ss, ff, theta["nu"], rng, per_bin=per_bin))
-        ids.append(int(sid[k]))
+    stars = [ik.star_calibration(theta, s["t"], s["y"], s["sigma"], s["fov"], theta["nu"], rng, per_bin=per_bin)
+             for s in halves[1]]
+    ids = [s["source_id"] for s in halves[1]]
     out = {"bin": b, "g_range": [lo, hi], "theta_run": theta_run, "main": fit["main"], "theta": theta,
            **ik.calibration_summary(stars, theta["nu"], rng), "lag_edges": list(ik.npt.LAG_EDGES),
            "source_id": ids, "star_n": [s["n"] for s in stars], "star_q": [s["q"] for s in stars],
@@ -458,6 +487,54 @@ def noise_v5_calibrate(ctx, epochs: str = "", flags: str = "", sources: str = ""
     ctx.output_dir.mkdir(parents=True, exist_ok=True)
     (ctx.output_dir / f"calibrate_{ctx.index:04d}.json").write_text(json.dumps(out, indent=1))
     return {"bin": b, "stars": len(stars)}
+
+
+INJECT_SCALE = {"nu": 10.0, "w": 0.01, "c_out": 300.0}   # the per-star fit's injections: the scale classes' truth
+
+
+@task("noise-v5-star-fit")
+def noise_v5_star_fit(ctx, epochs: str = "", flags: str = "", sources: str = "", instrument: str = "",
+                      g_edges: str = "", bins: str = "", theta_run: str = "", max_colour: float = MAX_COLOUR,
+                      min_colour: float = MIN_COLOUR, evolved_margin: float = EVOLVED_MARGIN,
+                      hold_out_sky: str = HELD_OUT, max_stars: int = 4000, per_bin: int = 40, seed: int = 0,
+                      windows: str = CURRENT_WINDOWS, min_epochs: int = 30, inject: bool = False):
+    """One G bin's v5 terms fitted by each quiet star's own likelihood, and judged on the held-out half; with
+    ``inject``, on draws under the pair fit's terms at the stars' own times (module docstring)."""
+    from ..star_inference import noise_star_fit as nsf
+    if not (epochs and flags and sources and instrument and g_edges and theta_run):
+        raise ValueError("noise-v5-star-fit needs --epochs, --flags, --sources, --instrument, --g-edges, --theta-run")
+    b, lo, hi = _bin_of(ctx, g_edges, bins)
+    pair = json.loads(_path(ctx, f"{theta_run}/bin_{b:04d}.json").read_text())
+    theta0 = pair["parts"][pair["main"]]
+    t0 = time.time()
+    halves = _quiet_stars(ctx, epochs, flags, sources, instrument, lo, hi, max_colour, min_colour, evolved_margin,
+                          hold_out_sky, max_stars, windows, min_epochs)
+    rng = np.random.default_rng(seed + b)
+    out = {"bin": b, "g_range": [lo, hi], "theta_run": theta_run, "main": pair["main"], "theta_pairs": theta0,
+           "inject": inject, "stars": [len(halves[0]), len(halves[1])]}
+    if inject:
+        truth = {**theta0, "nu": INJECT_SCALE["nu"]}
+        for h in (0, 1):
+            halves[h] = nsf.simulate(halves[h], truth, INJECT_SCALE["nu"], INJECT_SCALE["w"],
+                                     INJECT_SCALE["c_out"], rng)
+        out["truth"] = {**truth, **INJECT_SCALE}
+    fit = nsf.fit(halves[0], theta0)
+    out["fit"] = {k: v for k, v in fit.items() if k != "r_out"}
+    out["fit_outliers"] = float(np.mean(np.array(fit["r_out"]) >= 0.5)) if fit["r_out"] else None
+    held = nsf.evaluate(halves[1], fit["theta"], fit["nu"], fit["w"], fit["c_out"], rng, per_bin=per_bin)
+    out["held_out"] = {k: v for k, v in held.items() if not k.startswith("star_")}
+    pair_nu = max(float(theta0.get("nu", 4.0)), 2.05)
+    as_pairs = nsf.evaluate(halves[1], {**theta0, "nu": pair_nu}, pair_nu, fit["w"], fit["c_out"], rng,
+                            per_bin=per_bin)
+    out["held_out_pairs_theta"] = {k: v for k, v in as_pairs.items() if not k.startswith("star_")}
+    if not inject:
+        out.update({"source_id": [s["source_id"] for s in halves[1]],
+                    **{k: v for k, v in held.items() if k.startswith("star_")}})
+    out["seconds"] = round(time.time() - t0, 1)
+    ctx.output_dir.mkdir(parents=True, exist_ok=True)
+    name = "star_inject" if inject else "star_fit"
+    (ctx.output_dir / f"{name}_{ctx.index:04d}.json").write_text(json.dumps(out, indent=1))
+    return {"bin": b, "stars": out["stars"], "converged": fit["converged"]}
 
 
 def giant_cells(g, colour, abs_b, cells=GIANT_CELLS) -> np.ndarray:

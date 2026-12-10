@@ -68,6 +68,8 @@ Usage:
     gaia-seismo-jobs submit dr4-noise-refit-v5-v0 --context --resources
     STUDY124_RUN=noise-v5-calibrate gaia-seismo-jobs plan studies/124_giants_white_noise.py --machine rusty  # v5 per star
     gaia-seismo-jobs submit dr4-noise-v5-calibrate-v0 --context --resources
+    STUDY124_RUN=noise-v5-star gaia-seismo-jobs plan studies/124_giants_white_noise.py --machine rusty  # per-star fit
+    gaia-seismo-jobs submit dr4-noise-v5-star-v0 --context --resources
     GAIA_SEISMO_ROOT=~/ceph/gaia-seismo python studies/124_giants_white_noise.py ccd-sample-fetch --part 0 --parts 2
                                                        # login node, tmux; and part 1 (inputs: the runs on ceph)
     python studies/124_giants_white_noise.py transit-flags-figures    # tfl01-tfl03 from dr4-transit-flags-v0
@@ -82,7 +84,7 @@ Usage:
     python studies/124_giants_white_noise.py saturation-relation-figures  # csr01: the error ratio for the CCDs
     python studies/124_giants_white_noise.py early-epochs-figures # eep01-eep03: does the drift live in the early epochs
     python studies/124_giants_white_noise.py estimator-referee-figures  # erf01-erf02: which slow-term estimator is right
-    python studies/124_giants_white_noise.py noise-refit-v5-figures   # rvf01-rvf03: the refit v5, held out, every bin
+    python studies/124_giants_white_noise.py noise-refit-v5-figures   # rvf01-rvf04: the refit v5, held out, every bin
     python studies/124_giants_white_noise.py noise-scale-figures      # nsc01, nsc02 from dr4-noise-scale-v0
     python studies/124_giants_white_noise.py noise-model-figures      # nsc04, nsc05: the forms compared
     python studies/124_giants_white_noise.py six-hour                 # nsc06: each field's scale from the 6 h pairs
@@ -150,12 +152,17 @@ estimator per period and injections in the first. 7 genx jobs, 70 tasks.
 jobs, 40 tasks. Read 2026-12-09: it fails its checks (the long-memory term is the drift; the early excess is not white).
 
 **The quiet refit v5** (``noise_refit_v5_run``, ``STUDY124_RUN=noise-refit-v5``, ``dr4-noise-refit-v5-v0``; DR4 book,
-"The refit v4"): v3's drift kept and a correlated term for the epochs before 2015-06, beside v3 on the same pairs, and
+"The refit v5"): v3's drift kept and a correlated term for the epochs before 2015-06, beside v3 on the same pairs, and
 injections. 2 genx jobs, 20 tasks. Read 2026-12-09: passes in substance.
 
 **v5 as each star's likelihood** (``noise_v5_calibrate_run``, ``STUDY124_RUN=noise-v5-calibrate``,
 ``dr4-noise-v5-calibrate-v0``; PLAN T1.31 (0)): each held-out quiet star judged by its own Gaussian likelihood under
-v5, with and without a per-star noise scale. 1 genx job, 10 tasks.
+v5, with and without a per-star noise scale. 1 genx job, 10 tasks. Read 2026-12-09: a no-go as built (the scale's prior was
+too wide by ν/(ν − 2); the typical star is quieter than the pairs' variance; ~1 % of the quiet stars are not quiet).
+
+**v5 fitted by each star's likelihood** (``noise_v5_star_run``, ``STUDY124_RUN=noise-v5-star``, ``dr4-noise-v5-star-v0``;
+PLAN T1.34 (1)): the same terms fitted to each quiet star's own multivariate Student-t (its spread of noise levels ν and
+an outlier class fitted too), judged held out, with injections. 2 genx jobs, 20 tasks.
 """
 from __future__ import annotations
 
@@ -238,6 +245,8 @@ def run(local: bool = False):
         return noise_refit_v5_run(local)
     if os.environ.get("STUDY124_RUN") == "noise-v5-calibrate":
         return noise_v5_calibrate_run(local)
+    if os.environ.get("STUDY124_RUN") == "noise-v5-star":
+        return noise_v5_star_run(local)
     if os.environ.get("STUDY124_RUN") == "noise-parts-quiet":
         return noise_parts_quiet_run()
     if os.environ.get("STUDY124_RUN") == "noise-parts-rerun":
@@ -1971,6 +1980,54 @@ def noise_v5_calibrate_run(local: bool = False):
     return Run(NOISE_V5_CALIBRATE, (Stage("calibrate", "noise-v5-calibrate", cfg, main.count, res),),
                description="Study 124: v5 as each held-out quiet star's own Gaussian likelihood, with a per-star "
                            "scale")
+
+
+NOISE_V5_STAR = "dr4-noise-v5-star-v0"
+V5_STAR_TIME = "00:45:00"    # laptop: 87 s to fit 4 000 simulated stars (39 passes of 2 s) and 2 s to judge 4 000;
+#                              real data start further off (~200 passes): ~10 min; rusty ran the calibration at laptop speed
+V5_STAR_MEM = "6G"           # laptop peak 2.7 GB at 4 000 stars of ≤ 200 epochs; batches capped by B N²
+
+
+def noise_v5_star_run(local: bool = False):
+    """v5's terms fitted by each quiet star's own likelihood (``NOISE_V5_STAR``; ``STUDY124_RUN=noise-v5-star``; PLAN
+    T1.31 (0) (iii), T1.34 (1); Alexandre, 2026-12-09: "Yes, that order", after ``dr4-noise-v5-calibrate-v0``'s
+    no-go: the typical star quieter than the pairs' variance, the stars' spread of noise levels narrower than the pairs'
+    ν, ~1 % of the quiet stars not quiet). Per G bin, the same evolved quiet stars and halves as the calibration
+    (``tasks.noise_v3._quiet_stars``); each star a multivariate Student-t (a Gaussian of covariance λ S(θ), its mean
+    integrated out, λ from c Inv-Gamma(ν/2, ν/2) or an outlier class; ``star_inference.noise_star_fit``), started at
+    ``dr4-noise-refit-v5-v0``'s pair fit:
+
+    ==============  ======================  =================================================================
+    stage           task                    what it does
+    ==============  ======================  =================================================================
+    star-fit        noise-v5-star-fit       θ, ν, w, c_o on half 0 with sandwich errors; half 1 judged: its
+                                            stars' probability integral transforms, held-out log L beside the
+                                            pair fit's θ, var z by lag over the core stars
+    star-inject     noise-v5-star-fit       the same on both halves redrawn under the pair fit's θ (ν 10,
+                    --inject                w 1 %, c_o 300) at the stars' own times
+    ==============  ======================  =================================================================
+
+    2 genx jobs, 10 tasks each, 1 core, 6 GB, 45 min (``V5_STAR_TIME``, ``V5_STAR_MEM``). Worst 15 core-hours,
+    expected ~3; all 20 at once, ~15 min. On ceph 20 JSON files (the fits ~10 kB; ``star_fit`` also each held-out
+    star's values, ~1 MB).
+    **Read** (fixed before the data), per G bin: (1) the injections recover every term, ν and w within 2 sandwich
+    errors (3 for the ℓ's); (2) the held-out PIT is uniform: Kolmogorov–Smirnov distance below its 5 % critical value
+    (or below 0.03 where thousands of stars make that bar finer than the model needs), no decile beyond 1.3 times the
+    mean count; (3) var z by lag over the core stars at λ̄_k within 1 ± 0.1, every lag bin outside the saturation
+    feature (G 10.8–12, 0.3–3 d) (λ̄_k from the star's own epochs reads ~0.97 on draws from the model); (4) the
+    held-out log L beats the pair fit's θ in the same form. Also read, no bar: the terms against the pair fit's, w and
+    the outlier stars (``star_r`` ≥ ½: who are they?), ν against the pairs'. Go: (1)–(4) in every bin, then this fit's
+    θ, ν and w are v5's per-star likelihood, and the next step is T1.34's smooth, joint fit across G and colour. Else:
+    the PIT and var z by lag say which part of S is wrong."""
+    from gaia_asteroseismology.tasks import Run, Stage
+    cal = noise_v5_calibrate_run(local)
+    (stage,) = cal.stages
+    cfg = {k: v for k, v in stage.config.items()}
+    res = stage.resources if local else {**stage.resources, "time": V5_STAR_TIME, "mem": V5_STAR_MEM}
+    return Run(NOISE_V5_STAR, (Stage("star-fit", "noise-v5-star-fit", cfg, stage.count, res),
+                               Stage("star-inject", "noise-v5-star-fit", {**cfg, "inject": True}, stage.count, res)),
+               description="Study 124: v5's terms fitted by each quiet star's own likelihood (Student-t per star, "
+                           "an outlier class), judged held out, and injections")
 
 
 def _run_bins(run: str, stage: str, pattern: str = "bin_*.json") -> list:

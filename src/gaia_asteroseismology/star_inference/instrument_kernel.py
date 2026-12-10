@@ -22,11 +22,12 @@ v5 variance exactly (up to the drift's limit).
 
 **Gaussian, not Student-t.** The pair fit's Student-t was an estimator robust to stars of different noise levels and
 to outlier epochs; per star the residual tail is mild (study 124 ``tail-sources``: ν ≈ 10–25). So one star's noise is
-Gaussian with its own scale λ: if λ ~ Inv-Gamma(ν/2, ν/2), the pairs pooled over stars are the pair fit's Student-t of
-scale² C, while each star is Gaussian. ``scale_nodes`` gives λ at the midpoints of ``N_SCALE`` equal-probability bins
-of that prior, and ``scale_mixture_loglike`` the star's likelihood averaged over them (outliers are the per-star
-likelihood's own mixture, ``star_likelihood``). With ``nu`` None, λ = 1: the pair terms as a plain covariance, too
-small by the Student-t's ν/(ν − 2) on average.
+Gaussian with its own scale λ. The pair fit's V is the Student-t's variance (``noise_parts._student_nll`` takes the
+scale V(ν − 2)/ν), so the matching scale is λ ~ c Inv-Gamma(ν/2, ν/2), c = (ν − 2)/ν, of mean 1 (corrected
+2026-12-09: ``dr4-noise-v5-calibrate-v0`` ran without c, a prior too wide by ν/(ν − 2)). ``scale_nodes`` gives λ at
+the midpoints of ``N_SCALE`` equal-probability bins of that prior, and ``scale_mixture_loglike`` the star's likelihood
+averaged over them. With ``nu`` None, λ = 1: the population's mean covariance. The per-star fit of the same terms,
+with the scale's prior fitted and an outlier class, is ``noise_star_fit``.
 
 **Switches** (``TERMS``, the ablation's ladder, PLAN T1.31 (a)): "white" (s σ² + j² + a² b; off: σ² alone), "fov",
 "weeks", "drift", "early", "large".
@@ -45,7 +46,7 @@ code                math        meaning
 ``big_1``, ``big_2`` b_i^F      large-error epoch (σ over ``noise_parts.LARGE`` × the star's median) in field F
 ``drift_memory``    ℓ_D         the drift's exponential memory [d]
 ``scale``           λ           the star's noise scale
-``nu``              ν           the pair fit's Student-t degrees of freedom (λ's prior)
+``nu``              ν           the pair fit's Student-t degrees of freedom (λ's prior, with c = (ν − 2)/ν)
 ==================  ==========  ===============================================================
 
 Reference: the DR4 book (notes/dr4_book), "The refit v5" and "What the noise fits have taught us".
@@ -169,9 +170,9 @@ def loglike(theta: dict, X: EpochInputs, y, sigma, fov, terms=TERMS, scale=1.0, 
 
 
 def scale_nodes(nu: float, n: int = N_SCALE) -> np.ndarray:
-    """λ at the midpoints of ``n`` equal-probability bins of Inv-Gamma(ν/2, ν/2)."""
+    """λ at the midpoints of ``n`` equal-probability bins of c Inv-Gamma(ν/2, ν/2), c = (ν − 2)/ν (mean 1)."""
     from scipy.stats import invgamma
-    return invgamma.ppf((np.arange(n) + 0.5) / n, a=nu / 2, scale=nu / 2)
+    return (nu - 2) / nu * invgamma.ppf((np.arange(n) + 0.5) / n, a=nu / 2, scale=nu / 2)
 
 
 def scale_mixture_loglike(theta: dict, X: EpochInputs, y, sigma, fov, nu: float | None, terms=TERMS,
@@ -254,7 +255,7 @@ def calibration_summary(stars: list, nu: float, rng, draws: int = 20) -> dict:
     q = np.array([s["q"] for s in stars])
     lam = np.array([s["lam_hat"] for s in stars])
     chi = rng.chisquare(np.repeat(n - 1, draws)) / np.repeat(n - 1, draws)
-    lam_prior = invgamma.rvs(a=nu / 2, scale=nu / 2, size=chi.size, random_state=rng)
+    lam_prior = (nu - 2) / nu * invgamma.rvs(a=nu / 2, scale=nu / 2, size=chi.size, random_state=rng)
     edges = np.asarray(npt.LAG_EDGES)
     by_lag = {}
     for name, scale in (("one", np.ones(len(stars))), ("lam_hat", lam)):
@@ -270,5 +271,5 @@ def calibration_summary(stars: list, nu: float, rng, draws: int = 20) -> dict:
             "q_if_one": np.quantile(chi, QUANTILES).tolist(),
             "q_if_mixture": np.quantile(lam_prior * chi, QUANTILES).tolist(),
             "lam_hat": np.quantile(lam, QUANTILES).tolist(),
-            "lam_prior": invgamma.ppf(QUANTILES, a=nu / 2, scale=nu / 2).tolist(),
+            "lam_prior": ((nu - 2) / nu * invgamma.ppf(QUANTILES, a=nu / 2, scale=nu / 2)).tolist(),
             "by_lag": by_lag}

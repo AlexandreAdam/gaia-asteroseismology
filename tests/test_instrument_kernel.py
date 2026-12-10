@@ -51,11 +51,11 @@ def test_the_fast_likelihood_is_the_dense_gaussian(terms):
 
 
 def test_the_scale_mixture():
-    """λ's nodes have the prior's median near 1 and mean ν/(ν − 2); the mixture lies between its nodes' extremes, and a
-    star drawn with λ = 3 prefers the mixture to λ = 1."""
+    """λ's nodes have mean 1 (the pair fit's V is a variance); a star drawn with λ = 3 prefers the mixture to
+    λ = 1."""
     lam = ik.scale_nodes(5.0)
     assert lam.size == ik.N_SCALE and np.all(np.diff(lam) > 0)
-    assert np.mean(lam) == pytest.approx(5.0 / 3.0, rel=0.2)
+    assert np.mean(lam) == pytest.approx(1.0, rel=0.2)
     rng = np.random.default_rng(3)
     t, sigma, fov = star(rng, 80)
     X = ik.epoch_inputs(t, sigma, fov)
@@ -80,7 +80,7 @@ def test_a_signal_kernel_adds():
 
 def test_calibration_tells_a_per_star_scale_from_none():
     """Stars drawn with λ from its prior: the mixture beats λ = 1, ``q``'s spread follows the mixture's prediction, and
-    var z by lag is 1 at each star's λ̂ (and above 1 at λ = 1)."""
+    var z by lag is 1 at each star's λ̂ (at λ = 1, more pairs beyond 3)."""
     from scipy.stats import invgamma
     rng = np.random.default_rng(5)
     stars = []
@@ -88,11 +88,14 @@ def test_calibration_tells_a_per_star_scale_from_none():
         t, sigma, fov = star(rng, 70)
         X = ik.epoch_inputs(t, sigma, fov)
         C, cols, prior = ik.dense_parts(THETA, X, sigma, fov)
-        lam = invgamma.rvs(a=2.5, scale=2.5, random_state=rng)
+        lam = 0.6 * invgamma.rvs(a=2.5, scale=2.5, random_state=rng)     # c Inv-Gamma, mean 1
         y = rng.multivariate_normal(np.zeros(t.size), lam * C + cols @ np.diag(prior) @ cols.T)
         stars.append(ik.star_calibration(THETA, t, y, sigma, fov, 5.0, rng))
     s = ik.calibration_summary(stars, 5.0, rng)
     assert s["ll_mixture"] > s["ll_one"] + 50
     assert s["q"][4] == pytest.approx(s["q_if_mixture"][4], rel=0.35) and s["q"][4] > 1.5 * s["q_if_one"][4]
     v = [x for x in s["by_lag"]["lam_hat"]["var_z"] if x is not None]
-    assert abs(np.median(v) - 1) < 0.12 and np.median([x for x in s["by_lag"]["one"]["var_z"] if x]) > 1.2
+    assert abs(np.median(v) - 1) < 0.12
+    a1 = [x for x in s["by_lag"]["one"]["above3"] if x is not None]
+    ah = [x for x in s["by_lag"]["lam_hat"]["above3"] if x is not None]
+    assert np.median(a1) > 1.5 * np.median(ah)

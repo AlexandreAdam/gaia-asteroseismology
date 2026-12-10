@@ -491,3 +491,75 @@ def test_v5_calibrate_run(monkeypatch):
     assert s.config["epochs"] == "dr4-noise-refit-fov-v0/quiet-epochs/epochs.npz"
     assert s.resources["partition"] == "genx" and s.resources["cpus_per_task"] == 1 and s.resources["time"] == "01:00:00"
     validate_run(run)
+
+
+def _v5_small_bin(tmp_path, monkeypatch, n_star=60, n_ep=60, seed=43):
+    """A tiny quiet-epochs file drawn under v5, a pair fit's θ for it, and the loaders stubbed."""
+    import json
+
+    from gaia_asteroseismology.star_inference import instrument_fit
+    rng = np.random.default_rng(seed)
+    t = np.zeros((n_star, n_ep))
+    fov = np.zeros((n_star, n_ep), int)
+    for k in range(n_star):
+        v = np.sort(rng.uniform(1670, 3600, n_ep // 2))
+        t[k] = np.sort(np.r_[v, v + 106.5 / 1440])
+        fov[k] = np.where(np.isin(t[k], v), 1, 2)
+    sigma = np.full((n_star, n_ep), 8e-4)
+    theta = TRUTH_V5 | {"nu": 5.0, "model": "v5", "with_r": False}
+    y = np.array([npt.simulate_v3(t[k], sigma[k], theta, rng, fov=fov[k]) for k in range(n_star)])
+    np.savez(tmp_path / "epochs.npz", source_id=np.arange(n_star) * 7919 + 11, y=y, sigma=sigma,
+             mask=np.ones_like(y, bool), t=t, fov=fov, G=np.full(n_star, 12.2), bp_rp=np.full(n_star, 1.2))
+    (tmp_path / "fit").mkdir()
+    (tmp_path / "fit" / "bin_0000.json").write_text(json.dumps({"main": "v5", "parts": {"v5": theta}}))
+    for name in ("flags", "sources", "instrument"):
+        (tmp_path / name).write_text("")
+    monkeypatch.setattr(task, "quiet_rows", lambda f, *a, **k: np.arange(len(f["source_id"])))
+
+    class NoDrift:
+        @staticmethod
+        def from_npz(path):
+            return type("M", (), {"drift_curve": lambda self: None})()
+    monkeypatch.setattr(instrument_fit, "InstrumentFit", NoDrift)
+    return {"epochs": str(tmp_path / "epochs.npz"), "flags": str(tmp_path / "flags"),
+            "sources": str(tmp_path / "sources"), "instrument": str(tmp_path / "instrument"), "g_edges": "12.0,12.5",
+            "theta_run": str(tmp_path / "fit"), "windows": ""}
+
+
+@pytest.mark.parametrize("inject", [False, True])
+def test_v5_star_fit_task_runs_on_a_small_bin(tmp_path, monkeypatch, inject):
+    """``noise-v5-star-fit`` fits half 0 by each star's likelihood from the pair fit's θ and judges half 1, beside the
+    pair fit's θ; with ``inject`` on draws carrying their truth."""
+    import json
+    opts = _v5_small_bin(tmp_path, monkeypatch)
+    out = tmp_path / "out"
+    stage = "star-inject" if inject else "star-fit"
+    r = task.noise_v5_star_fit(TaskContext("r", stage, 0, 1, out), **opts, inject=inject)
+    res = json.loads((out / stage / f"{'star_inject' if inject else 'star_fit'}_0000.json").read_text())
+    assert r["stars"] == res["stars"] and min(res["stars"]) > 15
+    assert {"theta", "nu", "w", "c_out", "errors"} <= set(res["fit"])
+    assert res["held_out"]["stars"] == res["stars"][1] and len(res["held_out"]["pit_deciles"]) == 10
+    assert res["held_out_pairs_theta"]["stars"] == res["stars"][1]
+    assert ("truth" in res) == inject and ("star_pit" in res) == (not inject)
+
+
+def test_v5_star_run(monkeypatch):
+    """The per-star fit: two genx jobs of 10 tasks (fit, injections) on the calibration's stars, 6 GB, 45 min."""
+    import importlib.util
+    from pathlib import Path
+
+    from gaia_asteroseismology.tasks import validate_run
+    monkeypatch.setenv("STUDY124_RUN", "noise-v5-star")
+    spec = importlib.util.spec_from_file_location("s124", Path(__file__).parent.parent / "studies" /
+                                                  "124_giants_white_noise.py")
+    s124 = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(s124)
+    run = s124.run()
+    fit, inj = run.stages
+    assert run.name == "dr4-noise-v5-star-v0" and fit.task == inj.task == "noise-v5-star-fit"
+    assert fit.count == inj.count == 10 and inj.config["inject"] is True and "inject" not in fit.config
+    assert fit.config["theta_run"] == "dr4-noise-refit-v5-v0/quiet-v5" and fit.depends_on == inj.depends_on == ()
+    for s in (fit, inj):
+        assert s.resources["partition"] == "genx" and s.resources["cpus_per_task"] == 1
+        assert s.resources["mem"] == "6G" and s.resources["time"] == "00:45:00"
+    validate_run(run)
