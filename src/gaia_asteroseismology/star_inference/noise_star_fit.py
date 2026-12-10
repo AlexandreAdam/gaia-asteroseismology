@@ -38,6 +38,21 @@ uniform if the model is right (its deciles and Kolmogorov–Smirnov distance); i
 fit's θ in the same form; and its core stars' pairs' z = d/√(λ̄_k V) by lag, λ̄_k = c (ν + M_k/c)/(ν + d_k − 2) the
 star's posterior mean scale, V ``noise_parts.pair_variance``'s.
 
+**v1: each star its own white level** (``white_spread``; 2026-12-09, after ``dr4-noise-v5-star-v0`` found the stars'
+white noise to differ beyond one scale on the whole of S). The white terms are scaled per star,
+
+    S_k(θ, ω_k) = C_corr,k(θ) + ω_k W_k,   W_k = diag(s σ² + j² + w_b² b),   ln ω_k ~ N(−τ_W²/2, τ_W²)  (E[ω] = 1),
+
+λ_k and the outlier class on top, and ω_k integrated by Gauss–Hermite quadrature (``nodes``: x_m, a_m, NODES of them):
+
+    p(y_k) = Σ_m π_m p(y_k | ω_m),   ω_m = exp(−τ_W²/2 + √2 τ_W x_m),   π_m = a_m/√π,
+
+one Cholesky per node. The gradient in θ is the nodes' gradients weighted by ρ_km = π_m p(y_k | ω_m)/p(y_k), the white
+terms' ∂S scaled by ω_m; in ln τ_W it is Σ_m ρ_km Σ_i A_km,ii W_k,ii ω_m τ_W (√2 x_m − τ_W), exact for the quadrature
+sum. Each star's posterior white level is ω̄_k = Σ_m ρ_km ω_m. A mixture over shapes has no F-distribution PIT, so
+``evaluate`` uses the PIT of the light curve's own log density, u_k = P(log p(y') ≥ log p(y_k)) over y' drawn from the
+model at the star's epochs (``PIT_DRAWS`` draws; with one node it is the F-distribution PIT above).
+
 Symbols
 -------
 ==================  ==========  ===============================================================
@@ -54,6 +69,9 @@ code                math        meaning
 ``r_out``           r_k         the star's probability of the outlier class
 ``lam_post``        λ̄_k         the star's posterior mean scale (core class)
 ``pit``             u_k         the star's probability integral transform
+``tau_w``           τ_W         the spread of ln ω between stars (v1)
+``omega``           ω_k         the star's white level (v1); ω̄_k its posterior mean
+``rho``             ρ_km        node m's posterior share for star k
 ==================  ==========  ===============================================================
 
 Reference: the DR4 book (notes/dr4_book), "The refit v5"; design noise_pipeline.md, "The per-star fit".
@@ -75,6 +93,10 @@ BOUNDS = {"s": (0.05, 50.0), "j": (1e-6, 0.05), "kappa_w": (1e-6, 0.05), "ell_w"
           "drift": (1e-15, 1e-6), "tau_o": (1e-6, 0.05), "white_big": (1e-6, 0.05), "kappa_e1": (1e-6, 0.05),
           "kappa_e2": (1e-6, 0.05), "ell_e": npt.ELL_E_RANGE, "kappa_r": (1e-6, 0.05), "ell_r": npt.ELL_R_RANGE}
 EXTRA_BOUNDS = ((np.log(0.5), np.log(200.0)), (-12.0, 0.0), (np.log(1.5), np.log(1e7)))   # ln(ν − 2), logit w, ln c_o
+TAU_BOUNDS = (np.log(0.01), np.log(2.0))   # ln τ_W
+WHITE = ("s", "j", "white_big")            # the terms ω scales
+NODES = 8                                  # Gauss–Hermite nodes over ln ω
+PIT_DRAWS = 400                            # draws per star for the log-density PIT
 
 
 class Chunk:
@@ -128,8 +150,26 @@ def _outer(a, b=None):
     return a[:, :, None] * b[:, None, :]
 
 
-def _cov(th: dict, ch: Chunk, with_r: bool):
-    """S for every star of the chunk (padding: identity), and the kernels reused by the gradient."""
+def nodes(tau: float, k: int = NODES):
+    """The white levels ω_m and log weights log π_m that integrate over ln ω ~ N(−τ²/2, τ²) (Gauss–Hermite);
+    one node at ω = 1 when τ = 0."""
+    if tau <= 0:
+        return np.ones(1), np.zeros(1)
+    x, wt = np.polynomial.hermite.hermgauss(k)
+    return np.exp(-tau ** 2 / 2 + np.sqrt(2) * tau * x), np.log(wt / np.sqrt(np.pi))
+
+
+def _cov(th: dict, ch: Chunk, with_r: bool, omega=1.0):
+    """S for every star of the chunk (padding: identity) at white level ``omega`` (a number or one per star), and
+    the kernels reused by the gradient (``wd``: the white diagonal W_k before ω)."""
+    C, K = _cov_corr(th, ch, with_r)
+    om = np.broadcast_to(np.asarray(omega, float), (ch.n.size,))
+    C[:, ch.diag, ch.diag] += om[:, None] * K["wd"] * ch.v
+    return C, K
+
+
+def _cov_corr(th: dict, ch: Chunk, with_r: bool):
+    """The correlated part of S (padding: identity on the diagonal) and the kernels; ``K["wd"]`` the white diagonal."""
     Kw = np.exp(-ch.tau / th["ell_w"])
     Ke = np.exp(-ch.tau / th["ell_e"])
     e = th["kappa_e1"] * ch.e1 + th["kappa_e2"] * ch.e2
@@ -140,9 +180,9 @@ def _cov(th: dict, ch: Chunk, with_r: bool):
         Kr = np.exp(-ch.tau / th["ell_r"])
         S = S + th["kappa_r"] ** 2 * (_outer(ch.b1) + _outer(ch.b2)) * Kr
     S = S * ch.vv
-    d = th["s"] * ch.sig2 + th["j"] ** 2 + th["white_big"] ** 2 * (ch.b1 + ch.b2)
-    S[:, ch.diag, ch.diag] += d * ch.v + (1.0 - ch.v)
-    return S, {"w": Kw, "e": Ke, "r": Kr, "e_amp": e}
+    wd = th["s"] * ch.sig2 + th["j"] ** 2 + th["white_big"] ** 2 * (ch.b1 + ch.b2)
+    S[:, ch.diag, ch.diag] += 1.0 - ch.v
+    return S, {"w": Kw, "e": Ke, "r": Kr, "e_amp": e, "wd": wd}
 
 
 def _dS_dot(name: str, A, th: dict, ch: Chunk, K: dict):
@@ -190,11 +230,13 @@ def star_loglike(logdet, m, n, nu, w, c_out):
 
 
 def _unpack(x, names):
-    th = {k: float(np.exp(v)) for k, v in zip(names, x[:len(names)], strict=True)}
-    nu = 2.0 + float(np.exp(x[len(names)]))
-    w = float(1 / (1 + np.exp(-x[len(names) + 1])))
-    c_out = float(np.exp(x[len(names) + 2]))
-    return th, nu, w, c_out
+    p = len(names)
+    th = {k: float(np.exp(v)) for k, v in zip(names, x[:p], strict=True)}
+    nu = 2.0 + float(np.exp(x[p]))
+    w = float(1 / (1 + np.exp(-x[p + 1])))
+    c_out = float(np.exp(x[p + 2]))
+    tau = float(np.exp(x[p + 3])) if x.size > p + 3 else 0.0
+    return th, nu, w, c_out, tau
 
 
 def _complete(th: dict, with_r: bool, nu: float) -> dict:
@@ -206,49 +248,83 @@ def _complete(th: dict, with_r: bool, nu: float) -> dict:
     return out
 
 
+def _logsumexp(a, axis=0):
+    top = np.max(a, axis=axis, keepdims=True)
+    return np.squeeze(top, axis=axis) + np.log(np.sum(np.exp(a - top), axis=axis))
+
+
+def _restricted(S, v, y):
+    """Cholesky, restricted determinant, Π and M of a batch of covariances (module docstring)."""
+    L = np.linalg.cholesky(S)
+    logdet = 2 * np.sum(np.log(np.diagonal(L, axis1=1, axis2=2)), axis=1)
+    Sinv = np.linalg.inv(S)
+    u = np.einsum("bij,bj->bi", Sinv, v)
+    s1 = np.einsum("bi,bi->b", u, v)
+    Pi = Sinv - _outer(u) / s1[:, None, None]
+    beta = np.einsum("bij,bj->bi", Pi, y)
+    m = np.einsum("bi,bi->b", beta, y)
+    return L, logdet + np.log(s1), Pi, beta, m
+
+
 def _pass(x, names, chs, with_r, per_star=False):
-    """−Σ log p and its gradient in x (θ's logs, then ln(ν − 2), logit w, ln c_o); with ``per_star``, each star's
-    log p and gradient too (rows in the chunks' order) and the quantities ``evaluate`` reads."""
-    th, nu, w, c_out = _unpack(x, names)
+    """−Σ log p and its gradient in x (θ's logs, then ln(ν − 2), logit w, ln c_o and, with the white spread, ln τ_W);
+    with ``per_star``, each star's log p and gradient too (rows in the chunks' order) and what ``evaluate`` reads."""
+    th, nu, w, c_out, tau = _unpack(x, names)
+    p = len(names)
+    spread = x.size > p + 3
+    om, lpi = nodes(tau) if spread else nodes(0.0)
+    xn = np.sqrt(2) * np.polynomial.hermite.hermgauss(NODES)[0] if spread else np.zeros(1)
     c = (nu - 2) / nu
     f, g = 0.0, np.zeros(x.size)
     rows = []
     for ch in chs:
-        S, K = _cov(th, ch, with_r)
-        L = np.linalg.cholesky(S)
-        logdet = 2 * np.sum(np.log(np.diagonal(L, axis1=1, axis2=2)), axis=1)
-        Sinv = np.linalg.inv(S)
-        u = np.einsum("bij,bj->bi", Sinv, ch.v)
-        s1 = np.einsum("bi,bi->b", u, ch.v)
-        Pi = Sinv - _outer(u) / s1[:, None, None]
-        beta = np.einsum("bij,bj->bi", Pi, ch.y)
-        m = np.einsum("bi,bi->b", beta, ch.y)
-        logdet = logdet + np.log(s1)
+        C, K = _cov_corr(th, ch, with_r)
         d = ch.n - 1
-        lp, r = star_loglike(logdet, m, d, nu, w, c_out)
-        G = (1 - r) * (nu + d) / (nu * c + m) + r * (NU_OUT + d) / (NU_OUT * c_out + m)
-        A = 0.5 * G[:, None, None] * _outer(beta) - 0.5 * Pi
-        gk = np.column_stack([_dS_dot(k, A, th, ch, K) for k in names])
+        LP, R, LD, MM, GK, GT = [], [], [], [], [], []
+        for a, o in enumerate(om):
+            S = C.copy()
+            S[:, ch.diag, ch.diag] += o * K["wd"] * ch.v
+            _, logdet, Pi, beta, m = _restricted(S, ch.v, ch.y)
+            lp, r = star_loglike(logdet, m, d, nu, w, c_out)
+            G = (1 - r) * (nu + d) / (nu * c + m) + r * (NU_OUT + d) / (NU_OUT * c_out + m)
+            A = 0.5 * G[:, None, None] * _outer(beta) - 0.5 * Pi
+            GK.append(np.column_stack([_dS_dot(k, A, th, ch, K) * (o if k in WHITE else 1.0) for k in names]))
+            if spread:   # ∂ω_m/∂ln τ = ω_m τ (−τ + √2 x_m)
+                GT.append(np.einsum("bii,bi->b", A, K["wd"] * ch.v) * o * tau * (xn[a] - tau))
+            LP.append(lp)
+            R.append(r)
+            LD.append(logdet)
+            MM.append(m)
+        LP, R, LD, MM = np.array(LP), np.array(R), np.array(LD), np.array(MM)
+        lpn = lpi[:, None] + LP
+        lp = _logsumexp(lpn)
+        rho = np.exp(lpn - lp)
+        gk = np.einsum("mb,mbp->bp", rho, np.array(GK))
+
+        def mixed(nu_, w_, c_, LD=LD, MM=MM, d=d):
+            return _logsumexp(lpi[:, None] + np.array([star_loglike(LD[a], MM[a], d, nu_, w_, c_)[0]
+                                                       for a in range(om.size)]))
         ge = np.zeros((ch.n.size, 3))
         for j in range(3):
             h = 1e-5
             xp, xm = x.copy(), x.copy()
-            xp[len(names) + j] += h
-            xm[len(names) + j] -= h
-            _, nup, wp, cp = _unpack(xp, names)
-            _, num, wm, cm = _unpack(xm, names)
-            ge[:, j] = (star_loglike(logdet, m, d, nup, wp, cp)[0]
-                        - star_loglike(logdet, m, d, num, wm, cm)[0]) / (2 * h)
+            xp[p + j] += h
+            xm[p + j] -= h
+            _, nup, wp, cp, _ = _unpack(xp, names)
+            _, num, wm, cm, _ = _unpack(xm, names)
+            ge[:, j] = (mixed(nup, wp, cp) - mixed(num, wm, cm)) / (2 * h)
+        cols = [gk, ge] + ([np.sum(rho * np.array(GT), axis=0)[:, None]] if spread else [])
+        grad = np.column_stack(cols)
         f -= float(lp.sum())
-        g[:len(names)] -= gk.sum(axis=0)
-        g[len(names):] -= ge.sum(axis=0)
+        g -= grad.sum(axis=0)
         if per_star:
-            rows.append({"index": ch.index, "lp": lp, "grad": np.column_stack([gk, ge]), "logdet": logdet, "m": m,
-                         "n": ch.n, "r": r})
+            lam = c * (nu + MM / c) / (nu + d - 2)
+            rows.append({"index": ch.index, "lp": lp, "grad": grad, "n": ch.n, "r": np.sum(rho * R, axis=0),
+                         "omega": rho.T @ om, "lam": np.sum(rho * lam, axis=0), "logdet": LD, "m": MM, "rho": rho})
     return (f, g, rows) if per_star else (f, g)
 
 
-def _start(theta0: dict, names, nu0: float, w0: float, c0: float):
+def _start(theta0: dict, names, nu0: float, w0: float, c0: float, tau0: float | None):
     x, lo, hi = [], [], []
     for k in names:
         b = BOUNDS[k]
@@ -257,36 +333,44 @@ def _start(theta0: dict, names, nu0: float, w0: float, c0: float):
         lo.append(np.log(b[0]))
         hi.append(np.log(b[1]))
     x += [np.log(max(nu0 - 2, 0.6)), np.log(w0 / (1 - w0)), np.log(c0)]
-    lo += [b[0] for b in EXTRA_BOUNDS]
-    hi += [b[1] for b in EXTRA_BOUNDS]
+    bounds = list(EXTRA_BOUNDS)
+    if tau0 is not None:
+        x.append(np.log(tau0))
+        bounds.append(TAU_BOUNDS)
+    lo += [b[0] for b in bounds]
+    hi += [b[1] for b in bounds]
     return np.array(x), list(zip(lo, hi, strict=True))
 
 
 def fit(stars: list, theta0: dict, with_r: bool | None = None, nu0: float = 10.0, w0: float = 0.01,
-        c0: float = 100.0, maxiter: int = 500, errors: bool = True) -> dict:
+        c0: float = 100.0, maxiter: int = 500, errors: bool = True, white_spread: bool = False,
+        tau0: float = 0.3) -> dict:
     """The per-star fit (module docstring) of ``stars`` (dicts of sorted ``t``, ``y``, ``sigma``, ``fov``), started at
-    ``theta0`` (the pair fit's); κ_r, ℓ_r free if ``with_r`` (default: ``theta0`` has κ_r > 0). Returns θ, ν, w, c_o,
-    their sandwich and Hessian errors (with ``errors``), the fit's state and each star's r_k."""
+    ``theta0`` (the pair fit's); κ_r, ℓ_r free if ``with_r`` (default: ``theta0`` has κ_r > 0); each star's own white
+    level ω_k (spread τ_W, started at ``tau0``) if ``white_spread``. Returns θ, ν, w, c_o, τ_W, their sandwich and
+    Hessian errors (with ``errors``), the fit's state and each star's r_k and posterior mean ω_k."""
     from scipy.optimize import minimize
     if with_r is None:
         with_r = bool(theta0.get("kappa_r", 0.0))
     names = FREE + (FREE_R if with_r else ())
     chs = chunks(stars)
-    x0, bounds = _start(theta0, names, nu0, w0, c0)
+    x0, bounds = _start(theta0, names, nu0, w0, c0, tau0 if white_spread else None)
     res = minimize(lambda x: _pass(x, names, chs, with_r), x0, jac=True, method="L-BFGS-B", bounds=bounds,
                    options={"maxiter": maxiter})
-    th, nu, w, c_out = _unpack(res.x, names)
-    out = {"theta": _complete(th, with_r, nu), "nu": nu, "w": w, "c_out": c_out, "nll": float(res.fun),
-           "converged": bool(res.success), "iterations": int(res.nit), "evaluations": int(res.nfev),
-           "stars": len(stars), "with_r": with_r, "free": list(names) + ["nu", "w", "c_out"]}
-    labels = list(names) + ["nu", "w", "c_out"]
+    th, nu, w, c_out, tau = _unpack(res.x, names)
+    labels = list(names) + ["nu", "w", "c_out"] + (["tau_w"] if white_spread else [])
+    out = {"theta": _complete(th, with_r, nu), "nu": nu, "w": w, "c_out": c_out, "tau_w": tau,
+           "white_spread": white_spread, "nll": float(res.fun), "converged": bool(res.success),
+           "iterations": int(res.nit), "evaluations": int(res.nfev), "stars": len(stars), "with_r": with_r,
+           "free": labels}
     at_bound = [bool(min(abs(v - lo), abs(v - hi)) < 1e-3) for v, (lo, hi) in zip(res.x, bounds, strict=True)]
     out["at_bound"] = {k: a for k, a in zip(labels, at_bound, strict=True)}
     _, _, rows = _pass(res.x, names, chs, with_r, per_star=True)
-    r = np.empty(len(stars))
+    r, om = np.empty(len(stars)), np.empty(len(stars))
     for row in rows:
-        r[row["index"]] = row["r"]
+        r[row["index"]], om[row["index"]] = row["r"], row["omega"]
     out["r_out"] = r.tolist()
+    out["star_omega"] = om.tolist()
     if errors:
         out.update(_errors(res.x, names, chs, with_r, rows, labels, at_bound))
     return out
@@ -306,10 +390,11 @@ def _errors(x, names, chs, with_r, rows, labels, at_bound, h: float = 1e-3) -> d
     J = Gs.T @ Gs
     Hi = np.linalg.pinv(H)
     sand = Hi @ J @ Hi
-    th, nu, w, c_out = _unpack(x, names)
-    value = [th[k] for k in names] + [nu, w, c_out]
-    # d value / d x: θ = e^x; ν = 2 + e^x; w = logistic(x); c_o = e^x
-    jac = [th[k] for k in names] + [nu - 2, w * (1 - w), c_out]
+    th, nu, w, c_out, tau = _unpack(x, names)
+    spread = x.size > len(names) + 3
+    value = [th[k] for k in names] + [nu, w, c_out] + ([tau] if spread else [])
+    # d value / d x: θ = e^x; ν = 2 + e^x; w = logistic(x); c_o = e^x; τ_W = e^x
+    jac = [th[k] for k in names] + [nu - 2, w * (1 - w), c_out] + ([tau] if spread else [])
     err, err_h = {}, {}
     for a, i in enumerate(free):
         err[labels[i]] = float(jac[i] * np.sqrt(max(sand[a, a], 0.0)))
@@ -320,30 +405,75 @@ def _errors(x, names, chs, with_r, rows, labels, at_bound, h: float = 1e-3) -> d
     return {"errors": err, "errors_hessian": err_h, "values": dict(zip(labels, value, strict=True))}
 
 
-def _x_of(theta: dict, names, nu: float, w: float, c_out: float):
+def _x_of(theta: dict, names, nu: float, w: float, c_out: float, tau: float = 0.0):
     return np.array([np.log(max(theta[k], 1e-300)) for k in names]
-                    + [np.log(nu - 2), np.log(w / (1 - w)), np.log(c_out)])
+                    + [np.log(nu - 2), np.log(w / (1 - w)), np.log(c_out)] + ([np.log(tau)] if tau > 0 else []))
+
+
+def _draw_scales(rng, shape, nu: float, w: float, c_out: float):
+    """λ under the two classes (Inv-Gamma(a, a) = a/Gamma(a, 1))."""
+    c = (nu - 2) / nu
+    o = rng.random(shape) < w
+    core = c * (nu / 2) / rng.gamma(nu / 2, size=shape)
+    out = c_out * (NU_OUT / 2) / rng.gamma(NU_OUT / 2, size=shape)
+    return np.where(o, out, core), o
+
+
+def _mc_pit(chs, th, nu, w, c_out, tau, with_r, lp_obs, rng, draws: int):
+    """Each star's u_k = P(log p(y') ≥ log p(y_k)), y' drawn from the model at its epochs (module docstring)."""
+    om, lpi = nodes(tau)
+    pit = np.empty(lp_obs.size)
+    for ch in chs:
+        C, K = _cov_corr(th, ch, with_r)
+        B, N = ch.v.shape
+        d = (ch.n - 1)[:, None]
+        pick = rng.choice(om.size, size=(B, draws), p=np.exp(lpi))
+        lam, _ = _draw_scales(rng, (B, draws), nu, w, c_out)
+        z = rng.standard_normal((B, draws, N))
+        Pis, LDs = [], []
+        Y = np.zeros((B, draws, N))
+        for a, o in enumerate(om):
+            S = C.copy()
+            S[:, ch.diag, ch.diag] += o * K["wd"] * ch.v
+            L, logdet, Pi, _, _ = _restricted(S, ch.v, ch.y)
+            Pis.append(Pi)
+            LDs.append(logdet)
+            Ya = np.matmul(z, np.transpose(L, (0, 2, 1)))
+            Y = np.where((pick == a)[:, :, None], Ya, Y)
+        Y = Y * np.sqrt(lam)[:, :, None] * ch.v[:, None, :]
+        lps = []
+        for a in range(om.size):
+            M = np.sum(np.matmul(Y, Pis[a]) * Y, axis=2)
+            lps.append(lpi[a] + star_loglike(LDs[a][:, None], M, d, nu, w, c_out)[0])
+        lp_draw = _logsumexp(np.array(lps))
+        pit[ch.index] = np.mean(lp_draw >= lp_obs[ch.index][:, None], axis=1)
+    return pit
 
 
 def evaluate(stars: list, theta: dict, nu: float, w: float, c_out: float, rng, per_bin: int = 40,
-             with_r: bool | None = None) -> dict:
-    """Held-out stars under a fit (module docstring): each star's log p, r_k, λ̄_k and u_k, and its pairs' z by lag
-    (``noise_parts.LAG_EDGES``) at λ = 1 and at λ̄_k over the core stars (r_k < ½)."""
+             with_r: bool | None = None, tau_w: float = 0.0, draws: int = PIT_DRAWS) -> dict:
+    """Held-out stars under a fit (module docstring): each star's log p, r_k, λ̄_k, ω̄_k and u_k (analytic with one
+    white level, by ``draws`` draws with τ_W > 0), and its pairs' z by lag (``noise_parts.LAG_EDGES``) at λ = 1 and at
+    λ̄_k (white terms at ω̄_k) over the core stars (r_k < ½)."""
     from scipy.stats import f as fdist
     if with_r is None:
         with_r = bool(theta.get("kappa_r", 0.0))
     names = FREE + (FREE_R if with_r else ())
     chs = chunks(stars)
-    _, _, rows = _pass(_x_of(theta, names, nu, w, c_out), names, chs, with_r, per_star=True)
+    _, _, rows = _pass(_x_of(theta, names, nu, w, c_out, tau_w), names, chs, with_r, per_star=True)
     K = len(stars)
-    lp, r, m, n, logdet = (np.empty(K) for _ in range(5))
+    lp, r, n, lam, om = (np.empty(K) for _ in range(5))
+    m = np.empty(K)
     for row in rows:
         i = row["index"]
-        lp[i], r[i], m[i], n[i], logdet[i] = row["lp"], row["r"], row["m"], row["n"], row["logdet"]
+        lp[i], r[i], n[i], lam[i], om[i] = row["lp"], row["r"], row["n"], row["lam"], row["omega"]
+        m[i] = np.sum(row["rho"] * row["m"], axis=0)
     c = (nu - 2) / nu
     d = n - 1
-    pit = (1 - w) * fdist.cdf(m / (d * c), d, nu) + w * fdist.cdf(m / (d * c_out), d, NU_OUT)
-    lam = c * (nu + m / c) / (nu + d - 2)
+    if tau_w > 0:
+        pit = _mc_pit(chs, {k: theta[k] for k in names}, nu, w, c_out, tau_w, with_r, lp, rng, draws)
+    else:
+        pit = (1 - w) * fdist.cdf(m / (d * c), d, nu) + w * fdist.cdf(m / (d * c_out), d, NU_OUT)
     full = _complete(theta, with_r, nu)
     edges = np.asarray(npt.LAG_EDGES)
     zs = {"one": [], "lam_post": []}
@@ -355,6 +485,9 @@ def evaluate(stars: list, theta: dict, nu: float, w: float, c_out: float, rng, p
                               fov=np.asarray(s["fov"]))
         V = npt.pair_variance(full, P)
         zs["one"].append(P["d"] / np.sqrt(V))
+        if tau_w > 0:
+            V = npt.pair_variance({**full, "s": full["s"] * om[k], "j": full["j"] * np.sqrt(om[k]),
+                                   "white_big": full["white_big"] * np.sqrt(om[k])}, P)
         zs["lam_post"].append(P["d"] / np.sqrt(lam[k] * V))
         lags.append(P["lag"])
     lb = np.digitize(np.concatenate(lags), edges) - 1 if lags else np.array([], int)
@@ -372,19 +505,23 @@ def evaluate(stars: list, theta: dict, nu: float, w: float, c_out: float, rng, p
             "outliers": float(np.mean(r >= 0.5)) if K else None, "pit_deciles": hist.tolist(), "ks": ks,
             "ks_critical_5pc": float(1.36 / np.sqrt(K)) if K else None, "lag_edges": list(npt.LAG_EDGES),
             "by_lag": by_lag, "star_lp": lp.tolist(), "star_r": r.tolist(), "star_m": m.tolist(),
-            "star_n": n.astype(int).tolist(), "star_lam_post": lam.tolist(), "star_pit": pit.tolist()}
+            "star_n": n.astype(int).tolist(), "star_lam_post": lam.tolist(), "star_omega": om.tolist(),
+            "star_pit": pit.tolist()}
 
 
-def simulate(stars: list, theta: dict, nu: float, w: float, c_out: float, rng, with_r: bool | None = None) -> list:
+def simulate(stars: list, theta: dict, nu: float, w: float, c_out: float, rng, with_r: bool | None = None,
+             tau_w: float = 0.0) -> list:
     """The stars' epochs redrawn under the model (module docstring) at their own times, errors and fields; each
-    record gains ``outlier`` (its class) and ``lam`` (its scale)."""
+    record gains ``outlier`` (its class), ``lam`` (its scale) and ``omega`` (its white level, 1 if τ_W = 0)."""
     from scipy.stats import invgamma
     if with_r is None:
         with_r = bool(theta.get("kappa_r", 0.0))
     out = [dict(s) for s in stars]
     c = (nu - 2) / nu
     for ch in chunks(stars):
-        S, _ = _cov(theta, ch, with_r)
+        om = (np.exp(-tau_w ** 2 / 2 + tau_w * rng.standard_normal(ch.n.size)) if tau_w > 0
+              else np.ones(ch.n.size))
+        S, _ = _cov(theta, ch, with_r, omega=om)
         L = np.linalg.cholesky(S)
         for a, i in enumerate(ch.index):
             k = int(ch.n[a])
@@ -392,5 +529,5 @@ def simulate(stars: list, theta: dict, nu: float, w: float, c_out: float, rng, w
             lam = (c_out * invgamma.rvs(NU_OUT / 2, scale=NU_OUT / 2, random_state=rng) if o
                    else c * invgamma.rvs(nu / 2, scale=nu / 2, random_state=rng))
             y = np.sqrt(lam) * (L[a, :k, :k] @ rng.standard_normal(k))
-            out[i] = {**stars[i], "y": y - y.mean(), "outlier": o, "lam": float(lam)}
+            out[i] = {**stars[i], "y": y - y.mean(), "outlier": o, "lam": float(lam), "omega": float(om[a])}
     return out

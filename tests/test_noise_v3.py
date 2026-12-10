@@ -563,3 +563,48 @@ def test_v5_star_run(monkeypatch):
         assert s.resources["partition"] == "genx" and s.resources["cpus_per_task"] == 1
         assert s.resources["mem"] == "6G" and s.resources["time"] == "00:45:00"
     validate_run(run)
+
+
+@pytest.mark.parametrize("inject", [False, True])
+def test_v5_star_fit_task_with_white_spread(tmp_path, monkeypatch, inject):
+    """``--white-spread --start-run`` starts at a v0 fit of the bin, fits τ_W and each star's ω̄_k, and judges the
+    held-out half beside the v0 fit; injections carry τ_W's truth and each star's true ω."""
+    import json
+    opts = _v5_small_bin(tmp_path, monkeypatch)
+    v0 = tmp_path / "v0"
+    task.noise_v5_star_fit(TaskContext("r0", "star-fit", 0, 1, v0), **opts)
+    out = tmp_path / "out"
+    stage = "star-inject" if inject else "star-fit"
+    task.noise_v5_star_fit(TaskContext("r", stage, 0, 1, out), **opts, inject=inject, white_spread=True,
+                           start_run=str(v0 / "star-fit"))
+    res = json.loads((out / stage / f"{'star_inject' if inject else 'star_fit'}_0000.json").read_text())
+    assert res["white_spread"] and res["fit"]["white_spread"] and "tau_w" in res["fit"]["errors"]
+    assert res["held_out_start"]["stars"] == res["stars"][1]
+    assert len(res["fit_star_omega"]) == res["stars"][0]
+    if inject:
+        assert res["truth"]["tau_w"] == task.INJECT_SCALE["tau_w"] and len(res["true_star_omega"]) == res["stars"][0]
+    else:
+        assert len(res["star_omega"]) == len(res["source_id"]) == res["stars"][1]
+        assert len(res["fit_source_id"]) == res["stars"][0]
+
+
+def test_v5_star_v1_run(monkeypatch):
+    """v1: the v0 run's two stages with ``white_spread`` and v0's fit as the start, 6 GB, 3 h 30, genx."""
+    import importlib.util
+    from pathlib import Path
+
+    from gaia_asteroseismology.tasks import validate_run
+    monkeypatch.setenv("STUDY124_RUN", "noise-v5-star-v1")
+    spec = importlib.util.spec_from_file_location("s124", Path(__file__).parent.parent / "studies" /
+                                                  "124_giants_white_noise.py")
+    s124 = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(s124)
+    run = s124.run()
+    fit, inj = run.stages
+    assert run.name == "dr4-noise-v5-star-v1" and fit.count == inj.count == 10
+    assert inj.config["inject"] is True and "inject" not in fit.config
+    for s in (fit, inj):
+        assert s.config["white_spread"] is True and s.config["start_run"] == "dr4-noise-v5-star-v0/star-fit"
+        assert s.resources["partition"] == "genx" and s.resources["cpus_per_task"] == 1
+        assert s.resources["mem"] == "6G" and s.resources["time"] == "03:30:00"
+    validate_run(run)

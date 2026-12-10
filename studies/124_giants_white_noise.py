@@ -69,6 +69,7 @@ Usage:
     STUDY124_RUN=noise-v5-calibrate gaia-seismo-jobs plan studies/124_giants_white_noise.py --machine rusty  # v5 per star
     gaia-seismo-jobs submit dr4-noise-v5-calibrate-v0 --context --resources
     STUDY124_RUN=noise-v5-star gaia-seismo-jobs plan studies/124_giants_white_noise.py --machine rusty  # per-star fit
+    STUDY124_RUN=noise-v5-star-v1 gaia-seismo-jobs plan studies/124_giants_white_noise.py --machine rusty  # v1: white level
     gaia-seismo-jobs submit dr4-noise-v5-star-v0 --context --resources
     GAIA_SEISMO_ROOT=~/ceph/gaia-seismo python studies/124_giants_white_noise.py ccd-sample-fetch --part 0 --parts 2
                                                        # login node, tmux; and part 1 (inputs: the runs on ceph)
@@ -85,6 +86,7 @@ Usage:
     python studies/124_giants_white_noise.py early-epochs-figures # eep01-eep03: does the drift live in the early epochs
     python studies/124_giants_white_noise.py estimator-referee-figures  # erf01-erf02: which slow-term estimator is right
     python studies/124_giants_white_noise.py noise-refit-v5-figures   # rvf01-rvf04: the refit v5, held out, every bin
+    python studies/124_giants_white_noise.py noise-v5-star-figures    # vsf01-vsf04: v5 as each star's likelihood
     python studies/124_giants_white_noise.py noise-scale-figures      # nsc01, nsc02 from dr4-noise-scale-v0
     python studies/124_giants_white_noise.py noise-model-figures      # nsc04, nsc05: the forms compared
     python studies/124_giants_white_noise.py six-hour                 # nsc06: each field's scale from the 6 h pairs
@@ -163,6 +165,10 @@ too wide by ν/(ν − 2); the typical star is quieter than the pairs' variance;
 **v5 fitted by each star's likelihood** (``noise_v5_star_run``, ``STUDY124_RUN=noise-v5-star``, ``dr4-noise-v5-star-v0``;
 PLAN T1.34 (1)): the same terms fitted to each quiet star's own multivariate Student-t (its spread of noise levels ν and
 an outlier class fitted too), judged held out, with injections. 2 genx jobs, 20 tasks.
+
+**v1: each star its own white level** (``noise_v5_star_v1_run``, ``STUDY124_RUN=noise-v5-star-v1``,
+``dr4-noise-v5-star-v1``; PLAN T1.34 (1)): the per-star fit with ln ω_k normal across stars, started at v0's fit.
+2 genx jobs, 20 tasks.
 """
 from __future__ import annotations
 
@@ -247,6 +253,8 @@ def run(local: bool = False):
         return noise_v5_calibrate_run(local)
     if os.environ.get("STUDY124_RUN") == "noise-v5-star":
         return noise_v5_star_run(local)
+    if os.environ.get("STUDY124_RUN") == "noise-v5-star-v1":
+        return noise_v5_star_v1_run(local)
     if os.environ.get("STUDY124_RUN") == "noise-parts-quiet":
         return noise_parts_quiet_run()
     if os.environ.get("STUDY124_RUN") == "noise-parts-rerun":
@@ -2030,6 +2038,54 @@ def noise_v5_star_run(local: bool = False):
                            "an outlier class), judged held out, and injections")
 
 
+NOISE_V5_STAR_V1 = "dr4-noise-v5-star-v1"
+V5_STAR_V1_TIME = "03:30:00"  # 8 nodes: a pass costs 6.5x v0's (laptop, 1 000 stars of 40-160 epochs: 2.3 s against
+#                               0.35 s); v0 took 4-12 min on rusty (~100 passes of <= 7 s with its errors), so v1 ~45 s a
+#                               pass, ~90 passes started at v0's fit: ~70 min, plus the Monte Carlo PIT (one pass's cost)
+V5_STAR_V1_MEM = "6G"         # laptop peak 2.0 GB at 1 000 stars; the nodes add per-star numbers, not matrices
+
+
+def noise_v5_star_v1_run(local: bool = False):
+    """v1 of the per-star fit: each star its own white level (``NOISE_V5_STAR_V1``; ``STUDY124_RUN=noise-v5-star-v1``;
+    PLAN T1.34 (1); Alexandre, 2026-12-09: "Yes, build v1", after ``dr4-noise-v5-star-v0`` found the stars differ in
+    white noise: a second group of noisier stars, 12-22 % of the stars in 5 bins, and var z under 1 at short lags).
+    The same stars, halves and stages as ``noise_v5_star_run``, with ``--white-spread``: star k's white terms are
+    ω_k (s σ² + j² + w_b² b), ln ω_k ~ N(−τ_W²/2, τ_W²) integrated over 8 Gauss-Hermite nodes, λ_k and the outlier
+    class on top (``star_inference.noise_star_fit``); started at ``dr4-noise-v5-star-v0``'s fit of each bin
+    (``--start-run``), whose θ is also the injections' truth (ν 10, w 1 %, c_o 300, τ_W 0.3).
+
+    ==============  ======================  =================================================================
+    stage           task                    what it does
+    ==============  ======================  =================================================================
+    star-fit        noise-v5-star-fit       θ, ν, w, c_o, τ_W on half 0 with sandwich errors, and each star's
+                    --white-spread          posterior ω̄_k; half 1 judged: its stars' probability integral
+                    --start-run             transforms of their log density (Monte Carlo, 400 draws a star),
+                                            held-out log L beside v0's fit and the pair fit's θ, var z by lag
+    star-inject     the same, --inject      on both halves redrawn under v0's θ and τ_W 0.3
+    ==============  ======================  =================================================================
+
+    2 genx jobs, 10 tasks each, 1 core, 6 GB, 3 h 30 (``V5_STAR_V1_TIME``, ``V5_STAR_V1_MEM``). Worst 70 core-hours,
+    expected ~20; all 20 at once, ~1.5 h. On ceph 20 JSON files (``star_fit`` ~1.5 MB with each star's ω̄_k).
+    **Read** (fixed before the data), per G bin: (1) the injections recover τ_W and every term within their errors,
+    judged over the whole set of pulls (mean ~0, sd ~1, the expected count beyond 2 sigma); (2) the held-out PIT is
+    uniform (Kolmogorov-Smirnov distance below its 5 % critical value, or below 0.03), in every bin outside the
+    saturation feature (G 10.8-12.5); (3) var z by lag over the core stars at λ̄_k and ω̄_k within 1 ± 0.1 outside the
+    saturation feature; (4) the held-out log L beats v0's fit. Also read, no bar: τ_W against G; v0's second group
+    against ω̄_k (does the white spread absorb it, w falling to the true outliers?); each star's ω̄_k against its
+    distance from the G thresholds (G = 13 window class), M_G and the scan angle. Go: (1)-(4), then v1 is the per-star
+    likelihood and T1.34 (2), the joint fit across G and colour, follows. Else: the PIT and var z by lag say what is
+    still wrong."""
+    from gaia_asteroseismology.tasks import Run, Stage
+    v0 = noise_v5_star_run(local)
+    fit, inj = v0.stages
+    extra = {"white_spread": True, "start_run": f"{NOISE_V5_STAR}/star-fit"}
+    res = fit.resources if local else {**fit.resources, "time": V5_STAR_V1_TIME, "mem": V5_STAR_V1_MEM}
+    return Run(NOISE_V5_STAR_V1, (Stage("star-fit", "noise-v5-star-fit", {**fit.config, **extra}, fit.count, res),
+                                  Stage("star-inject", "noise-v5-star-fit", {**inj.config, **extra}, inj.count, res)),
+               description="Study 124: v1 of the per-star fit, each quiet star its own white level, started at v0's "
+                           "fit, judged held out, and injections")
+
+
 def _run_bins(run: str, stage: str, pattern: str = "bin_*.json") -> list:
     """A cluster run's per-bin JSON files of one stage, in bin order."""
     return [json.loads(f.read_text()) for f in sorted((support.DATA / "runs" / run / stage).glob(pattern))]
@@ -2205,6 +2261,180 @@ def noise_refit_v5_figures(write: bool = True) -> dict:
         "rvfDriftDropPct": f"{100 * np.median(1 - np.array(dr5) / np.array(dv3)):.0f}"})
     if write:
         support.replace_numbers("rvf", nums)
+    return nums
+
+
+VSF_TWO_POP = 5.0     # c_o below this: the outlier class is a second population of stars, not outliers
+
+
+def noise_v5_star_figures(write: bool = True) -> dict:
+    """v5 as each star's likelihood, read (DR4 book, "v5 as each star's likelihood"; Alexandre, 2026-12-09: "can you
+    create a section in the dr4 book about that, I am not sure I get it, now we completely crush the model v5 we built
+    earlier?"): the calibration (``NOISE_V5_CALIBRATE``) and the per-star fit (``NOISE_V5_STAR``) beside the pair fit
+    (``NOISE_REFIT_V5``). vsf01: the terms against G, the pair fit and the per-star fit. vsf02: the held-out
+    Kolmogorov–Smirnov distance of the stars' probability integral transforms under the pair fit's terms and the
+    per-star fit's, and the outlier class's share. vsf03: held-out var z by G and lag at each star's posterior scale.
+    vsf04: two bins' transforms. Numbers ``vsf``."""
+    import matplotlib.pyplot as plt
+
+    from gaia_asteroseismology.star_inference import noise_parts as npt
+    fit = _run_bins(NOISE_V5_STAR, "star-fit", "star_fit_*.json")
+    inj = _run_bins(NOISE_V5_STAR, "star-inject", "star_inject_*.json")
+    cal = _run_bins(NOISE_V5_CALIBRATE, "calibrate", "calibrate_*.json")
+    pair = _run_bins(NOISE_REFIT_V5, "quiet-v5")
+    G = np.array([np.mean(d["g_range"]) for d in fit])
+    labels = [f"{d['g_range'][0]:g}--{d['g_range'][1]:g}" for d in fit]
+    L = np.asarray(npt.LAG_EDGES)
+    keep = [k for k in range(len(L) - 1) if any(d["held_out"]["by_lag"]["lam_post"]["var_z"][k] is not None
+                                                 for d in fit)]
+
+    def lagtxt(x):
+        return f"{x * 24:g}\\,h" if x < 1 else f"{x:g}\\,d"
+    lag_labels = [f"{lagtxt(L[k])}--{lagtxt(L[k + 1])}" for k in keep]
+    two = np.array([d["fit"]["values"]["c_out"] < VSF_TWO_POP for d in fit])
+    with ps.style():
+        fig, axes = plt.subplots(2, 3, figsize=(ps.WIDTH, 5.4), sharex=True)
+        panels = (("s", 1.0, "error scale $s$"), ("j", 1e3, "jitter $j$ [ppt]"),
+                  ("kappa_w", 1e3, "weeks term $\\kappa_W$ [ppt]"), ("tau_o", 1e3, "field offset $\\tau_o$ [ppt]"),
+                  ("drift", 1e9, "drift [ppt$^2$ per 1000\\,d]"), ("kappa_e1", 1e3, "early term $\\kappa_{E1}$ [ppt]"))
+        for ax, (k, f, lab) in zip(axes.flat, panels, strict=True):
+            ax.errorbar(G - 0.03, [f * d["parts"][d["main"]][k] for d in pair],
+                        [f * (d["errors"].get(k) or 0) for d in pair], fmt="s", ms=5, mfc="none",
+                        color=ps.COLOURS[3], label="pairs")
+            ax.errorbar(G + 0.03, [f * d["fit"]["values"][k] for d in fit],
+                        [f * (d["fit"]["errors"][k] or 0) for d in fit], fmt="o", ms=5, color=ps.COLOURS[0],
+                        label="each star")
+            ax.set(ylabel=lab, ylim=(0, None))
+        axes[0, 0].legend(frameon=False, fontsize=9)
+        for ax in axes[1]:
+            ax.set_xlabel("$G$ [mag]")
+        fig.tight_layout()
+        ps.save(fig, "vsf01_terms_pairs_and_stars.pdf", write)
+
+        fig, axes = plt.subplots(1, 2, figsize=(ps.WIDTH, 3.2))
+        axes[0].plot(G, [d["held_out_pairs_theta"]["ks"] for d in fit], "s", ms=6, mfc="none", color=ps.COLOURS[3],
+                     label="pairs' terms")
+        axes[0].plot(G, [d["held_out"]["ks"] for d in fit], "o", ms=6, color=ps.COLOURS[0], label="each star's fit")
+        axes[0].plot(G, [d["held_out"]["ks_critical_5pc"] for d in fit], "_", ms=14, color="k",
+                     label="5\\,\\% bar")
+        axes[0].set(xlabel="$G$ [mag]", ylabel="held-out KS distance", yscale="log")
+        axes[0].legend(frameon=False, fontsize=8)
+        w = np.array([100 * d["fit"]["values"]["w"] for d in fit])
+        axes[1].plot(G[two], w[two], "o", ms=7, color=ps.COLOURS[1], label="a second group ($\\times$2 variance)")
+        axes[1].plot(G[~two], w[~two], "o", ms=7, mfc="none", color=ps.COLOURS[1], label="outliers")
+        axes[1].set(xlabel="$G$ [mag]", ylabel="outlier class [\\% of stars]", ylim=(0, None))
+        axes[1].legend(frameon=False, fontsize=8)
+        fig.tight_layout()
+        ps.save(fig, "vsf02_pit_and_outliers.pdf", write)
+
+        fig, ax = plt.subplots(figsize=(ps.WIDTH, 4.2))
+        rows = [[d["held_out"]["by_lag"]["lam_post"]["var_z"][k] for k in keep] for d in fit]
+        im = _var_u_map(ax, rows, labels, lag_labels, "")
+        ax.set(xlabel="time between epochs", ylabel="$G$ [mag]")
+        fig.colorbar(im, ax=ax, label="held-out var $z$")
+        fig.tight_layout()
+        ps.save(fig, "vsf03_heldout_var_z.pdf", write)
+
+        fig, axes = plt.subplots(1, 2, figsize=(ps.WIDTH, 3.0), sharey=True)
+        for ax, b in zip(axes, (5, 8), strict=True):
+            d = fit[b]
+            for key, lab, col, ls in (("held_out_pairs_theta", "pairs' terms", ps.COLOURS[3], "--"),
+                                      ("held_out", "each star's fit", ps.COLOURS[0], "-")):
+                h = np.asarray(d[key]["pit_deciles"], float)
+                ax.stairs(10 * h / h.sum(), np.linspace(0, 1, 11), color=col, ls=ls, lw=2, label=lab)
+            ax.axhline(1, color="k", lw=0.8)
+            ax.set(xlabel="the star's PIT", title=f"$G$ {labels[b]}")
+        axes[0].set_ylabel("stars (1 = uniform)")
+        axes[0].legend(frameon=False, fontsize=8)
+        fig.tight_layout()
+        ps.save(fig, "vsf04_pit_two_bins.pdf", write)
+
+    def rng_(xs, f=".2f"):
+        return f"{min(xs):{f}}", f"{max(xs):{f}}"
+
+    def num(x):
+        return f"{x:,.0f}".replace(",", "\\,")
+    nums = {}
+    qmed = [np.median(d["star_q"]) for d in cal]
+    q20 = [100 * np.mean(np.array(d["star_q"]) > 20) for d in cal]
+    wide = [d["nu"] / (d["nu"] - 2) for d in cal]
+    nums.update(dict(zip(("vsfCalQMedLo", "vsfCalQMedHi"), rng_(qmed), strict=True)))
+    nums.update(dict(zip(("vsfCalOutLo", "vsfCalOutHi"), rng_(q20, ".1f"), strict=True)))
+    nums.update(dict(zip(("vsfCalWideLo", "vsfCalWideHi"), rng_(wide, ".1f"), strict=True)))
+    nums["vsfCalQMax"] = num(max(max(d["star_q"]) for d in cal))
+    pulls = np.array([(d["fit"]["values"][k] - d["truth"][k]) / d["fit"]["errors"][k] for d in inj
+                      for k in d["fit"]["free"] if d["fit"]["errors"][k] and k in d["truth"]])
+    nums.update({"vsfInjPulls": str(pulls.size), "vsfInjMean": f"{pulls.mean() + 0.0:.2f}".replace("-0.00", "0.00"), "vsfInjSd": f"{pulls.std():.2f}",
+                 "vsfInjOverTwo": str(int(np.sum(np.abs(pulls) > 2))),
+                 "vsfInjExpect": f"{0.0455 * pulls.size:.0f}", "vsfInjOverThree": str(int(np.sum(np.abs(pulls) > 3)))})
+    dl = [d["held_out"]["loglike"] - d["held_out_pairs_theta"]["loglike"] for d in fit]
+    nums.update({"vsfDlogLLo": num(min(dl)), "vsfDlogLHi": num(max(dl))})
+    nums.update(dict(zip(("vsfKsPairLo", "vsfKsPairHi"), rng_([d["held_out_pairs_theta"]["ks"] for d in fit], ".2f"),
+                         strict=True)))
+    nums.update(dict(zip(("vsfKsFitLo", "vsfKsFitHi"), rng_([d["held_out"]["ks"] for d in fit], ".3f"), strict=True)))
+    ok = [d["held_out"]["ks"] < d["held_out"]["ks_critical_5pc"] for d in fit]
+    nums["vsfPitPass"] = str(sum(ok))
+    nums["vsfPitPassG"] = ", ".join(lab for lab, o in zip(labels, ok, strict=True) if o)
+    nums["vsfBins"] = str(len(fit))
+    vals = [d["fit"]["values"] for d in fit]
+    nums.update(dict(zip(("vsfTwoWLo", "vsfTwoWHi"), rng_([100 * v["w"] for v, t in zip(vals, two, strict=True) if t],
+                                                          ".0f"), strict=True)))
+    nums.update(dict(zip(("vsfTwoCLo", "vsfTwoCHi"), rng_([v["c_out"] for v, t in zip(vals, two, strict=True) if t],
+                                                          ".1f"), strict=True)))
+    nums.update(dict(zip(("vsfOutWLo", "vsfOutWHi"), rng_([100 * v["w"] for v, t in zip(vals, two, strict=True)
+                                                           if not t], ".1f"), strict=True)))
+    nums.update(dict(zip(("vsfOutCLo", "vsfOutCHi"), rng_([v["c_out"] for v, t in zip(vals, two, strict=True) if not t],
+                                                          ".0f"), strict=True)))
+    nums["vsfTwoBins"] = str(int(two.sum()))
+    nums["vsfTwoG"] = ", ".join(lab for lab, t in zip(labels, two, strict=True) if t)
+    short = [j for j, k in enumerate(keep) if 0.15 <= L[k] < 10.0]
+    low = [rows[i][j] for i in range(len(fit)) if two[i] and fit[i]["g_range"][0] >= 12.0 for j in short
+           if rows[i][j] is not None]
+    nums.update(dict(zip(("vsfShortLowLo", "vsfShortLowHi"), rng_(low), strict=True)))
+    sat = [rows[i][j] for i in range(len(fit)) if 10.8 <= fit[i]["g_range"][0] < 11.6 for j in short
+           if rows[i][j] is not None]
+    nums["vsfSatHi"] = f"{max(sat):.2f}"
+    nums.update(dict(zip(("vsfDriftLo", "vsfDriftHi"), rng_([1e9 * v["drift"] for v in vals]), strict=True)))
+    nums.update(dict(zip(("vsfDriftPairLo", "vsfDriftPairHi"),
+                         rng_([1e9 * d["parts"][d["main"]]["drift"] for d in pair]), strict=True)))
+    nums.update(dict(zip(("vsfNuLo", "vsfNuHi"), rng_([v["nu"] for v in vals], ".0f"), strict=True)))
+    nums.update(dict(zip(("vsfNuPairLo", "vsfNuPairHi"), rng_([d["parts"][d["main"]]["nu"] for d in pair], ".1f"),
+                         strict=True)))
+    nums.update(dict(zip(("vsfSRatioLo", "vsfSRatioHi"),
+                         rng_([v["s"] / d["parts"][d["main"]]["s"] for v, d in zip(vals, pair, strict=True)]),
+                         strict=True)))
+    nums.update(dict(zip(("vsfJRatioLo", "vsfJRatioHi"),
+                         rng_([v["j"] / d["parts"][d["main"]]["j"] for v, d in zip(vals, pair, strict=True)]),
+                         strict=True)))
+    nums.update(dict(zip(("vsfKwRatioLo", "vsfKwRatioHi"),
+                         rng_([v["kappa_w"] / d["parts"][d["main"]]["kappa_w"] for v, d in zip(vals, pair,
+                                                                                                 strict=True)]),
+                         strict=True)))
+    nums["vsfEllEBound"] = str(sum(v["ell_e"] < 1.01 for v in vals))
+    nums["vsfMinutesHi"] = f"{max(d['seconds'] for d in fit + inj) / 60:.0f}"
+    src = support.DATA / "runs" / "dr4-mirror-quiet-v0" / "merge" / "quiet_sources.npz"
+    if src.exists():
+        with np.load(src, allow_pickle=False) as z:
+            sid, Gs, plx = np.asarray(z["source_id"], np.int64), z["phot_g_mean_mag"], z["parallax"]
+        o = np.argsort(sid)
+        dm, rise = [], []
+        for d, t in zip(fit, two, strict=True):
+            if not t:
+                continue
+            s_ = np.asarray(d["source_id"], np.int64)
+            j = o[np.searchsorted(sid[o], s_)]
+            M = Gs[j] + 5 * np.log10(plx[j] / 100)
+            out = np.asarray(d["star_r"]) >= 0.5
+            dm.append(np.median(M[~out]) - np.median(M[out]))
+            if d["g_range"][0] >= 12.5 and d["g_range"][1] <= 13.0:
+                e = np.quantile(Gs[j], [0, 0.2, 0.8, 1])
+                rise.append((100 * out[Gs[j] <= e[1]].mean(), 100 * out[Gs[j] >= e[2]].mean()))
+        nums.update(dict(zip(("vsfMgDiffLo", "vsfMgDiffHi"), rng_(dm), strict=True)))
+        nums.update({"vsfRiseLowLo": f"{min(r[0] for r in rise):.0f}", "vsfRiseLowHi": f"{max(r[0] for r in rise):.0f}",
+                     "vsfRiseHighLo": f"{min(r[1] for r in rise):.0f}",
+                     "vsfRiseHighHi": f"{max(r[1] for r in rise):.0f}"})
+    if write:
+        support.replace_numbers("vsf", nums)
     return nums
 
 
@@ -6738,6 +6968,8 @@ if __name__ == "__main__":
         print(json.dumps(early_epochs_figures(), indent=1))
     elif sys.argv[1:2] == ["estimator-referee-figures"]:   # erf01–02: which estimator of the slow term is right
         print(json.dumps(estimator_referee_figures(), indent=1))
+    elif sys.argv[1:2] == ["noise-v5-star-figures"]:   # vsf01–04: v5 as each star's likelihood, read
+        print(json.dumps(noise_v5_star_figures(), indent=1))
     elif sys.argv[1:2] == ["noise-refit-v5-figures"]:   # rvf01–03: the refit v5 read, every G and lag bin held out
         print(json.dumps(noise_refit_v5_figures(), indent=1))
     elif sys.argv[1:2] == ["instrument-events"]:        # evt01: the common drift against Gaia's events

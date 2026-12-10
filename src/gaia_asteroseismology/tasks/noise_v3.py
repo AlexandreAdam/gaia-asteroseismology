@@ -61,6 +61,10 @@
   stars' spread narrower than the pairs' ν, and ~1 % not quiet). With ``inject`` both halves are redrawn under R's θ
   and ``INJECT_SCALE`` at their own times. Writes ``star_fit_<i>.json`` (with each held-out star's ``source_id``,
   ``star_lp``, ``star_r``, ``star_m``, ``star_n``, ``star_lam_post``, ``star_pit``) or ``star_inject_<i>.json``.
+  ``--white-spread`` (v1, 2026-12-09; ``dr4-noise-v5-star-v0`` found the stars differ in white noise) gives each star
+  its own white level ω_k (ln ω_k normal, spread τ_W, ``INJECT_SCALE``'s τ_W in injections) and writes each star's
+  posterior ω̄_k (``star_omega``, ``fit_star_omega``); ``--start-run R0`` starts at R0's fit of the bin (and its
+  injections' truth) and judges the held-out half under it too (``held_out_start``).
 * ``noise-v3-giant-pairs --batches B --n-batches K --per-task P --sources F --instrument I``: index i takes the raw
   batches ``B/batch_<k>.npz`` for k = iP … min((i + 1)P, K) − 1, keeps the stars of F (the pre-cut file: ``source_id``,
   ``phot_g_mean_mag``, ``bp_rp``, ``lum_flame``, ``ra``, ``dec``) below ``max_lum`` L☉ (FLAME), each in its cell of
@@ -489,7 +493,7 @@ def noise_v5_calibrate(ctx, epochs: str = "", flags: str = "", sources: str = ""
     return {"bin": b, "stars": len(stars)}
 
 
-INJECT_SCALE = {"nu": 10.0, "w": 0.01, "c_out": 300.0}   # the per-star fit's injections: the scale classes' truth
+INJECT_SCALE = {"nu": 10.0, "w": 0.01, "c_out": 300.0, "tau_w": 0.3}   # the per-star fit's injections: the scale classes' truth
 
 
 @task("noise-v5-star-fit")
@@ -497,9 +501,11 @@ def noise_v5_star_fit(ctx, epochs: str = "", flags: str = "", sources: str = "",
                       g_edges: str = "", bins: str = "", theta_run: str = "", max_colour: float = MAX_COLOUR,
                       min_colour: float = MIN_COLOUR, evolved_margin: float = EVOLVED_MARGIN,
                       hold_out_sky: str = HELD_OUT, max_stars: int = 4000, per_bin: int = 40, seed: int = 0,
-                      windows: str = CURRENT_WINDOWS, min_epochs: int = 30, inject: bool = False):
+                      windows: str = CURRENT_WINDOWS, min_epochs: int = 30, inject: bool = False,
+                      white_spread: bool = False, start_run: str = ""):
     """One G bin's v5 terms fitted by each quiet star's own likelihood, and judged on the held-out half; with
-    ``inject``, on draws under the pair fit's terms at the stars' own times (module docstring)."""
+    ``inject``, on draws under the pair fit's terms at the stars' own times; with ``white_spread``, each star's own
+    white level; with ``start_run``, started at (and judged beside) that run's fit of the bin (module docstring)."""
     from ..star_inference import noise_star_fit as nsf
     if not (epochs and flags and sources and instrument and g_edges and theta_run):
         raise ValueError("noise-v5-star-fit needs --epochs, --flags, --sources, --instrument, --g-edges, --theta-run")
@@ -511,18 +517,36 @@ def noise_v5_star_fit(ctx, epochs: str = "", flags: str = "", sources: str = "",
                           hold_out_sky, max_stars, windows, min_epochs)
     rng = np.random.default_rng(seed + b)
     out = {"bin": b, "g_range": [lo, hi], "theta_run": theta_run, "main": pair["main"], "theta_pairs": theta0,
-           "inject": inject, "stars": [len(halves[0]), len(halves[1])]}
+           "inject": inject, "white_spread": white_spread, "start_run": start_run,
+           "stars": [len(halves[0]), len(halves[1])]}
+    start = None
+    if start_run:
+        prev = json.loads(_path(ctx, f"{start_run}/star_fit_{ctx.index:04d}.json").read_text())
+        if prev["bin"] != b:
+            raise ValueError(f"{start_run}'s index {ctx.index} is bin {prev['bin']}, not {b}")
+        start = prev["fit"]
     if inject:
-        truth = {**theta0, "nu": INJECT_SCALE["nu"]}
+        base = start["theta"] if start else theta0
+        truth = {**base, "nu": INJECT_SCALE["nu"]}
+        tau_true = INJECT_SCALE["tau_w"] if white_spread else 0.0
         for h in (0, 1):
             halves[h] = nsf.simulate(halves[h], truth, INJECT_SCALE["nu"], INJECT_SCALE["w"],
-                                     INJECT_SCALE["c_out"], rng)
-        out["truth"] = {**truth, **INJECT_SCALE}
-    fit = nsf.fit(halves[0], theta0)
-    out["fit"] = {k: v for k, v in fit.items() if k != "r_out"}
+                                     INJECT_SCALE["c_out"], rng, tau_w=tau_true)
+        out["truth"] = {**truth, **INJECT_SCALE, "tau_w": tau_true}
+    if start:
+        fit = nsf.fit(halves[0], start["theta"], nu0=start["nu"], w0=float(np.clip(start["w"], 1e-4, 0.5)),
+                      c0=float(np.clip(start["c_out"], 2.0, 1e6)), white_spread=white_spread)
+    else:
+        fit = nsf.fit(halves[0], theta0, white_spread=white_spread)
+    out["fit"] = {k: v for k, v in fit.items() if k not in ("r_out", "star_omega")}
     out["fit_outliers"] = float(np.mean(np.array(fit["r_out"]) >= 0.5)) if fit["r_out"] else None
-    held = nsf.evaluate(halves[1], fit["theta"], fit["nu"], fit["w"], fit["c_out"], rng, per_bin=per_bin)
+    held = nsf.evaluate(halves[1], fit["theta"], fit["nu"], fit["w"], fit["c_out"], rng, per_bin=per_bin,
+                        tau_w=fit["tau_w"])
     out["held_out"] = {k: v for k, v in held.items() if not k.startswith("star_")}
+    if start:
+        as_start = nsf.evaluate(halves[1], start["theta"], start["nu"], start["w"], start["c_out"], rng,
+                                per_bin=per_bin)
+        out["held_out_start"] = {k: v for k, v in as_start.items() if not k.startswith("star_")}
     pair_nu = max(float(theta0.get("nu", 4.0)), 2.05)
     as_pairs = nsf.evaluate(halves[1], {**theta0, "nu": pair_nu}, pair_nu, fit["w"], fit["c_out"], rng,
                             per_bin=per_bin)
@@ -530,6 +554,11 @@ def noise_v5_star_fit(ctx, epochs: str = "", flags: str = "", sources: str = "",
     if not inject:
         out.update({"source_id": [s["source_id"] for s in halves[1]],
                     **{k: v for k, v in held.items() if k.startswith("star_")}})
+        if white_spread:   # each fitted star's posterior white level and outlier probability too
+            out.update({"fit_source_id": [s["source_id"] for s in halves[0]], "fit_star_omega": fit["star_omega"],
+                        "fit_star_r": fit["r_out"]})
+    elif white_spread:
+        out.update({"fit_star_omega": fit["star_omega"], "true_star_omega": [s["omega"] for s in halves[0]]})
     out["seconds"] = round(time.time() - t0, 1)
     ctx.output_dir.mkdir(parents=True, exist_ok=True)
     name = "star_inject" if inject else "star_fit"

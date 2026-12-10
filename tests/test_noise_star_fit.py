@@ -102,3 +102,69 @@ def test_fit_recovers_the_terms_and_the_outliers():
     assert ev["ks"] < ev["ks_critical_5pc"] * 1.5
     core = [v for v in ev["by_lag"]["lam_post"]["var_z"] if v is not None]
     assert 0.8 < np.median(core) < 1.2
+
+
+def test_nodes_integrate_the_white_levels():
+    """The Gauss–Hermite nodes give E[ω] = 1, E[ln ω] = −τ²/2 and Var ln ω = τ²; τ = 0 is one node at ω = 1."""
+    om, lpi = nsf.nodes(0.4)
+    p = np.exp(lpi)
+    assert p.sum() == pytest.approx(1.0)
+    assert p @ om == pytest.approx(1.0, rel=1e-6)
+    assert p @ np.log(om) == pytest.approx(-0.08)
+    assert p @ (np.log(om) + 0.08) ** 2 == pytest.approx(0.16)
+    om, lpi = nsf.nodes(0.0)
+    assert om.tolist() == [1.0] and lpi.tolist() == [0.0]
+
+
+def test_gradient_with_white_spread_matches_differences():
+    """With each star's own white level, the gradient in θ and in ln τ_W (analytic) and in the classes (numeric)
+    matches central differences."""
+    rng = np.random.default_rng(4)
+    ss = nsf.simulate(stars(rng, 12), THETA, 6.0, 0.1, 100.0, rng, tau_w=0.4)
+    names = nsf.FREE
+    chs = nsf.chunks(ss, size=5)
+    x = nsf._x_of(THETA, names, 6.0, 0.1, 100.0, 0.4) + rng.normal(0, 0.05, len(names) + 4)
+    f, g = nsf._pass(x, names, chs, False)
+    for i in range(x.size):
+        h = 1e-4
+        xp, xm = x.copy(), x.copy()
+        xp[i] += h
+        xm[i] -= h
+        num = (nsf._pass(xp, names, chs, False)[0] - nsf._pass(xm, names, chs, False)[0]) / (2 * h)
+        assert g[i] == pytest.approx(num, rel=1e-3, abs=1e-3), (i, g[i], num)
+
+
+def test_log_density_pit_is_the_analytic_one_at_one_white_level():
+    """With τ_W = 0 the Monte Carlo PIT of the log density equals the F-distribution PIT within its sampling error."""
+    from scipy.stats import f as fdist
+    rng = np.random.default_rng(5)
+    ss = nsf.simulate(stars(rng, 20), THETA, 6.0, 0.1, 100.0, rng)
+    names = nsf.FREE
+    chs = nsf.chunks(ss)
+    _, _, rows = nsf._pass(nsf._x_of(THETA, names, 6.0, 0.1, 100.0), names, chs, False, per_star=True)
+    lp, m, n = np.empty(20), np.empty(20), np.empty(20)
+    for row in rows:
+        lp[row["index"]], m[row["index"]], n[row["index"]] = row["lp"], row["m"][0], row["n"]
+    c, d = 4 / 6, n - 1
+    want = 0.9 * fdist.cdf(m / (d * c), d, 6.0) + 0.1 * fdist.cdf(m / (d * 100.0), d, nsf.NU_OUT)
+    got = nsf._mc_pit(chs, THETA, 6.0, 0.1, 100.0, 0.0, False, lp, rng, 4000)
+    assert np.max(np.abs(got - want)) < 4 * 0.5 / np.sqrt(4000)
+
+
+@pytest.mark.slow
+def test_fit_recovers_the_white_spread():
+    """On stars drawn with their own white levels (τ_W = 0.4), the fit with ``white_spread`` recovers τ_W within a
+    few errors, each star's posterior ω follows its true one, and the held-out log-density PIT is uniform."""
+    rng = np.random.default_rng(6)
+    truth = {**THETA}
+    fitted = nsf.simulate(stars(rng, 300, n=60), truth, 12.0, 0.02, 300.0, rng, tau_w=0.4)
+    out = nsf.fit(fitted, truth, nu0=8.0, white_spread=True, tau0=0.2)
+    assert out["converged"]
+    assert abs(out["tau_w"] - 0.4) < 4 * out["errors"]["tau_w"], (out["tau_w"], out["errors"]["tau_w"])
+    for k in ("s", "j", "kappa_w", "kappa_e1"):
+        assert abs(out["theta"][k] - truth[k]) < 4 * out["errors"][k], k
+    true_om = np.array([s["omega"] for s in fitted])
+    assert np.corrcoef(np.log(out["star_omega"]), np.log(true_om))[0, 1] > 0.5
+    held = nsf.simulate(stars(rng, 300, n=60), truth, 12.0, 0.02, 300.0, rng, tau_w=0.4)
+    ev = nsf.evaluate(held, out["theta"], out["nu"], out["w"], out["c_out"], rng, tau_w=out["tau_w"], draws=300)
+    assert ev["ks"] < ev["ks_critical_5pc"] * 1.5
