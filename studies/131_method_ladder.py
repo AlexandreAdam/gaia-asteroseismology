@@ -130,6 +130,7 @@ Usage (Alexandre; on the laptop, offline):
     gaia-seismo-jobs submit ladder-sim-v2 --context --resources
     python studies/131_method_ladder.py rung0 ladder-sim-v2                             # rung 0, after the fetch
     python studies/131_method_ladder.py v2-figures                                      # v2's read, lad04-06
+    python studies/131_method_ladder.py v2-diagnosis                                    # where v2 fails, lad07
     python studies/131_method_ladder.py floor-sample                                    # ladder_floor_sample.py
     LADDER_STEP=floor gaia-seismo-jobs plan studies/131_method_ladder.py --machine rusty
     gaia-seismo-jobs submit ladder-floor-v0 --context --resources
@@ -771,6 +772,90 @@ def v2_figures(write: bool = True) -> dict:
     return nums
 
 
+NU_EDGES_UHZ = (0.0, 0.5, 1.0, 3.0, 10.0, 100.0)       # true ν_max bins of the diagnosis [µHz]
+COLOUR_EDGES = (2.0, 2.5, 3.0, 9.0)                     # BP − RP bins below 1 µHz
+
+
+def v2_diagnosis(write: bool = True) -> dict:
+    """Where ladder-sim-v2's stage fails (2026-12-09; the floor check's motive, module docstring): per star, the ν_max
+    pull against the half-width on the truth's side ((median − truth) / (median − p16) above the truth, (p84 − median)
+    below), as ``floor_sample``; ``wrong`` an unflagged star beyond 3. By true ν_max: the wrong share of the unflagged
+    stars and the flagged share of all; below 1 µHz, the same by BP − RP; the wrong stars' half-width, ratio to the
+    truth, planted white noise (the truth's ``jitter``) and the jitter the stage applied; the flagged share by S/N.
+    Figure lad07, numbers ``lvd``."""
+    import matplotlib.pyplot as plt
+    import plot_style as ps
+    import study_support as support
+
+    from gaia_asteroseismology.conventions import per_day_to_microhertz
+    from gaia_asteroseismology.star_inference import star_stage as ss
+    base = support.DATA / "runs" / SIM
+    st = ss.read(base / "merge1" / "stars.h5")["stars"]
+    ok = np.char.decode(np.asarray(st["status"]).astype("S8")) == "ok"
+    sid = np.asarray(st["source_id"], np.int64)
+    with np.load(base / "survey" / "truth.npz") as f:
+        row = {int(x): i for i, x in enumerate(f["source_id"])}
+        j = np.array([row[int(x)] for x in sid])
+        truth, planted = np.asarray(f["logy"][:, 0], float)[j], np.asarray(f["jitter"], float)[j]
+        large, lsp = np.asarray(f["large_amplitude"], bool)[j], np.asarray(f["lsp_sigma"], float)[j] > 0
+    with np.load(base / "select" / "pilot.npz") as f:
+        snr_of = dict(zip(f["source_id"].astype(np.int64).tolist(), np.asarray(f["snr"], float), strict=True))
+    snr = np.array([snr_of[int(x)] for x in sid])
+    lo, md, hi = (np.asarray(st[f"numax_{q}"], float) for q in ("16", "50", "84"))
+    pull = (md - truth) / np.where(md > truth, md - lo, hi - md)
+    wrong = ok & (np.abs(pull) > 3)
+    good = ok & ~wrong
+    nu = per_day_to_microhertz(10 ** truth)
+    colour = np.asarray(st["bp_rp"], float)
+    applied = np.asarray(st["jitter"], float)
+    share = lambda m, of: m.sum() / max(of.sum(), 1)                  # noqa: E731
+    pct = lambda v: f"{100 * v:.0f}"                                  # noqa: E731
+    words = ("A", "B", "C", "D", "E")
+    nums = {"lvdStars": f"{len(sid):,}".replace(",", "\\,"), "lvdWrong": str(int(wrong.sum())),
+            "lvdWrongShare": pct(share(wrong, ok)), "lvdFlagged": pct(share(~ok, ok | ~ok))}
+    rows = []
+    for w, a, b in zip(words, NU_EDGES_UHZ[:-1], NU_EDGES_UHZ[1:], strict=True):
+        m = (nu >= a) & (nu < b)
+        rows.append((share(wrong & m, ok & m), share(~ok & m, m)))
+        nums.update({f"lvdNu{w}Ok": str(int((ok & m).sum())), f"lvdNu{w}Wrong": pct(rows[-1][0]),
+                     f"lvdNu{w}Flag": pct(rows[-1][1])})
+    low = nu < 1.0
+    crow = []
+    for w, a, b in zip(words, COLOUR_EDGES[:-1], COLOUR_EDGES[1:], strict=False):
+        m = low & (colour >= a) & (colour < b)
+        crow.append((share(wrong & m, ok & m), share(~ok & m, m)))
+        nums.update({f"lvdCol{w}Ok": str(int((ok & m).sum())), f"lvdCol{w}Wrong": pct(crow[-1][0]),
+                     f"lvdCol{w}Flag": pct(crow[-1][1])})
+    for w, a, b in zip(words, (0, 1, 2, 4, 8), (1, 2, 4, 8, np.inf), strict=True):
+        nums[f"lvdSnr{w}Flag"] = pct(share(~ok & (snr >= a) & (snr < b), (snr >= a) & (snr < b)))
+    half = (hi - lo) / 2
+    nums.update({"lvdHalfWrong": f"{np.median(half[wrong]):.2f}", "lvdHalfGood": f"{np.median(half[good]):.2f}",
+                 "lvdRatio": f"{np.median(10 ** (md - truth)[wrong]):.1f}",
+                 "lvdPlantedWrong": f"{1e3 * np.median(planted[wrong]):.2f}",
+                 "lvdPlantedGood": f"{1e3 * np.median(planted[good]):.2f}",
+                 "lvdAppliedWrong": f"{1e3 * np.nanmedian(applied[wrong]):.2f}",
+                 "lvdLarge": str(int(large.sum())), "lvdLspWrong": pct(lsp[wrong].mean()), "lvdLspAll": pct(lsp.mean()),
+                 "lvdKhatWrong": f"{np.median(np.asarray(st['k_hat_star'])[wrong]):.2f}",
+                 "lvdKhatGood": f"{np.median(np.asarray(st['k_hat_star'])[good]):.2f}"})
+    with ps.style():
+        fig, (a, b) = plt.subplots(1, 2, figsize=(ps.WIDTH, 3.6))
+        x = np.arange(len(rows))
+        a.plot(x, [100 * r[0] for r in rows], "o-", ms=8, color=ps.COLOURS[3], label="wrong (unflagged)")
+        a.plot(x, [100 * r[1] for r in rows], "s-", ms=8, color="0.45", label="flagged")
+        a.set_xticks(x, [f"{p:g}–{q:g}" for p, q in zip(NU_EDGES_UHZ[:-1], NU_EDGES_UHZ[1:], strict=True)])
+        a.set(xlabel=r"true $\nu_{\max}$ [µHz]", ylabel="share [\\%]", ylim=(0, 70))
+        a.legend(frameon=False)
+        x = np.arange(len(crow))
+        b.plot(x, [100 * r[0] for r in crow], "o-", ms=8, color=ps.COLOURS[3], label="wrong (unflagged)")
+        b.plot(x, [100 * r[1] for r in crow], "s-", ms=8, color="0.45", label="flagged")
+        b.set_xticks(x, ["2–2.5", "2.5–3", "$>3$"])
+        b.set(xlabel=r"BP $-$ RP [mag], $\nu_{\max} < 1$ µHz", ylabel="share [\\%]", ylim=(0, 70))
+        ps.save(fig, "lad07_v2_where_it_fails.pdf", write)
+    if write:
+        support.replace_numbers("lvd", nums)
+    return nums
+
+
 DR4_TABLE_EDGES = np.round(np.arange(1.8, 3.61, 0.1), 1)
 DR4_TABLE_DONORS = 32
 DR4_LARGE_RMS = 0.05                   # a star with ŝ above 50 ppt is large-amplitude (3× the relation at ℓ 3.4)
@@ -954,6 +1039,8 @@ if __name__ == "__main__":
         r = Path(__file__).resolve().parent.parent / "data" / "runs" / sys.argv[2]
         res = survey_check(r / "select" / "candidates.npz", r / "survey" / "thermometer.npz")
         print({k: res[k] for k in ("checks", "go", "dex", "colour_mag", "loud_ratio")})
+    elif sys.argv[1:2] == ["v2-diagnosis"]:
+        print(v2_diagnosis())
     elif sys.argv[1:2] == ["floor-sample"]:
         print(floor_sample())
     elif sys.argv[1:2] == ["table"]:

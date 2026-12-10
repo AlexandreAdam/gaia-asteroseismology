@@ -4000,6 +4000,129 @@ simulation, the network's training stream and the instrument task, which needs i
 white early level would take the early pairs a few hours apart, and the drift at $G$ 11.6--12.9 should be checked with the
 cut fit's bootstrap.
 
+\section{v5 as each star's likelihood (study 124, 2026-12-09)}\label{sec:drb_v5_star}
+\paragraph{Why another test.} Every refit so far, v5 included, asked a pooled question: over all the stars of a $G$
+bin, is the variance of the difference between two epochs right at each lag? v5 passes it
+(Section~\ref{sec:drb_refit_v5}). The science needs more. To fit one giant we need the probability of its whole light
+curve, which takes two things the pair test never checked: the covariance between every two of its epochs at once,
+and how the noise level differs from one star to the next. The pair fit's Student-t took the second in its heavy tail,
+without saying what it was. Here both are made explicit and judged star by star.
+
+\paragraph{Two tests, two questions.}
+\begin{center}
+\small
+\begin{tabular}{@{}lll@{}}
+\toprule
+ & the pair test & the per-star test \\
+\midrule
+asks & is $\mathrm{Var}(y_j-y_i)$ right, pooled over stars? & is $p(\text{light curve})$ right, for each star? \\
+judged by & var\,$u$ by lag on held-out pairs & each held-out star's PIT, and var\,$z$ by lag \\
+how stars differ & hidden in the Student-t's tail & a per-star noise scale $\lambda_k$, with a prior \\
+\bottomrule
+\end{tabular}
+\end{center}
+A star's PIT (probability integral transform) is the probability, under the model, of a light curve as ordinary as its
+own or more; if the model is right, the held-out stars' PITs are uniform between 0 and 1. A hump in the middle means the
+stars are more alike than the model says, a pile-up at 0 that they are quieter.
+
+\subsection*{First try: the pair terms as each star's covariance}
+\texttt{dr4-noise-v5-calibrate-v0} took each bin's v5 terms as they were and judged every held-out star by its own
+Gaussian likelihood, with and without a per-star scale. It failed, for three reasons. (1) A mistake of convention: the
+pair fit's variance is the Student-t's variance, not its scale, so the per-star scale's prior was too wide by
+$\nu/(\nu-2)=$\,\vsfCalWideLo--\vsfCalWideHi. (2) The typical star is quieter than the pairs' variance: its
+$q=y^\top S^{-1}y/(n-1)$ has a median of \vsfCalQMedLo--\vsfCalQMedHi, where 1 is expected; the pooled variance is
+pulled up by the noisiest stars. (3) \vsfCalOutLo--\vsfCalOutHi\,\% of the quiet stars are not quiet ($q>20$, up to
+\vsfCalQMax): variables or blends, which dominated every summed statistic.
+
+\subsection*{Second try: the same terms, refitted star by star}
+The run \texttt{dr4-noise-v5-star-v0} (\texttt{star\_inference.noise\_star\_fit}) keeps v5's terms $\theta$ and fits
+them to the stars themselves. Star $k$'s epochs are
+\begin{equation}
+y_k\mid\lambda_k \sim \mathcal{N}\bigl(\mu_k\mathbf{1},\,\lambda_k S_k(\theta)\bigr),\qquad
+\lambda_k \sim (1-w)\,c\,\mathrm{InvGamma}\bigl(\tfrac{\nu}{2},\tfrac{\nu}{2}\bigr) + w\,c_o\,\mathrm{InvGamma}\bigl(\tfrac{3}{2},\tfrac{3}{2}\bigr),
+\end{equation}
+$S_k$ v5's covariance at the star's times and errors, $c=(\nu-2)/\nu$ so that the typical scale averages 1, and the
+star's mean $\mu_k$ integrated out. The new parameters say only how stars differ: $\nu$ how much their noise levels
+spread, $w$ the share in a second, noisier class and $c_o$ how much noisier. Integrated over $\lambda_k$ each star's
+likelihood is a Student-t, exactly, so the fit is a true likelihood: its errors come from the stars themselves (a
+sandwich estimate), with no bootstrap. One half of each bin fits, the other judges; a second stage fits stars redrawn
+under known terms. Each task took at most \vsfMinutesHi{} minutes.
+
+\paragraph{The method works.} On the redrawn stars the \vsfInjPulls{} pulls (fit minus truth over the error) have a mean
+of \vsfInjMean{} and a standard deviation of \vsfInjSd; \vsfInjOverTwo{} are beyond 2 (\vsfInjExpect{} expected by
+chance) and \vsfInjOverThree{} beyond 3. The fit recovers the terms, and its errors are the right size.
+
+\begin{figure}[htbp]
+\centering
+\drbFigure{1}{vsf01_terms_pairs_and_stars}
+\caption{vsf01, v5's terms against $G$: the pair fit (open squares, bootstrap errors) and the per-star fit (filled,
+sandwich errors). The correlated terms come out close; the drift is flatter; the white noise moves from $s$ to
+$j$.}\label{fig:vsf01}
+\end{figure}
+
+\paragraph{v5's terms survive} (Figure~\ref{fig:vsf01}). Seen star by star, the correlated terms come out much as the
+pairs had them: the weeks term within a factor \vsfKwRatioLo--\vsfKwRatioHi{} of the pairs', the early term within its
+errors in most bins, and the drift at \vsfDriftLo--\vsfDriftHi\,ppt$^2$ per 1000\,d at every $G$, where the pairs
+gave \vsfDriftPairLo--\vsfDriftPairHi: one drift for every star, as an instrument's should be. The field offset comes
+out smaller. What moves is the white noise's split: $s$ falls to \vsfSRatioLo--\vsfSRatioHi{} of the pairs' and $j$
+rises by \vsfJRatioLo--\vsfJRatioHi. And the stars' noise levels spread much less than the pairs' tail implied: $\nu$
+is \vsfNuLo--\vsfNuHi, against \vsfNuPairLo--\vsfNuPairHi. The pairs' heavy tail was mostly inside stars (outlying
+epochs), not between them.
+
+\begin{figure}[htbp]
+\centering
+\drbFigure{1}{vsf02_pit_and_outliers}
+\caption{vsf02. Left, the held-out stars' PITs, their distance from uniform (Kolmogorov--Smirnov) under the pair
+terms (open) and the per-star fit (filled); dashes, the 5\,\% bar for each bin's number of stars. Right, the second
+class's share: filled where it is a second group at about twice the variance, open where it holds a few very noisy
+stars.}\label{fig:vsf02}
+\end{figure}
+
+\begin{figure}[htbp]
+\centering
+\drbFigure{1}{vsf04_pit_two_bins}
+\caption{vsf04, the held-out stars' PITs in two bins (1 = uniform). Under the pair terms (dashed) the stars bunch in
+the middle: they are more alike than the Student-t's tail says. Under the per-star fit (solid) they are uniform at
+$G$ 13--13.25; at $G$ 12--12.5 too many are quieter than predicted.}\label{fig:vsf04}
+\end{figure}
+
+\paragraph{Much better than the pair terms, not yet right} (Figures~\ref{fig:vsf02}, \ref{fig:vsf04}). Used as each
+star's likelihood, the pair terms are far off in every bin: KS distance \vsfKsPairLo--\vsfKsPairHi. The per-star fit
+brings it to \vsfKsFitLo--\vsfKsFitHi, uniform in \vsfPitPass{} of \vsfBins{} bins ($G$ \vsfPitPassG), and gains
+\vsfDlogLLo--\vsfDlogLHi{} in held-out log likelihood.
+
+\begin{figure}[htbp]
+\centering
+\drbFigure{1}{vsf03_heldout_var_z}
+\caption{vsf03, held-out var\,$z$ by $G$ and lag under the per-star fit, each pair scaled by its star's own noise
+level (which reads about 0.97 on stars drawn from the model). Compare Figure~\ref{fig:rvf01}: the saturation feature at
+$G$ 10.8--12 is unchanged; past $G$ 12.5 the short lags now come out too narrow.}\label{fig:vsf03}
+\end{figure}
+
+\paragraph{What fails: stars differ in their white noise.} The second class behaves in two ways (Figure~\ref{fig:vsf02},
+right). At $G$ 10.8--12.5 it holds \vsfOutWLo--\vsfOutWHi\,\% of the stars at \vsfOutCLo--\vsfOutCHi{} times the
+variance: true outliers. In \vsfTwoBins{} bins ($G$ \vsfTwoG) it becomes a second group, \vsfTwoWLo--\vsfTwoWHi\,\% of
+the stars at \vsfTwoCLo--\vsfTwoCHi{} times the variance. There the PIT passes (two levels fit how the noise spreads),
+but short lags come out too narrow for the quieter stars, var\,$z$ \vsfShortLowLo--\vsfShortLowHi{} from 3.6\,h to
+10\,d (Figure~\ref{fig:vsf03}): the two groups differ in their white noise, not in every term, and one shape scaled per
+star cannot fit both. Where there is one group, its spread is not an inverse gamma (Figure~\ref{fig:vsf04}, left). At
+$G$ 10.8--11.6 var\,$z$ reaches \vsfSatHi{} at a day: the saturation feature, as under the pair fit.
+
+\paragraph{Who are the noisier stars?} Not redder, not higher in RUWE, not fewer epochs. They are more luminous by
+\vsfMgDiffLo--\vsfMgDiffHi\,mag in $M_G$, and at $G$ 12.5--13 their share rises across each bin, from
+\vsfRiseLowLo--\vsfRiseLowHi\,\% in its brightest fifth to \vsfRiseHighLo--\vsfRiseHighHi\,\% in its faintest, nearest
+$G=13$. The window class changes at $G=13$, chosen transit by transit from the on-board magnitude, so a star near it is
+observed both ways, as a star near a gate is (Figure~\ref{fig:ccs00}): that reading is the instrument's. The luminosity
+offset would be the stars'. The two predict different things: the instrument a white level tied to the distance from a
+threshold, the stars one tied to $M_G$ at any $G$.
+
+\paragraph{The verdict.} By the rule fixed before the data this is a no-go, but it does not undo v5. Its correlated
+terms, the ones that matter for a giant's slow signal, come out at much the same values from a method that sees each
+star whole, and the drift comes out cleaner. What the pair fit could not see, this one does: the white noise differs
+from star to star, in two groups near the instrument's thresholds, and the pooled fit had folded that into its tail and
+into $s$. Next: each star its own white level ($S_k=\omega_k W_k + C_{\rm corr}$, $\omega_k$ spread over stars), and that
+level read against $G$, the thresholds and $M_G$.
+
 \section{What the noise fits have taught us (study 124, to 2026-12-09)}\label{sec:drb_noise_lessons}
 Every model below was fitted to pairs of quiet stars' epochs and judged on stars it had not seen: var\,$u$ by lag on the
 held-out half.
@@ -4028,6 +4151,9 @@ it can measure, is low.
 finite memory, and white levels for the early epochs; the memory went to its bound and the early pairs came out the wrong
 shape. v5 keeps the drift and lets the early epochs share a term over weeks to months; it fits the held-out stars at
 every lag past 3\,d, and at shorter lags wherever v3 did.
+\item \textbf{A pooled fit is not a per-star likelihood.} Judged star by star (Section~\ref{sec:drb_v5_star}), v5's
+correlated terms hold and the drift is the same at every $G$; but the stars' white noise differs, in two groups near
+the instrument's thresholds, which the pairs' Student-t had hidden in its tail.
 \end{enumerate}
 \paragraph{The model now} (v5): $s(\sigma_i^2+\sigma_j^2)+2j^2$, the fields' offsets, a weeks term, a drift, the early
 epochs' correlated term, and at $G\approx11$ the large-error epochs' term. \paragraph{What is open.} The saturation
@@ -5388,14 +5514,70 @@ a wrong $\Delta\nu$ would do that, and a pull median and width cannot show a few
 \end{itemize}
 Which of the two drives the stage's fit is not yet known.
 
+\paragraph{Where it fails: the low-$\nu_{\max}$ stars (2026-12-09).} Each star's $\nu_{\max}$ pull, measured against
+the half-width on the truth's side; a star is \emph{wrong} if it is unflagged and its pull is beyond 3 (study 131
+\code{v2-diagnosis}, lad07, numbers \code{lvd}). Of the \lvdStars{} stars, \lvdWrong{} (\lvdWrongShare\,\% of the
+unflagged) are wrong. They are not spread evenly:
+\begin{center}
+\begin{tabular}{lrrr}
+\hline
+true $\nu_{\max}$ [µHz] & unflagged & wrong [\%] & flagged [\%] \\
+\hline
+0--0.5 & \lvdNuAOk & \lvdNuAWrong & \lvdNuAFlag \\
+0.5--1 & \lvdNuBOk & \lvdNuBWrong & \lvdNuBFlag \\
+1--3 & \lvdNuCOk & \lvdNuCWrong & \lvdNuCFlag \\
+3--10 & \lvdNuDOk & \lvdNuDWrong & \lvdNuDFlag \\
+10--100 & \lvdNuEOk & \lvdNuEWrong & \lvdNuEFlag \\
+\hline
+\end{tabular}
+\end{center}
+\begin{itemize}
+\item \emph{The stage fails at low $\nu_{\max}$}, and there the wrong stars are confidently wrong: posterior
+half-width \lvdHalfWrong\,dex against \lvdHalfGood{} for the others, with normal weights ($\hat k$ \lvdKhatWrong{} against
+\lvdKhatGood), so the flag cannot catch them. Their $\nu_{\max}$ is a median \lvdRatio{} times too high, and $\Delta\nu$
+moves with it. These few stars, sure of a wrong $\nu_{\max}$ and $\Delta\nu$, are enough to explain the stage's fit:
+the temperature slopes and the large $\Delta\nu$ scatter.
+\item \emph{The redder the star, the worse}, at fixed $\nu_{\max}$. Below 1\,µHz the wrong share is \lvdColAWrong,
+\lvdColBWrong{} and \lvdColCWrong\,\% for BP\,$-$\,RP 2--2.5, 2.5--3 and above 3 (lad07, right), and the flagged share
+\lvdColAFlag, \lvdColBFlag{} and \lvdColCFlag\,\%. The flagged share also rises with S/N, from \lvdSnrAFlag\,\% below
+S/N 1 to \lvdSnrEFlag\,\% above 8.
+\item \emph{The noise does not match.} The wrong stars were given a median white noise of \lvdPlantedWrong\,ppt (the
+others \lvdPlantedGood), but the stage applied \lvdAppliedWrong\,ppt. The survey plants the giants' floor, which
+rises with colour (up to 6.4\,ppt); the stage's instrument, fitted on the quiet stars, has no floor. An unmodelled white
+noise looks like power at high frequency, so the stage moves $\nu_{\max}$ up. DR4's own stage runs with a giants'
+instrument; the ladder's did not.
+\item \emph{Not the cause}: the large-amplitude stars (\lvdLarge{} in all) and the LSPs (\lvdLspWrong\,\% of the wrong
+stars, \lvdLspAll\,\% of all).
+\end{itemize}
+
+\paragraph{What it says about the noise model.} A wrong noise level alone is enough to make the stage confidently
+wrong, without a flag. Alexandre's reading (2026-12-09): the noise model is very important here. The low-$\nu_{\max}$
+stars are loud, and their $\nu_{\max}$ should come out right with any reasonable noise model once its level is right
+(here it was not: no floor at all). To push to higher $\nu_{\max}$ and lower S/N, where the signal is near the noise,
+the per-star likelihood must be calibrated: its white noise, the giants' floor and the slow term (T1.30, T1.31).
+
+\paragraph{The floor check (\code{ladder-floor-v0}, submitted 2026-12-09).} The same stars twice through v2's stage and
+rung 1: with v2's instrument, and with the floor the survey planted. The stars are the \lvdWrong{} wrong ones, 100 flagged
+ones and 100 controls matched in $\nu_{\max}$ and colour. The reading is fixed in study 131's docstring. The cause is
+confirmed if (i) the rerun with v2's instrument reproduces v2, (ii) with the floor at most 25\,\% of the wrong stars stay
+wrong, fewer than half as many as without, and (iii) the controls stay calibrated. It is refuted if the floor changes the
+wrong share by less than 10 points.
+
 \paragraph{What next.}
 \begin{itemize}
+\item Read the floor check. If the floor is the cause, ladder-sim-v3 builds the giants' instrument from the simulated
+giants, as DR4's chain does.
 \item Make \code{fit.json}'s truth the table's $\ell$ and $\tau$, so that the truth fit can be judged on every parameter.
-\item Find the stars with outlying $\Delta\nu$ pulls among the fitted ones, and what they share (spectrum kind, LSP, large
-amplitude, S/N).
-\item Find why the flagged stars are flagged: $\hat k$ against S/N, large amplitude and LSP.
 \item Ask Alexandre for \code{fit-nosel}'s log.
 \end{itemize}
+
+\begin{figure}[htbp]
+\centering
+\drbFigure{1}{lad07_v2_where_it_fails}
+\caption{lad07, where \code{ladder-sim-v2}'s stage fails. Left: by true $\nu_{\max}$, the share of the unflagged stars
+whose $\nu_{\max}$ is wrong (pull beyond 3; red) and the share flagged (grey). Right: the same below 1\,µHz, by
+BP\,$-$\,RP.}\label{fig:lad07}
+\end{figure}
 Rung 3 (\code{ladder-em-v0}) waits until rung 1's flags and rung 2's stage fit are understood.
 
 \begin{figure}[htbp]
