@@ -72,7 +72,7 @@ Usage:
     STUDY124_RUN=noise-v5-star-v1 gaia-seismo-jobs plan studies/124_giants_white_noise.py --machine rusty  # v1: white level
     STUDY124_RUN=quiet-labels gaia-seismo-jobs plan studies/124_giants_white_noise.py --machine rusty  # spectra's log g, E(B-V)
     STUDY124_RUN=quiet-window gaia-seismo-jobs plan studies/124_giants_white_noise.py --machine rusty  # AF window class
-    gaia-seismo-jobs submit dr4-quiet-window-v0 --context --resources
+    gaia-seismo-jobs submit dr4-quiet-window-v1 --context --resources
     gaia-seismo-jobs submit dr4-noise-v5-star-v0 --context --resources
     GAIA_SEISMO_ROOT=~/ceph/gaia-seismo python studies/124_giants_white_noise.py ccd-sample-fetch --part 0 --parts 2
                                                        # login node, tmux; and part 1 (inputs: the runs on ceph)
@@ -150,7 +150,7 @@ excess and shared part, fitted on evolved quiet stars (10 G bins, a colour check
 the drift's test (the giants' excess estimator on the same quiet stars). 8 genx jobs, 52 tasks.
 
 **The quiet stars re-cleaned with the AF window class** (``quiet_window_run``, ``STUDY124_RUN=quiet-window``,
-``dr4-quiet-window-v0``; DR4 book, "The group left: the G ≈ 13 step"): the 256 quiet raw batches cleaned again, now
+``dr4-quiet-window-v1``; DR4 book, "The group left: the G ≈ 13 step"): the 256 quiet raw batches cleaned again, now
 keeping each transit's AF window class (``af_window``, ``transit_acq_flags`` bits 4–6), then the quiet epochs file with
 it as ``window``. 2 genx jobs, 44 tasks.
 
@@ -4406,7 +4406,7 @@ def noise_refit_fov_run(local: bool = False):
                            "field offsets")
 
 
-QUIET_WINDOW = "dr4-quiet-window-v0"     # the quiet stars re-cleaned with the AF window class (2026-12-10)
+QUIET_WINDOW = "dr4-quiet-window-v1"     # the quiet stars re-cleaned with the AF window class (2026-12-10)
 QUIET_RAW = "dr4-mirror-quiet-v0/extract/quiet"   # their 256 raw batches (the campaign's clean-quiet input)
 QUIET_SCAN_LAW = "dr4-mirror-late-v0/scan-law/scan_law.npz"
 QUIET_BATCHES, QUIET_PER_TASK = 256, 6               # the campaign's split: 43 tasks, done in r1 at 8 GB and 1 h
