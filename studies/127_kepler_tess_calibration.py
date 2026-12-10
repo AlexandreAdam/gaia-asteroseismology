@@ -456,6 +456,8 @@ def main() -> None:
     p.add_argument("--fetch", action="store_true", help="Hon 2021 and the TIC rows (network)")
     p.add_argument("--match", action="store_true", help="the match and the choice")
     p.add_argument("--read", action="store_true", help="the comparison, after the run's merge is fetched")
+    p.add_argument("--logg-calibration", action="store_true", help="lgc01: the expected ν_max four ways")
+    p.add_argument("--numax-logg", action="store_true", help="lgc02, lgc03: ν_max and mass against log g")
     a = p.parse_args()
     if a.fetch:
         fetch()
@@ -463,12 +465,13 @@ def main() -> None:
         match_and_choose()
     if a.read:
         read()
-    if not (a.fetch or a.match or a.read):
+    if a.logg_calibration:
+        logg_calibration()
+    if a.numax_logg:
+        numax_logg_figures()
+    if not (a.fetch or a.match or a.read or a.logg_calibration or a.numax_logg):
         p.print_help()
 
-
-if __name__ == "__main__":
-    main()
 
 
 def book_figure(write: bool = True) -> dict:
@@ -515,3 +518,249 @@ def book_figure(write: bool = True) -> dict:
     if write:
         support.replace_numbers("kcb", nums)
     return nums
+
+
+LGC_BINS = ((0.1, 1.0), (1.0, 3.0), (3.0, 10.0), (10.0, 30.0), (30.0, 100.0))   # catalogue ν_max [µHz]
+LGC_TRAIN_FLOOR = 3.0       # [µHz]: the extrapolated calibration learns only above this ν_max (Kepler's and TESS's
+                            # ordinary giants) and is applied below it, as any calibration is beyond its training set
+LGC_THERMOMETER = support.DATA / "runs" / "dr4-thermometer-v5" / "thermo-summary" / "thermometer.npz"
+LGC_VARIANTS = (("mass", "fixed mass, 1.2\\,M$_\\odot$"), ("spectra", "spectra's $\\log g$"),
+                ("calibrated", "$\\log g$ calibrated, all stars"), ("extrapolated", "$\\log g$ calibrated above 3\\,$\\mu$Hz"))
+
+
+def logg_calibration(write: bool = True, seed: int = 0) -> dict:
+    """Which expected ν_max for the book's plots (2026-12-10; Alexandre: "In the plot we currently fix M at 1.2 solar
+    mass which kinds of makes the plots weird", and "the definition of the different calibration for the scaling
+    relation, extrapolated")? The matched Kepler and TESS giants (``stars.npz``: Yu et al. 2018, 2020; Hon et al. 2021)
+    with thermometer v5's (L, T_eff) and the RVS/XP spectra's (log g, T_eff, [M/H]); four predictions of log ν_max:
+
+        mass:         log ν = log ν☉ + log 1.2 + 3.5 log(T/T☉) − log(L/L☉)                (T, L: the thermometer)
+        spectra:      log ν = log ν☉ + (log g − log g☉) − ½ log(T/T☉)                      (log g, T: the spectra)
+        calibrated:   spectra + c·p,   p = (1, log g, [M/H], log(T/T☉), log(L/L☉)),     c fitted to log ν_cat − spectra
+                      on half the stars (a hash of source_id), all ν_max (Palicio et al. 2026's form, their Eq. 2)
+        extrapolated: the same, c fitted only on stars with ν_cat ≥ ``LGC_TRAIN_FLOOR`` and applied to all
+
+    judged on the other half, per ν_max bin (``LGC_BINS``): the median and robust sd of log ν_cat − log ν_pred.
+    ν☉ = 3090 µHz, log g☉ = 4.438, T☉ = 5772 K; the spectra used where σ(log g) < 0.3 dex. lgc01; numbers ``lgc``."""
+    import matplotlib.pyplot as plt
+    import plot_style as ps
+    with np.load(OUT / "stars.npz", allow_pickle=False) as z:
+        sid, nu = np.asarray(z["source_id"], np.int64), np.asarray(z["numax"], float)
+        held = np.asarray(z["held_out"], bool)
+        cat = np.asarray(z["catalogue"]).astype(str)
+
+    def take(path, cols):
+        with np.load(path) as z:
+            ids = np.asarray(z["source_id"], np.int64)
+            o = np.argsort(ids)
+            i = np.clip(np.searchsorted(ids[o], sid), 0, ids.size - 1)
+            hit = ids[o][i] == sid
+            return {c: np.where(hit, np.asarray(z[c], float)[o][i], np.nan) for c in cols}
+    th = take(LGC_THERMOMETER, ("ell", "tau"))
+    lb = take(support.RVSXP_LABELS, ("rvsxp_logg", "rvsxp_logg_err", "rvsxp_teff", "rvsxp_m_h"))
+    y = np.log10(np.where(nu > 0, nu, np.nan))
+    pred = {"mass": np.log10(support.numax_from_mass(10 ** th["ell"], 10 ** th["tau"])),
+            "spectra": np.log10(support.numax_from_logg(lb["rvsxp_logg"], lb["rvsxp_teff"]))}
+    X = np.stack([np.ones_like(y), lb["rvsxp_logg"], lb["rvsxp_m_h"], th["tau"] - np.log10(support.TEFF_SUN),
+                  th["ell"]], 1)
+    ok = (sid > 0) & ~held & np.isfinite(y) & np.all(np.isfinite(X), 1) & np.isfinite(pred["mass"]) \
+        & np.isfinite(pred["spectra"]) & (lb["rvsxp_logg_err"] < support.LOGG_ERROR_MAX)
+    fit_half = ((sid.astype(np.uint64) * np.uint64(2654435761) >> np.uint64(20)) & np.uint64(1)) == 0
+    coef = {}
+    for name, train in (("calibrated", ok & fit_half), ("extrapolated", ok & fit_half & (nu >= LGC_TRAIN_FLOOR))):
+        coef[name], *_ = np.linalg.lstsq(X[train], (y - pred["spectra"])[train], rcond=None)
+        pred[name] = pred["spectra"] + X @ coef[name]
+    judge = ok & ~fit_half
+    table = {}
+    for name, _ in LGC_VARIANTS:
+        rows = []
+        for lo, hi in LGC_BINS:
+            s = judge & (nu >= lo) & (nu < hi)
+            r = (y - pred[name])[s]
+            med = float(np.median(r))
+            rows.append((int(s.sum()), med, float(1.4826 * np.median(np.abs(r - med)))))
+        table[name] = rows
+    centres = np.sqrt([lo * hi for lo, hi in LGC_BINS])
+    styles = {"mass": ("0.45", "s"), "spectra": (ps.COLOURS[1], "o"), "calibrated": (ps.COLOURS[0], "^"),
+              "extrapolated": (ps.COLOURS[3], "v")}
+    with ps.style():
+        fig, (a, b) = plt.subplots(1, 2, figsize=(ps.WIDTH, 3.8), sharex=True)
+        for name, label in LGC_VARIANTS:
+            colour, mk = styles[name]
+            a.plot(centres, [r[1] for r in table[name]], marker=mk, ms=7, color=colour, label=label)
+            b.plot(centres, [r[2] for r in table[name]], marker=mk, ms=7, color=colour)
+        a.axhline(0, color="k", lw=0.8)
+        a.axvspan(0.1, LGC_TRAIN_FLOOR, color="0.92", lw=0)
+        b.axvspan(0.1, LGC_TRAIN_FLOOR, color="0.92", lw=0)
+        a.set(xscale="log", xlabel=r"$\nu_{\max}$, Kepler or TESS [$\mu$Hz]", ylabel="measured over predicted [dex]")
+        b.set(xscale="log", xlabel=r"$\nu_{\max}$, Kepler or TESS [$\mu$Hz]", ylabel="robust scatter [dex]")
+        h, lab = a.get_legend_handles_labels()
+        b.set_ylim(0, 0.3)                              # room above the curves for the legend
+        b.legend(h, lab, loc="upper right", frameon=False, fontsize="small")
+        fig.tight_layout()
+        ps.save(fig, "lgc01_expected_numax_calibration.pdf", write)
+    nums = {"lgcStars": f"{int(ok.sum()):,}".replace(",", "\\,"), "lgcJudged": f"{int(judge.sum()):,}".replace(",", "\\,"),
+            "lgcYuEighteen": f"{int(np.sum(ok & (cat == 'yu18'))):,}".replace(",", "\\,"),
+            "lgcYuTwenty": f"{int(np.sum(ok & (cat == 'yu20'))):,}".replace(",", "\\,"),
+            "lgcHon": f"{int(np.sum(ok & (cat == 'hon21'))):,}".replace(",", "\\,"),
+            "lgcFloor": f"{LGC_TRAIN_FLOOR:g}"}
+    words = {"mass": "Mass", "spectra": "Spectra", "calibrated": "Cal", "extrapolated": "Ext"}
+    for name, _ in LGC_VARIANTS:
+        for k, (n, med, sd) in enumerate(table[name]):
+            tag = "ABCDE"[k]
+            nums[f"lgc{words[name]}Med{tag}"] = f"{med:+.2f}".replace("-", "$-$")
+            nums[f"lgc{words[name]}Sd{tag}"] = f"{sd:.2f}"
+            nums[f"lgcN{tag}"] = f"{n:,}".replace(",", "\\,")
+    for name in ("calibrated", "extrapolated"):
+        for j, c in enumerate(coef[name]):
+            nums[f"lgc{words[name]}Coef{'ABCDE'[j]}"] = f"{c:+.3f}".replace("-", "$-$")
+    print(nums)
+    if write:
+        support.replace_numbers("lgc", nums)
+    return {"table": table, "coef": {k: v.tolist() for k, v in coef.items()}, "numbers": nums}
+
+
+LGC_LOGG_GRID = np.arange(0.0, 3.41, 0.1)        # [dex]: where the relations are drawn
+LGC_BRANCH_SAMPLE = 300_000                      # T1's pre-cut stars drawn for the branch's medians
+
+
+def _lgc_inputs(sid):
+    """Thermometer v5's ℓ, τ and the spectra's log g, its error, T_eff, [M/H] for ``sid`` (NaN where missing)."""
+    out = {}
+    for path, cols in ((LGC_THERMOMETER, ("ell", "tau")),
+                       (support.RVSXP_LABELS, ("rvsxp_logg", "rvsxp_logg_err", "rvsxp_teff", "rvsxp_m_h"))):
+        with np.load(path) as z:
+            ids = np.asarray(z["source_id"], np.int64)
+            o = np.argsort(ids)
+            i = np.clip(np.searchsorted(ids[o], sid), 0, ids.size - 1)
+            hit = ids[o][i] == sid
+            out.update({c.replace("rvsxp_", ""): np.where(hit, np.asarray(z[c], float)[o][i], np.nan) for c in cols})
+    return out
+
+
+def _lgc_predict(coef, x):
+    """log ν_max [µHz] by the spectra (``coef`` None) or a calibration's c, from ``_lgc_inputs``-like ``x``."""
+    base = np.log10(support.numax_from_logg(x["logg"], x["teff"]))
+    if coef is None:
+        return base
+    X = np.stack([np.ones_like(base), x["logg"], x["m_h"], x["tau"] - np.log10(support.TEFF_SUN), x["ell"]], -1)
+    return base + X @ np.asarray(coef)
+
+
+def _lgc_mass(log_nu, x):
+    """M/M☉ = (ν/ν☉)(L/L☉)(T/T☉)^−3.5, thermometer v5's L and T_eff."""
+    return 10 ** (log_nu - np.log10(support.NUMAX_SUN_UHZ) + x["ell"] - 3.5 * (x["tau"] - np.log10(support.TEFF_SUN)))
+
+
+def numax_logg_figures(write: bool = True, seed: int = 0) -> dict:
+    """ν_max and the mass against the spectra's log g (2026-12-10; Alexandre: "plot nu max vs log g, and show our
+    measurements and the various lines for the extrapolated relations", and "M over log g, where M is inferred based on
+    the various methods"). Our measurements: the grid pilot's stars in T1's band (study 112, ``dr4-grid-pilot-v0``) and
+    this study's run on the Kepler and TESS giants (``NAME``), each star's posterior median and 68 % interval; behind
+    them, the catalogues' ν_max. The relations of ``logg_calibration`` (the spectra's, calibrated, extrapolated) along
+    the branch: at each log g of ``LGC_LOGG_GRID``, the median T_eff, [M/H], ℓ and τ of T1's pre-cut giants with labels
+    there (``LGC_BRANCH_SAMPLE`` drawn). The mass of each method,
+
+        M/M☉ = (ν/ν☉) (L/L☉) (T_eff/T☉)^−3.5,
+
+    ν our measured ν_max, the catalogue's, or a relation's prediction (per star; for the relations, the median over the
+    pre-cut giants in each log g bin). lgc02 (ν_max), lgc03 (mass); numbers ``lgm``."""
+    import os
+
+    import matplotlib.pyplot as plt
+    import plot_style as ps
+    cal = logg_calibration(write=False)
+    coefs = {"spectra": None, "calibrated": cal["coef"]["calibrated"], "extrapolated": cal["coef"]["extrapolated"]}
+    rng = np.random.default_rng(seed)
+    with np.load(support.RVSXP_LABELS) as z:                       # the branch: T1's pre-cut giants with labels
+        ids = np.asarray(z["source_id"], np.int64)
+    ids = rng.choice(ids, min(LGC_BRANCH_SAMPLE, ids.size), replace=False)
+    br = _lgc_inputs(ids)
+    good = np.isfinite(br["ell"]) & np.isfinite(br["logg"]) & (br["logg_err"] < support.LOGG_ERROR_MAX) \
+        & np.isfinite(br["m_h"]) & (br["teff"] < 5500)
+    br = {k: v[good] for k, v in br.items()}
+    k = np.digitize(br["logg"], LGC_LOGG_GRID - 0.05) - 1
+    track = {c: np.array([np.median(br[c][k == j]) if np.sum(k == j) >= 50 else np.nan
+                          for j in range(LGC_LOGG_GRID.size)]) for c in ("teff", "m_h", "ell", "tau")}
+    track["logg"] = LGC_LOGG_GRID
+    lines = {n: 10 ** _lgc_predict(c, track) for n, c in coefs.items()}
+    mass_lines = {n: np.array([np.median(_lgc_mass(_lgc_predict(c, {kk: v[k == j] for kk, v in br.items()}),
+                                                   {kk: v[k == j] for kk, v in br.items()}))
+                               if np.sum(k == j) >= 50 else np.nan for j in range(LGC_LOGG_GRID.size)])
+                  for n, c in coefs.items()}
+    # the catalogues behind
+    with np.load(OUT / "stars.npz", allow_pickle=False) as z:
+        m = {kk: z[kk] for kk in z.files}
+    cs = np.asarray(m["source_id"], np.int64)
+    cx = _lgc_inputs(cs)
+    cok = (cs > 0) & np.isfinite(cx["logg"]) & (cx["logg_err"] < support.LOGG_ERROR_MAX) & np.isfinite(m["numax"]) \
+        & (m["numax"] > 0) & np.isfinite(cx["ell"])
+    sub = rng.choice(np.flatnonzero(cok), min(20000, int(cok.sum())), replace=False)
+    cat_mass = _lgc_mass(np.log10(m["numax"]), cx)
+    # our measurements
+    o = ours()
+    ox = _lgc_inputs(o["source_id"])
+    ook = np.all(np.isfinite(o["q"]), 1) & np.isfinite(ox["logg"]) & (ox["logg_err"] < support.LOGG_ERROR_MAX) \
+        & np.isfinite(ox["ell"])
+    os.environ["FIRST_LOOK_RUN"] = "dr4-grid-pilot-v0"
+    spec = importlib.util.spec_from_file_location("study112", Path(__file__).with_name("112_bright_first_look.py"))
+    s112 = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(s112)
+    g = s112.grid_pilot_table()
+    gx = _lgc_inputs(g["source_id"])
+    gok = g["band"] & np.all(np.isfinite(g["numax"]), 1) & np.isfinite(gx["logg"]) \
+        & (gx["logg_err"] < support.LOGG_ERROR_MAX) & np.isfinite(gx["ell"])
+    styles = {"spectra": (ps.COLOURS[1], "-", "spectra's $\\log g$"),
+              "calibrated": (ps.COLOURS[0], "--", "calibrated, all stars"),
+              "extrapolated": (ps.COLOURS[3], ":", "calibrated above 3\\,$\\mu$Hz")}
+    ours_sets = (("Kepler, TESS stars (our fit)", o["q"][ook], ox, ook, "k", "o"),
+                 ("T1 grid pilot (our fit)", g["numax"][gok], gx, gok, ps.COLOURS[2], "s"))
+    with ps.style():
+        fig, ax = plt.subplots(figsize=(ps.WIDTH, 0.72 * ps.WIDTH), layout="constrained")
+        ax.scatter(cx["logg"][sub], m["numax"][sub], s=2, color="0.82", lw=0, label="Kepler, TESS catalogues",
+                   rasterized=True)
+        for label, q, x, sel, colour, mk in ours_sets:
+            ax.errorbar(x["logg"][sel], q[:, 1], yerr=[q[:, 1] - q[:, 0], q[:, 2] - q[:, 1]], fmt=mk, ms=3.5,
+                        color=colour, ecolor=colour, elinewidth=0.6, alpha=0.75, label=label)
+        for n, (colour, ls, label) in styles.items():
+            ax.plot(LGC_LOGG_GRID, lines[n], ls, color=colour, lw=2.5, label=label)
+        ax.axhspan(1e-3, LGC_TRAIN_FLOOR, color="0.95", lw=0, zorder=-5)
+        ax.set(yscale="log", xlim=(0.0, 3.4), ylim=(0.03, 300), xlabel=r"$\log g$ from the spectra [dex]",
+               ylabel=r"$\nu_{\max}$ [$\mu$Hz]")
+        ax.legend(frameon=False, loc="upper center", bbox_to_anchor=(0.5, -0.17), ncol=3, fontsize="small",
+                  markerscale=2)
+        ps.save(fig, "lgc02_numax_logg.pdf", write)
+
+        fig, ax = plt.subplots(figsize=(ps.WIDTH, 0.72 * ps.WIDTH), layout="constrained")
+        ax.scatter(cx["logg"][sub], cat_mass[sub], s=2, color="0.82", lw=0, label="Kepler, TESS catalogues",
+                   rasterized=True)
+        for label, q, x, sel, colour, mk in ours_sets:
+            mm = _lgc_mass(np.log10(q), {kk: v[sel][:, None] for kk, v in x.items()})
+            ax.errorbar(x["logg"][sel], mm[:, 1], yerr=[mm[:, 1] - mm[:, 0], mm[:, 2] - mm[:, 1]], fmt=mk, ms=3.5,
+                        color=colour, ecolor=colour, elinewidth=0.6, alpha=0.75, label=label)
+        for n, (colour, ls, label) in styles.items():
+            ax.plot(LGC_LOGG_GRID, mass_lines[n], ls, color=colour, lw=2.5, label=label)
+        ax.set(yscale="log", xlim=(0.0, 3.4), ylim=(0.2, 20), xlabel=r"$\log g$ from the spectra [dex]",
+               ylabel=r"mass [M$_\odot$]")
+        ax.legend(frameon=False, loc="upper center", bbox_to_anchor=(0.5, -0.17), ncol=3, fontsize="small",
+                  markerscale=2)
+        ps.save(fig, "lgc03_mass_logg.pdf", write)
+    nums = {"lgmOursKt": str(int(ook.sum())), "lgmOursGrid": str(int(gok.sum()))}
+    for logg, word in ((0.5, "Half"), (1.0, "One"), (1.5, "OneHalf"), (2.5, "TwoHalf")):
+        j = int(np.argmin(np.abs(LGC_LOGG_GRID - logg)))
+        for n, w in (("spectra", "Spectra"), ("calibrated", "Cal"), ("extrapolated", "Ext")):
+            nums[f"lgm{w}Mass{word}"] = f"{mass_lines[n][j]:.2f}"
+            nums[f"lgm{w}Nu{word}"] = f"{lines[n][j]:.2g}"
+    gm = _lgc_mass(np.log10(g["numax"][gok, 1]), {kk: v[gok] for kk, v in gx.items()})
+    nums["lgmGridMassMedian"] = f"{np.median(gm):.2f}"
+    nums["lgmGridMassSpread"] = f"{1.4826 * np.median(np.abs(np.log10(gm) - np.median(np.log10(gm)))):.2f}"
+    nums["lgmGridLoggLo"], nums["lgmGridLoggHi"] = (f"{v:.1f}" for v in np.percentile(gx["logg"][gok], [10, 90]))
+    print(nums)
+    if write:
+        support.replace_numbers("lgm", nums)
+    return {"lines": {kk: v.tolist() for kk, v in lines.items()},
+            "mass_lines": {kk: v.tolist() for kk, v in mass_lines.items()}, "numbers": nums}
+
+
+if __name__ == "__main__":
+    main()

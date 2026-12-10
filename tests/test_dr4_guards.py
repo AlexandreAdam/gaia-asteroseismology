@@ -129,3 +129,24 @@ def test_dr3_to_dr4_identity_keeps_only_unambiguous_stars():
     assert out["a0"].tolist() == [0.1, 0.2] and counts["none"] == 1
     with pytest.raises(KeyError, match="probable_match"):
         map_dr3_to_dr4([1], {"source_id": np.array([1]), "dr3_source_id": np.array([1])})
+
+
+def test_dr4_rows_keep_the_af_window_class_and_dr3_rows_have_none(tmp_path):
+    from gaia_asteroseismology.observations.hdf5_files import read_lightcurves
+    cols = dr4_cols()
+    cols["transit_acq_flags"] = np.array([0, 1 << 4, (1 << 4) | (1 << 13), 0b1110000])   # bits 4–6: the window field
+    rows = ge.epoch_rows(cols, "DR4")
+    assert rows["af_window"].dtype == np.int8 and len(rows["af_window"]) == len(rows["band"])
+    for b in (0, 1, 2):                                                    # the transit's value on G, BP and RP rows
+        assert rows["af_window"][rows["band"] == b].tolist() == [0, 1, 1, 7]
+    src = {"source_id": np.arange(4), "ra": np.zeros(4), "dec": np.zeros(4)}
+    path = ge.write_exchange_file(tmp_path / "x.h5", src, rows, release="DR4", allow_no_scan_angle=True)
+    lcf = read_lightcurves(path)
+    assert sorted(np.asarray(lcf.extra_columns["af_window"]).tolist()) == sorted(rows["af_window"].tolist())
+    n = 3
+    dr3 = {"source_id": np.arange(n), "transit_id": np.zeros(n, np.int64), "g_transit_time": np.arange(n, dtype=float),
+           "g_transit_flux": np.full(n, 100.0), "g_transit_flux_error": np.full(n, 1.0)}
+    for b in ("bp", "rp"):
+        dr3[f"{b}_obs_time"], dr3[f"{b}_flux"], dr3[f"{b}_flux_error"] = (np.arange(n, dtype=float),
+                                                                       np.full(n, 100.0), np.full(n, 1.0))
+    assert "af_window" not in ge.epoch_rows(dr3, "DR3")

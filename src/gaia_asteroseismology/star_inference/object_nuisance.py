@@ -39,6 +39,15 @@ Columns, evaluated at the rows (t_j, band b_j, field of view f_j, scan angle ψ_
   as a star has room for parameters, and per star it cannot be told from red-noise variability. Fast
   drifts are the population node's job (d_b(t), learned from all stars, M5b).
 
+**A test of scan-angle dependence** (``scan_dependence``; 2026-12-10, is the quiet stars' noisier group blended?):
+under a star's own noise covariance S (its correlated terms included: a visit scans the star from nearly one
+direction for days, so a plain fit would read the weeks term as ψ), the generalized least-squares gain of the
+harmonic columns X₁ over each field's offset X₀,
+
+    Δχ² = bᵀ (X₁ᵀ Π₀ X₁)⁻¹ b,   b = X₁ᵀ Π₀ y,   Π₀ = S⁻¹ − S⁻¹X₀(X₀ᵀS⁻¹X₀)⁻¹X₀ᵀS⁻¹,
+
+is χ² with p = rank X₁ degrees of freedom if the star's flux does not depend on ψ and S is right.
+
 Symbols
 -------
 ==================  ==========  ===============================================================
@@ -54,6 +63,7 @@ code                math        meaning
 ``fov_scale``       —           prior standard deviation of a FoV offset [relative flux]
 ``n_drift``         M           cosine terms of the drift basis, per band
 ``drift_scale``     —           prior rms of the drift [relative flux]
+``chi2``            Δχ²         the harmonic columns' generalized least-squares gain (``scan_dependence``)
 ==================  ==========  ===============================================================
 
 Reference: the model and the code (notes/model), Chapter B3, "The object level: the columns of every star".
@@ -173,3 +183,28 @@ def standard_nuisance(t, band, fov, psi, ipd_amplitude=None, n_harmonics: int = 
     if n_drift > 0:
         cols = cols + drift_basis(t, band, n_drift, drift_scale)
     return cols
+
+
+def scan_dependence(y, S, psi, fov, n_harmonics: int = 2) -> dict:
+    """Does a star's flux depend on the scan angle (module docstring)? ``y`` its epochs, ``S`` their noise covariance,
+    ``psi`` [rad] and ``fov`` (1, 2) per epoch; the cos/sin 2kψ columns per field, k = 1 … ``n_harmonics``, against
+    each field's offset. Returns Δχ², its degrees of freedom, the χ² p-value, the coefficients and the amplitude of
+    each harmonic (√(A² + B²), averaged over the fields)."""
+    from scipy.linalg import cho_factor, cho_solve
+    from scipy.stats import chi2
+    y, psi, fov = np.asarray(y, float), np.asarray(psi, float), np.asarray(fov, np.int64)
+    fields = [f for f in (1, 2) if np.any(fov == f)]
+    X0 = np.column_stack([(fov == f).astype(float) for f in fields])
+    X1 = scan_harmonics(np.zeros(y.size, np.int64), fov, psi, 1.0, n_harmonics).X
+    c = cho_factor(np.asarray(S, float))
+    Si = lambda M: cho_solve(c, M)                                      # noqa: E731
+    SX0 = Si(X0)
+    P0 = lambda M: Si(M) - SX0 @ np.linalg.solve(X0.T @ SX0, SX0.T @ M)   # noqa: E731
+    F = X1.T @ P0(X1)
+    b = X1.T @ P0(y)
+    coef = np.linalg.solve(F, b)
+    d2 = float(b @ coef)
+    p = X1.shape[1]
+    amp = [float(np.mean([np.hypot(*coef[2 * (a * n_harmonics + k):2 * (a * n_harmonics + k) + 2])
+                          for a in range(len(fields))])) for k in range(n_harmonics)]
+    return {"chi2": d2, "dof": p, "p": float(chi2.sf(d2, p)), "coef": coef.tolist(), "amplitude": amp}

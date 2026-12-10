@@ -960,7 +960,7 @@ def floor_read(write: bool = True, base_stars=None, floor_stars=None) -> dict:
             v = [P[i][1] for i in sample.CONTROL if i in P and P[i][0]]
             b.hist(np.clip(v, -6, 6), bins, histtype="step", lw=2, color=colour, label=label)
         b.set(xlabel=r"controls' $\nu_{\max}$ pull", ylabel="stars")
-        b.legend(frameon=False)
+        b.legend(frameon=False, loc="upper left")
         ps.save(fig, "lad08_floor_check.pdf", write)
     if write:
         support.replace_numbers("lfc", nums)

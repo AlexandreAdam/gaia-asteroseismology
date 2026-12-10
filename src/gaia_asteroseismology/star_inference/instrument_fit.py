@@ -202,7 +202,9 @@ def quiet_sample(G, bp_rp, parallax, parallax_error, ruwe, n_epochs, variable=No
 class QuietStars:
     """The quiet stars' epochs, padded to (K, n): relative fluxes, reported errors, the real epochs' mask and, for the
     drift, their times; per star its source_id, G and BP − RP; each epoch's field of view (1, 2; 0 unknown or padding),
-    for the noise model's field offsets (``noise_parts.epoch_fields``)."""
+    for the noise model's field offsets (``noise_parts.epoch_fields``); and each epoch's AF window field (``window``:
+    DR4's ``transit_acq_flags`` bits 4–6, ``gaia_epochs.epoch_rows``' ``af_window``; −1 unknown or padding), for the
+    window-class step at G ≈ 13."""
 
     source_id: np.ndarray
     G: np.ndarray
@@ -212,21 +214,26 @@ class QuietStars:
     mask: np.ndarray
     t: np.ndarray | None = None
     fov: np.ndarray | None = None
+    window: np.ndarray | None = None
 
     @classmethod
-    def from_lists(cls, source_id, G, colour, ys, sigmas, ts=None, fovs=None) -> QuietStars:
+    def from_lists(cls, source_id, G, colour, ys, sigmas, ts=None, fovs=None, windows=None) -> QuietStars:
         """From per-star epoch arrays of any lengths."""
         n = max(len(y) for y in ys)
         Y, S, M = np.zeros((len(ys), n)), np.ones((len(ys), n)), np.zeros((len(ys), n), bool)
         T = None if ts is None else np.zeros((len(ys), n))
         F = None if fovs is None else np.zeros((len(ys), n), np.int8)
+        W = None if windows is None else np.full((len(ys), n), -1, np.int8)
         for k, (y, s) in enumerate(zip(ys, sigmas, strict=True)):
             Y[k, : len(y)], S[k, : len(y)], M[k, : len(y)] = y, s, True
             if T is not None:
                 T[k, : len(y)] = ts[k]
             if F is not None:
                 F[k, : len(y)] = np.where(np.isin(fovs[k], (1, 2)), fovs[k], 0)
-        return cls(np.asarray(source_id, np.int64), np.asarray(G, float), np.asarray(colour, float), Y, S, M, T, F)
+            if W is not None and windows[k] is not None:
+                W[k, : len(y)] = windows[k]
+        return cls(np.asarray(source_id, np.int64), np.asarray(G, float), np.asarray(colour, float), Y, S, M, T, F,
+                   W)
 
     @classmethod
     def from_lightcurve_files(cls, paths, min_epochs: int = QUIET_EPOCHS_MIN) -> tuple[QuietStars, dict]:
@@ -239,14 +246,17 @@ class QuietStars:
         (``observations.common_dimming.windows_of``: recorded, else read from the file's times)."""
         from ..observations.common_dimming import windows_of
         from ..observations.hdf5_files import read_lightcurves
-        ids, G, colour, ys, sigmas, ts, fovs = [], [], [], [], [], [], []
+        ids, G, colour, ys, sigmas, ts, fovs, wins = [], [], [], [], [], [], [], []
+        any_window = False
         counts = {"files": 0, "stars_read": 0, "few_epochs": 0, "no_magnitude_or_colour": 0, "common_windows": {}}
         for path in paths:
             lcf = read_lightcurves(path)
             counts["files"] += 1
             w = windows_of(lcf.attrs, lcf.lightcurves.time)
             counts["common_windows"][w] = counts["common_windows"].get(w, 0) + 1
-            for lc, src in zip(lcf.lightcurves, lcf.sources, strict=True):
+            lcs = lcf.lightcurves
+            aw = lcf.extra_columns.get("af_window")                # DR4's AF window field per row, if the file has it
+            for k, (lc, src) in enumerate(zip(lcs, lcf.sources, strict=True)):
                 counts["stars_read"] += 1
                 g = lc.in_band("G")
                 if len(g) < min_epochs:
@@ -263,10 +273,20 @@ class QuietStars:
                 sigmas.append(np.asarray(g.error, float))
                 ts.append(np.asarray(g.t, float))
                 fovs.append(np.asarray(g.epochs.fov, np.int8))
+                if aw is not None:
+                    r = slice(int(lcs.start[k]), int(lcs.start[k] + lcs.count[k]))
+                    wk = np.asarray(aw[r], np.int8)[np.asarray(lcs.band[r]) == 0]  # the star's G rows, in its order
+                    if wk.size != len(g):
+                        raise ValueError(f"{path}: star {src.source_id}'s af_window has {wk.size} G rows, not {len(g)}")
+                    wins.append(wk)
+                    any_window = True
+                else:
+                    wins.append(None)
         if not ids:
             raise ValueError(f"no quiet star with ≥ {min_epochs} G epochs in the files ({counts})")
         counts["stars"] = len(ids)
-        return cls.from_lists(ids, G, colour, ys, sigmas, ts, fovs), counts
+        counts["with_window"] = int(sum(w is not None for w in wins))
+        return cls.from_lists(ids, G, colour, ys, sigmas, ts, fovs, wins if any_window else None), counts
 
     def arrays(self) -> dict:
         """The ``instrument-fit`` task's ``.npz`` arrays."""
@@ -276,6 +296,8 @@ class QuietStars:
             out["t"] = self.t
         if self.fov is not None:
             out["fov"] = self.fov
+        if self.window is not None:
+            out["window"] = self.window
         return out
 
     @property
@@ -284,7 +306,8 @@ class QuietStars:
 
     def subset(self, sel) -> QuietStars:
         return QuietStars(*(getattr(self, f)[sel] for f in ("source_id", "G", "colour", "y", "sigma", "mask")),
-                          None if self.t is None else self.t[sel], None if self.fov is None else self.fov[sel])
+                          None if self.t is None else self.t[sel], None if self.fov is None else self.fov[sel],
+                          None if self.window is None else self.window[sel])
 
 
 def _bin(values, edges) -> np.ndarray:

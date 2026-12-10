@@ -321,8 +321,9 @@ GRID_PILOT_SNR = (("Faint", "S/N 3--10", (3.0, 10.0)), ("Bright", r"S/N $\geq$ 1
 
 def grid_pilot_table() -> dict:
     """Per star of the grid pilot: its status, the pilot's S/N, ν_max's 16th, 50th, 84th percentiles from the cells [µHz]
-    (a star stopped by its budget stores no quantiles), and ν_max expected from thermometer v5's (L, T_eff) at 1.2 M☉,
-    with the band v5 puts it in."""
+    (a star stopped by its budget stores no quantiles), and ν_max expected from thermometer v5's (L, T_eff) at 1.2 M☉
+    (``expected``) and from the RVS/XP spectra's log g and T_eff (``expected_logg``, ``study_support.spectra_expected_numax``;
+    2026-12-10), with the band v5 puts it in."""
     from gaia_asteroseismology.star_inference import star_stage as ss
     stage = ss.read(STARS)
     st = stage["stars"]
@@ -341,7 +342,8 @@ def grid_pilot_table() -> dict:
             q[i] = [m["numax_16"], m["numax_50"], m["numax_84"]]
     return {"source_id": sid, "status": np.array([x.decode() if isinstance(x, bytes) else str(x) for x in st["status"]]),
             "settled": np.asarray(st["settled"], bool), "snr": np.array([snr[int(x)] for x in sid]),
-            "numax": uhz(q), "log_q": q, "expected": np.where(band, expected_numax(lum, teff), np.nan), "band": band}
+            "numax": uhz(q), "log_q": q, "expected": np.where(band, expected_numax(lum, teff), np.nan), "band": band,
+            "expected_logg": np.where(band, support.spectra_expected_numax(sid), np.nan)}   # the spectra's log g
 
 
 def grid_pilot_numbers(write: bool = True) -> dict:
@@ -363,8 +365,18 @@ def grid_pilot_numbers(write: bool = True) -> dict:
                      f"gpf{w}Within": f"{100 * np.mean(np.abs(d) < 0.15):.0f}",
                      f"gpf{w}Half": f"{np.median(half[m]):.2f}"})
     nums.update(colour_numbers(t, off, ok))
+    off_g = np.log10(t["numax"][:, 1] / t["expected_logg"])            # the same against the spectra's log g
+    ok_g = t["band"] & np.isfinite(off_g)
+    nums["gpfBandLogg"] = str(int(ok_g.sum()))
+    for w, _, (lo, hi) in GRID_PILOT_SNR:
+        d = off_g[ok_g & (t["snr"] >= lo) & (t["snr"] < hi)]
+        nums.update({f"gpf{w}OffsetLogg": f"{np.median(d):+.2f}",
+                     f"gpf{w}ScatterLogg": f"{1.4826 * np.median(np.abs(d - np.median(d))):.2f}",
+                     f"gpf{w}WithinLogg": f"{100 * np.mean(np.abs(d) < 0.15):.0f}"})
     print(nums)
     grid_pilot_figure(t, ok, write)
+    grid_pilot_figure(t, ok_g, write, key="expected_logg", name="gpf01_numax_expected_logg.pdf",
+                      xlabel=r"Expected $\nu_{\max}$ from $\log g$ [$\mu$Hz]")
     if write:
         support.replace_numbers("gpf", nums)
     return nums
@@ -397,15 +409,17 @@ def colour_numbers(t: dict, off, ok) -> dict:
     return nums
 
 
-def grid_pilot_figure(t: dict, ok, write: bool = True):
-    """gpf01: each band star's ν_max (median, 16th–84th percentile) against the expected, one panel per S/N band."""
+def grid_pilot_figure(t: dict, ok, write: bool = True, key: str = "expected", name: str = "gpf01_numax_expected.pdf",
+                      xlabel: str = r"Expected $\nu_{\max}$ [$\mu$Hz]"):
+    """gpf01: each band star's ν_max (median, 16th–84th percentile) against the expected (``key``: at 1.2 M☉; or
+    ``expected_logg``, the spectra's log g, as ``name``), one panel per S/N band."""
     import matplotlib.pyplot as plt
     lo, hi = 0.1, 60.0
     with ps.style():
         fig, axs = plt.subplots(1, 2, figsize=(ps.WIDTH, 0.55 * ps.WIDTH), sharex=True, sharey=True)
         for ax, (_, label, (a, b)), colour in zip(axs, GRID_PILOT_SNR, (ps.COLOURS[0], ps.COLOURS[3]), strict=True):
             m = ok & (t["snr"] >= a) & (t["snr"] < b)
-            x, y = t["expected"][m], t["numax"][m]
+            x, y = t[key][m], t["numax"][m]
             ax.errorbar(x, y[:, 1], yerr=[y[:, 1] - y[:, 0], y[:, 2] - y[:, 1]], fmt="o", ms=4, color=colour,
                         ecolor=colour, elinewidth=0.8, alpha=0.8)
             g = np.geomspace(lo, hi, 10)
@@ -418,9 +432,9 @@ def grid_pilot_figure(t: dict, ok, write: bool = True):
             ax.set_ylim(lo, hi)
             ax.set_aspect("equal")
             ax.set_title(f"{label} ({int(m.sum())} stars)")
-            ax.set_xlabel(r"Expected $\nu_{\max}$ [$\mu$Hz]")
+            ax.set_xlabel(xlabel)
         axs[0].set_ylabel(r"Measured $\nu_{\max}$ [$\mu$Hz]")
-        ps.save(fig, "gpf01_numax_expected.pdf", write)
+        ps.save(fig, name, write)
 
 
 def main(limit=None):
@@ -478,7 +492,6 @@ def npe_vs_grid(write: bool = True) -> dict:
     half-widths combined, and both against the scaling relation by colour (figure gpn01, numbers ``gpn``). The two
     differ in the method **and** the noise model (audit A1): the floor raises the red stars' white noise most."""
     import dr4_inputs
-    import matplotlib.pyplot as plt
 
     from gaia_asteroseismology.conventions import per_day_to_microhertz as uhz
     from gaia_asteroseismology.star_inference import star_stage as ss
@@ -504,6 +517,8 @@ def npe_vs_grid(write: bool = True) -> dict:
     inside = (lg[:, 1] >= ln[:, 0]) & (lg[:, 1] <= ln[:, 2])
     band = ok & np.isfinite(t["expected"]) & t["band"]
     og, on = lg[:, 1] - np.log10(t["expected"]), ln[:, 1] - np.log10(t["expected"])
+    og_g, on_g = lg[:, 1] - np.log10(t["expected_logg"]), ln[:, 1] - np.log10(t["expected_logg"])
+    band_g = ok & np.isfinite(t["expected_logg"]) & t["band"]
     red = ok & (colour >= 2.5)
     nums = {"gpnStars": str(int(ok.sum())), "gpnOk": str(int(np.sum(ok & (status == "ok")))),
             "gpnFlagged": str(int(np.sum(ok & (status == "flagged")))),
@@ -512,12 +527,29 @@ def npe_vs_grid(write: bool = True) -> dict:
             "gpnBlueDiff": f"{np.median(d[ok & (colour < 2.5)]):+.2f}", "gpnRedDiff": f"{np.median(d[red]):+.2f}",
             "gpnWidthNpe": f"{np.median((ln[ok, 2] - ln[ok, 0]) / 2):.2f}",
             "gpnWidthGrid": f"{np.median((lg[ok, 2] - lg[ok, 0]) / 2):.2f}", "gpnBand": str(int(band.sum()))}
-    offs = []
+    offs, offs_g = [], []
     for k, (lo, hi) in enumerate(COLOUR_BINS):
         m = band & (colour >= lo) & (colour < hi)
         offs.append((np.median(og[m]), np.median(on[m]), int(m.sum())))
+        mg = band_g & (colour >= lo) & (colour < hi)
+        nums.update({f"gpnGridOffLogg{'ABCD'[k]}": f"{np.median(og_g[mg]):+.2f}",
+                     f"gpnNpeOffLogg{'ABCD'[k]}": f"{np.median(on_g[mg]):+.2f}"})
+        offs_g.append((np.median(og_g[mg]), np.median(on_g[mg])))
         nums.update({f"gpnGridOff{'ABCD'[k]}": f"{offs[-1][0]:+.2f}", f"gpnNpeOff{'ABCD'[k]}": f"{offs[-1][1]:+.2f}",
                      f"gpnBandN{'ABCD'[k]}": str(offs[-1][2])})
+    for series, name, ylab in ((offs, "gpn01_network_vs_grid.pdf", r"$\log_{10}\nu_{\max}$ less expected"),
+                                (offs_g, "gpn01_network_vs_grid_logg.pdf",
+                                 r"$\log_{10}\nu_{\max}$ less expected from $\log g$")):
+        gpn_figure(t, q, ok, colour, series, name, ylab, write)
+    print(nums)
+    if write:
+        support.replace_numbers("gpn", nums)
+    return nums
+
+
+def gpn_figure(t, q, ok, colour, offs, name, ylab, write):
+    """gpn01: the network's ν_max against the grid's, and both less the expected by colour (``offs``)."""
+    import matplotlib.pyplot as plt
     with ps.style():
         fig, axs = plt.subplots(1, 2, figsize=(ps.WIDTH, 0.5 * ps.WIDTH))
         sc = axs[0].scatter(t["numax"][ok, 1], q[ok, 1], c=colour[ok], s=10, cmap="coolwarm", vmin=1.5, vmax=3.5)
@@ -531,11 +563,7 @@ def npe_vs_grid(write: bool = True) -> dict:
         axs[1].plot(x, [o[1] for o in offs], "o-", color=ps.COLOURS[3], lw=2, label="network, floor v1")
         axs[1].axhline(0, color="k", lw=1)
         axs[1].set_xticks(x, [f"{lo:.1f}--{hi:.1f}" if hi < 6 else f"$>${lo:.1f}" for lo, hi in COLOUR_BINS])
-        axs[1].set(xlabel=r"Colour $BP-RP$", ylabel=r"$\log_{10}\nu_{\max}$ less expected")
+        axs[1].set(xlabel=r"Colour $BP-RP$", ylabel=ylab)
         axs[1].legend(frameon=False)
         fig.tight_layout()
-        ps.save(fig, "gpn01_network_vs_grid.pdf", write)
-    print(nums)
-    if write:
-        support.replace_numbers("gpn", nums)
-    return nums
+        ps.save(fig, name, write)

@@ -124,6 +124,14 @@ oscillations into the OSARGs, from Gaia DR4's epoch photometry.
   model; one model since 2026-11-24; T1.13, on the critical path), whatever the
   science yield. The population may separate the LSPs' explanations; that result is
   in the first paper if it is clear, later otherwise.
+- **A comparison to keep in mind (2026-12-10): Hon et al. 2026, arXiv 2612.14928.** They calibrate DR4's GSP-Spec
+  log g to a seismic scale for 4.07 million giants: a normalizing flow in (T_eff, [Fe/H], L, log g_Spec) trained on
+  288 198 stars whose ν_max is published from *Kepler* (Yu et al. 2018, 2020), K2 (Zinn et al. 2022) and TESS (Hon et
+  al. 2021, Hatt et al. 2023), via ν_max ∝ g/√T_eff (the training set is Palicio et al. 2026, arXiv 2612.03724,
+  Sect. 3.3). They measure no ν_max themselves. Above *Kepler*'s and TESS's reach their ν_max is an extrapolation of
+  the scaling relation through a smooth flow, and its edge (the flow's log-probability cut at −2.61) needs reading for
+  our luminosity range. Part of the paper's motivation may become that comparison: Gaia's own ν_max for luminous giants
+  against the ν_max their calibrated log g implies, star by star and as a relation.
 - **What it is not:** variability along the whole branch (T2), the RGB/AGB separation (T3), mode lifetimes and Miras
   (T4), TP-AGB lifetimes (T5, the ultimate goal). They are the later rungs, climbed in the order of Appendix Q's graph, each
   reusing the pipeline below it.
@@ -1685,7 +1693,10 @@ design document. Every remedy counts only if its rows of study 07 return to the 
       star's ω̄_k against its distance from the G thresholds, M_G and the scan angle.
     - [ ] (2) **Coefficients smooth in (G, observed colour)**, one fit over all quiet stars, the known steps as breaks;
       posterior bands per coefficient.
-    - [ ] (3) **Stars modelled, not removed**: a signal kernel per star with a population prior in luminosity and colour;
+    - [ ] (3) **Stars modelled, not removed: the instrument fitted jointly with the giants' signals** (the plan since
+      2026-12-10, after T1.35 (2)'s calibrate-then-plug-in; `design/noise_pipeline.md` §6a: θ's prior from the quiet
+      stars, the colour slopes freed by the giants, told from the stars by the calendar (the cross-star common mode)
+      and the dust split (observed vs intrinsic colour), validated by injections): a signal kernel per star with a population prior in luminosity and colour;
       the low-luminosity giants and redder stars join the calibration; the slow terms tested by star type and colour.
     - [ ] (4) **A cross-star common mode** as an explicit alternative (stars in the same scan): the drift's cleanest
       instrument test.
@@ -1693,6 +1704,91 @@ design document. Every remedy counts only if its rows of study 07 return to the 
       the mission's calendar, the brightness steps, the common mode, held-out PIT and injections per cell.
     (2)–(4) move to JAX on one GPU once the CPU version settles the model; the pair fit stays as a start and a check.
     T1.31's ablation runs on (1)'s v5 meanwhile.
+  - [ ] **T1.35 The next DR4 pilot, and the tests that gate it** (**added 2026-12-10**, your words: "we need to think
+    about what the next pilot is going to look like, and what we still need to test before it", then "Yes, write it
+    up"). Why: the grid pilot (`dr4-grid-pilot-v0`) shows no trend against the spectra's expected ν_max (Spearman 0.06,
+    244 stars): about a fifth of its stars sit at t1-dr4's top edge (period 0.5 d, 23 µHz) or its bottom, it ran on the
+    old noise (before floor v1), and 242 of 244 fits stopped at the time budget, none settled. The Kepler/TESS run
+    (`kepler-tess-calibration-v1`) is calibrated below 1 µHz, 0.15 dex low at 1–3 µHz and confidently wrong above 3 µHz
+    (−0.38 and −0.81 dex, 22–40 % covered), but where its posteriors are narrow (half-width < 0.1 dex, 17 stars) it
+    tracks the catalogues to 0.07 dex (Spearman 0.81). T1's expected ν_max is 0.3–5 µHz (10th–90th percentile), so the
+    top fifth of T1 is in the range we cannot yet trust. DR4 book § "Along the branch" (lgc02, lgc03).
+    - **The pilot must show:** (i) calibration on Kepler/TESS across 0.1–5 µHz; (ii) a trend of measured against
+      expected ν_max along the branch, with no pile-up at the prior's edges (and so the comparison with Hon et al.
+      2026, Science goal); (iii) production behaviour: fits that finish within budget, under 20 % flagged.
+    - **The pilot (proposed):** ~500 stars chosen for those questions, not by S/N: the 210 Kepler/TESS stars again plus
+      Yu's below 3 µHz where available; the grid pilot's 300 stars (before/after); optionally 100–200 T1 stars spread
+      evenly in the spectra's log g 0.3–2. **Two arms on the same stars** (your words, 2026-12-10: "we should also
+      have the grid method in the pilot, that allows us to run it before we have a trained network"): the grid on
+      every star, which needs no network and so can run as soon as (1)–(4) pass; network v2 with importance weights
+      (the production route) added when it is trained, scored star by star against the grid; the settled noise, the giants' floor built as DR4's chain builds
+      it, thermometer v5, the spectra's log g as the plots' reference (`study_support.spectra_expected_numax`).
+    - **Go/no-go, fixed before the data:** Kepler/TESS bias within ±0.1 dex and 60–75 % covered in every ν_max bin up
+      to 5 µHz; under 5 % of stars within 0.1 dex of a prior edge; on the grid pilot's stars a positive,
+      significant trend of measured against expected ν_max. Grid arm: over 90 % of stars settled within the budget
+      (5). Network arm: under 20 % flagged, and the kept stars' ν_max within 1σ of the grid's for over 68 %.
+    - **Before it, in order:**
+      - [ ] (1) **The noise without the hot stars**: the per-star noise fit (T1.34 (1), `dr4-noise-v5-star-v1`) again on
+        quiet stars below the hot-star cut (study 124 `hot_cut`: the spectra's T_eff < 6 200 K with labels; the giants
+        are all below 5 500 K, so the instrument is calibrated on cool quiet stars). Read 2026-12-10 (`noise-v1-hot-stars`,
+        vsh01–06, `vsh`): the cut removes 29 % of the fit sample but only half the group (share 6.9 → 5.0 %); the rest
+        is cooler, among them active subgiants (5 100–5 400 K, log g 3.3–3.8, 15–19 % noisy, variability over days). So expect the group to
+        shrink, not vanish; a log g bound for the subgiants is the next lever. Go: one white-level group left, PIT and
+        var z pass; if not, the second white level stays as a class. **The rest is mostly G ≈ 13** (DR4 book
+        § sec:drb_g13, vsr01–03): after the cut the group is 1 % at G 10.8–12.5 and 15 % at 12.95–13.0, and light curves
+        just below 13 split into two levels (a minority ~9 % of epochs ~3 ppt fainter, 74 % of them in field 1): the
+        readout step, per transit. **DR4 labels it**: `transit_acq_flags` bit 4 (the fainter AF window class) is on
+        in 3 / 11 / 42 / 91 % of transits at G 12.7–12.8 / 12.8–12.9 / 12.9–13.0 / 13.0–13.1, and those transits read
+        1.0–1.7 ppt fainter (`dr4-transit-flags-v0`). So: keep bit 4 per epoch in the cleaned files
+        (`observations.gaia_epochs`; **done in the code 2026-12-10**: the row column `af_window` = bits 4–6, kept by
+        the clean-up, `QuietStars.window`, the quiet epochs' `window`; register A10; files cleaned before lack it, so
+        `epochs-to-clean` on the quiet sample and `quiet-epochs` must be rerun: `dr4-quiet-window-v0`, planned 2026-12-10) and put a column 1[fainter window] with offset δ(G, field) in
+        the nuisance matrix X, in the quiet refit and in the giants' likelihood; until then, split the G bins at 12.85
+        and 13.0. 10 % of T1's targets are at G 12.85–13.0.
+      - [ ] (2) **v5 adopted downstream** (decision open, yours: with or without a white early level for the few
+        early cells under 3 d, 1.16–1.34 at G 10.8–11.25 and 12.5–13.0). The early epochs are modelled by v5's
+        correlated early term (`instrument_kernel`, e_i e_j e^{−|τ|/ℓ_E}; `dr4-noise-refit-v5-v0` passes: early pairs
+        within 1 ± 0.15 from 3 d on in every bin, v5 beats v3 and v4 in every bin). **The audit (2026-12-10, the
+        pipeline-audit session, read-only): no science target receives v5.** The stage (grid and NPE-IS), the stream,
+        the ladder and the population fit run on `giants-v1` (`studies/dr4_inputs.py`): white s σ² + j² with s = 1 and
+        j = max(j₀e^η, j_g), bright-v0's 30-day drift subtracted as a fixed curve, Cauchy outliers. So adoption is a
+        workstream, in the audit's order:
+        - [ ] (a) **One drift.** v5 was fitted around `dr4-quiet-refit-v2/unflagged`'s 1-day drift; the stage subtracts
+          bright-v0's 30-day drift (fitted with the common windows kept). The stage's instrument carries the drift v5 was
+          fitted around, or v5 is refitted around the stage's.
+        - [ ] (b) **One white form.** j_g is the white noise beyond σ² at s = 1; v5's s (1.5–3.3) beside it counts
+          (s − 1)σ² twice. Choose one (e.g. the giants' total white variance v(σ) by G and colour).
+        - [ ] (c) **θ to a star.** No code maps a G bin's θ to a star, and θ is not smooth (ℓ_E ~100 d, 4 d at G
+          12–12.9, ~20 d; κ_W doubles at G 13; ℓ_r at its 300 d bound; 8 bootstrap draws a bin): step-aware
+          interpolation, or T1.34 (1)'s smooth model.
+        - [ ] (d) **Colour.** Every slow term was fitted at BP − RP < 1.8 and reaches the giants by G alone (ncs02: 22 %
+          of T1's targets in cells of ≥ 20 calibration stars); the drift is chromatic (the reddest group's rms 0.15
+          against 0.06–0.09 ppt) but `instrument_for`'s drift curve has none. A colour term, or the giants in the
+          calibration (T1.34 (3)).
+        - [ ] (e) **The kernel in the likelihood**: weeks, drift, early, large-error terms and s in the stage's
+          covariance (`evidence_pipeline.star_data`; the outlier EM in `fit_noise`/`fit_arrays` assumes a diagonal
+          base), a θ table and a `dr4_inputs` entry; with it **a per-star noise level** (λ or ω; none in the stage
+          today, `StarNoise` defaults to none), so a giant noisier than its cell does not read its excess as signal.
+        - [ ] (f) **The stream and the ladder plant v5**: the stream (v4) plants diagonal noise only, the ladder
+          (`quiet_stars.py`) the stage's own form, so neither can show v5's bias; network v2 trains on the v5 stream.
+        Already consistent (no change): relative flux, TCB days since 2010.0 for `EARLY_EDGES`, DR4's field labels, the
+        drift's constant part in the mean column, the kernel against `pair_variance`, c = (ν − 2)/ν and E[λ] = 1.
+      - [ ] (3) **The ladder with the floor** (T1.32): `ladder-sim-v3`, the giants' instrument built from the simulated
+        giants (`instrument-giants --table`); go: under 20 % flagged, rung 1 still passing. Then rung 2 with the truth
+        taken from the table (the stale-truth parameters), then rung 3 (`ladder-em-v0`).
+      - [ ] (4) **Why we read low above 3 µHz** (alongside (1)–(3)): on a few Kepler/TESS stars with catalogue ν_max
+        3–20 µHz, the likelihood profiled along ν_max with the current noise: does it peak at the truth (then the
+        fit or its budget missed it) or prefer low values (a missing noise term, or Gaia's sampling)? With it, a few
+        of the grid pilot's stars at the 23 µHz edge refitted on the current noise. Fallback if it is the
+        likelihood: T1 restricted to expected ν_max below about 3 µHz for the first paper.
+      - [ ] (5) **The grid's budget**: 242 of 244 grid-pilot stars stopped at 30 min and none settled. On ~10 pilot
+        stars with the current noise (one timed on the laptop first, then a small cluster check), the grid run to
+        settling: the time it needs, and how far ν_max's posterior at 30 min is from the settled one. Sets the
+        pilot's per-star budget and its cost (at 30 min a star, ~500 stars is ~250 A100-h worst).
+      - [ ] (6) **The pilot's grid arm** built and planned after (1)–(5).
+      - [ ] (7) **Network v2** (`network-dr4-v2`, on hold): trained on the noise of (1)–(2), validated on
+        `ladder-sim-v3`'s survey; then the pilot's network arm on the same stars. Does not gate (6).
+    - **Open decisions (yours):** the white early level, (a)'s drift and (b)'s white form (2); the log-g-spread stars in the pilot.
   - [ ] **T1.7g The thermometer's inputs tested** (**added 2026-11-25**, your call, after a collaborator's concern). 2MASS
     observed once (1998–2001) while Gaia's magnitudes are 2014–2020 means: every G − K_s colour mixes a mean with a
     snapshot at an unknown phase, and L comes from K_s; the thermometer carries it as a provisional variance (v_x r)², never
@@ -2277,6 +2373,7 @@ The *Forward constraints* section of [design/M1_core_objects.md](design/M1_core_
 | 2026-12-09 | T1.32: **where ladder-sim-v2's stage fails, in the DR4 book** (your words: "update the book with your findings, that it's the lower nu max that are the problem, this is a clue that the noise model is very important"): study 131 `v2-diagnosis` (lad07, numbers `lvd`): the wrong-but-unflagged stars sit below 1 µHz and are the redder, their planted white noise above what the stage applied; the book's § ladder v2 gains "Where it fails", "What it says about the noise model" (your reading: the loud low-ν_max stars come out right once the noise level is right; higher ν_max and lower S/N need a calibrated likelihood) and the floor check, submitted (jobs 7654081–90; runbook) |
 | 2026-12-09 | T1.34 (1): **the per-star fit's v0 read (no-go: the stars differ in white noise), and v1 built** (your words: "Yes, build v1"). `noise_star_fit` gains each star's own white level (ln ω_k normal, spread τ_W, 8 Gauss–Hermite nodes; analytic τ gradient; each star's ω̄_k; the log-density PIT by Monte Carlo); `noise-v5-star-fit --white-spread --start-run`; study 124 `noise-v5-star-v1` (`dr4-noise-v5-star-v1`, 20 genx tasks, planned); v0's figures vsf01–04 (the book section came with 2b31d09) | (this commit) |
 | 2026-12-10 | T1.32, T1.34 (1): **the two overnight runs' reads written before their results** (your words: "Build both"). Study 131 `floor-read` (`floor_verdict`: ladder-floor-v0's tests (i)–(iii), the refutation, the verdict; lad08, `lfc`), tried on a stand-in; the fetched base arm reproduces v2's stage. Study 124 `noise-v5-star-v1-figures` (`noise_v5_star_v1_verdict` with numeric bars set before the data; `omega_reads`: ω̄ against the G steps, M_G and the scan's concentration; vso01–04, `vso`). `ScanLaw.visit_angles`: each star's scan directions from the law alone | (this commit) |
+| 2026-12-10 | T1.35, T1.34: **the pilot's scatter diagnosed and the next pilot planned** (your words: "let's plan forward", "Yes, write it up", "Yes, keep the bit", "Plan the run"): T1.35 written (the hot cut, v5 downstream with the audit's fix order (a)–(f), the grid arm); the noisier calibration stars are stars hotter than 6 200 K (vsh, vsg) plus the G ≈ 13 AF window-class step that DR4's `transit_acq_flags` bit 4 labels (vsr01–03); the calibration sample's cuts, HR diagram and coverage of the targets (ncs01–02, 22 % of targets covered); the expected ν_max from the spectra's log g (lgc01–03); v1 per-star white level and scan-angle reads (vso, vsp, `object_nuisance.scan_dependence`); the joint fit named (design noise_pipeline §6a); the reader keeps `af_window` per epoch (register A10) and `dr4-quiet-window-v0` planned to re-clean the quiet stars with it. DR4 book sections drb_v1_star … drb_g13, drb_logg_numax. |
 
 ## Parking lot
 Ideas not yet scheduled:

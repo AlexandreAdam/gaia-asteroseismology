@@ -99,11 +99,13 @@ The per-star fit is per G bin. The paper's fit makes it one model:
    ln τ_o, ln ν, logit w a low-order spline (or a GP) over G and BP − RP, with the known steps as explicit breaks
    (G 13 windows; the G ≈ 11 terms switched by the error ratio). Sparse cells (bright, red) borrow from neighbours;
    every coefficient gets a posterior band, not a per-bin bootstrap.
-2. **Stars that are not quiet, modelled.** Each star gets a signal kernel K_signal (granulation, oscillation) with
-   hyperparameters from a population prior in luminosity and colour: subgiants' near zero, giants' large. The
-   instrument terms are shared; the star's own signal is fitted, where today the giants' fit drops lags under 3 d
-   and the quiet fit keeps only quiet stars. This is what lets low-luminosity giants and redder stars into the
-   calibration, and what tests the slow terms by star type.
+2. **Stars that are not quiet, modelled: the instrument fitted jointly with the giants' signals** (accepted as the
+   plan 2026-12-10, Alexandre: "that means we fit the instrument jointly with the signal right?"). Each star gets a
+   signal kernel K_signal (granulation, oscillation, the LSP) with hyperparameters from a population prior in
+   luminosity and T_eff: subgiants' near zero, giants' large; the signal is marginalised (or profiled) per star and
+   the instrument terms are shared. This is what lets the giants inform the instrument where no quiet star reaches
+   (ncs02: 22 % of T1's targets in G × colour cells of ≥ 20 calibration stars; 93 % redder than the sample's 95th
+   percentile), and what tests the slow terms by star type. See §6a for how the instrument is told from the stars.
 3. **The cross-star common mode.** A per-epoch-time shared term (stars observed in the same scan) as an explicit
    alternative: its absence beside the per-star terms is the cleanest "instrument, not stars" evidence for the drift.
 4. **Fitting.** Maximum likelihood (and Laplace errors) for the shared coefficients; per-star signal hyperparameters
@@ -111,6 +113,32 @@ The per-star fit is per G bin. The paper's fit makes it one model:
    version settles the model. The pair fit stays as a fast start and a cross-check.
 5. **Checks**: the held-out PIT and var z by lag per (G, colour) cell, injections, and the claims table (§4) as a
    figure each.
+
+### 6a. Calibrate-then-plug-in first, the joint fit after (2026-12-10)
+
+**Two fits, in order.**
+- **Now (PLAN T1.35 (2)): calibrate, then plug in.** θ is fitted on the quiet stars and held fixed in each giant's
+  likelihood; the giant's template and LSP are fitted on top with a per-star noise level marginalised. The giants
+  condition on the instrument but do not inform it. Colour is carried by G alone, an assumption flagged as such.
+- **Then (PLAN T1.34 (3)): the joint fit.** θ shared across all stars, smooth in G and observed colour, fitted with
+  every giant's signal marginalised.
+
+**The risk: identifiability.** The instrument's slow terms (weeks, months) overlap the giants' own signals in time
+scale: granulation at ν_max ≈ 1 µHz has τ ≈ 11 d, LSPs run to hundreds of days. And in giants G and colour correlate
+with luminosity, so an instrument term free in colour can absorb the population's mean stellar signal exactly where no
+quiet star anchors it.
+
+**What separates them.**
+
+| handle | the instrument | the star |
+|---|---|---|
+| the calendar | the drift is one excursion at the same time in every star (a cross-star common mode, §6 (3)); the early epochs and field offsets follow the mission's dates and the two telescopes | independent star to star |
+| the dust split | follows the observed colour | follows the intrinsic colour: giants of one intrinsic colour behind different extinction separate the two (as gwn10 did for the white noise) |
+| the quiet stars' anchor | θ's prior is the quiet-star fit; only what the giants must supply is freed, mainly the colour slopes | — |
+| injections and the ladder | a known instrument and known stellar signals planted, both recovered, in the red as well as the blue | — |
+
+**The read.** If the joint fit's colour slopes come out consistent with zero, calibrate-then-plug-in's extrapolation
+in colour was right; if not, the joint fit says where and by how much, and its θ replaces the plug-in's.
 
 Order: the per-star fit read (`dr4-noise-v5-star-v0`); then (1) on the quiet stars; then (2) with the low-luminosity
 giants; then (3). T1.31's ablation runs on the per-star v5 meanwhile; the paper's noise model is (1)–(3).

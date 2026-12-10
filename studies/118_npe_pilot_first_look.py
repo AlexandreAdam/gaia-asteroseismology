@@ -244,7 +244,8 @@ def stars() -> list[dict]:
             rows.append({"shard": str(shard), "i": i, "source_id": int(sid), "L": lum, "teff": teff, "expected": exp,
                          "snr": float(snr.get(int(sid), np.nan)), "status": status,
                          "numax": float(look.uhz(st["numax_50"][i])), "ess": float(st["is_ess"][i]),
-                         "offset": float(np.log10(look.uhz(st["numax_50"][i]) / exp))})
+                         "offset": float(np.log10(look.uhz(st["numax_50"][i]) / exp)),
+                         "expected_logg": float(support.spectra_expected_numax([sid])[0])})   # the spectra's log g
     rows.sort(key=lambda r: r["offset"])
     return rows
 
@@ -261,11 +262,13 @@ def book_stars(rows) -> list[dict]:
     return out
 
 
-def summary_figure(rows):
-    """dr36: every star's ν_max against the expected, coloured by S/N; the effective draws."""
+def summary_figure(rows, key: str = "expected", name: str = "dr36_npe_pilot_numax.pdf",
+                   xlabel: str = r"Expected $\nu_{\max}$ [µHz]"):
+    """dr36: every star's ν_max against the expected (``key``: 1.2 M☉; ``expected_logg``: the spectra's log g, as
+    ``name``), coloured by S/N; the effective draws."""
     import matplotlib.pyplot as plt
     nu = np.array([r["numax"] for r in rows])
-    ex = np.array([r["expected"] for r in rows])
+    ex = np.array([r[key] for r in rows])
     ess = np.array([r["ess"] for r in rows])
     flagged = np.array([r["status"] != "ok" for r in rows])
     with ps.style():
@@ -276,7 +279,7 @@ def summary_figure(rows):
                                                                                                  strict=True) if not f]),
                            s=12, cmap=ps.SEQUENTIAL, label="Not flagged")
         ax[0].scatter(ex[flagged], nu[flagged], s=16, facecolors="none", edgecolors=ps.COLOURS[3], label="Flagged")
-        ax[0].set(xscale="log", yscale="log", xlim=lim, ylim=lim, xlabel=r"Expected $\nu_{\max}$ [µHz]",
+        ax[0].set(xscale="log", yscale="log", xlim=lim, ylim=lim, xlabel=xlabel,
                   ylabel=r"Fitted $\nu_{\max}$ [µHz]")
         ax[0].set_box_aspect(1)
         ax[0].legend(fontsize=9, loc="upper left")
@@ -284,7 +287,7 @@ def summary_figure(rows):
         ax[1].hist(ess, bins=np.geomspace(1, 4096, 30), color=ps.COLOURS[0], histtype="stepfilled", alpha=0.6)
         ax[1].set(xscale="log", xlabel="Effective draws (of 4 096)", ylabel="Stars")
         ax[1].set_box_aspect(1)
-        ps.save(fig, "dr36_npe_pilot_numax.pdf")
+        ps.save(fig, name)
 
 
 REHEARSAL = support.DATA / "runs" / "rehearsal-v1-pilot-r2"        # study 66's pilot r2: simulated, DR4's conditions
@@ -342,6 +345,7 @@ def main(limit=None):
             w.writeheader()
             w.writerows(sheets)
     summary_figure(rows)
+    summary_figure(rows, "expected_logg", "dr36_npe_pilot_numax_logg.pdf", r"Expected $\nu_{\max}$ from $\log g$ [µHz]")
     return write_numbers(rows, chosen)
 
 
@@ -354,6 +358,11 @@ def write_numbers(rows, chosen) -> dict:
             "npfEssMedian": f"{np.median([r['ess'] for r in rows]):.0f}",
             "npfOffsetMedian": f"{np.median(off):+.2f}" if off.size else "--",
             "npfOffsetSpread": f"{1.4826 * np.median(np.abs(off - np.median(off))):.2f}" if off.size else "--"}
+    og = np.array([np.log10(r["numax"] / r["expected_logg"]) for r in rows
+                   if r["status"] == "ok" and np.isfinite(r.get("expected_logg", np.nan))])
+    nums.update({"npfOffsetMedianLogg": f"{np.median(og):+.2f}" if og.size else "--",            # the spectra's log g
+                 "npfOffsetSpreadLogg": f"{1.4826 * np.median(np.abs(og - np.median(og))):.2f}" if og.size else "--",
+                 "npfLoggN": str(og.size)})
     for k, r in enumerate(chosen, 1):
         nums[f"npfBook{'ABCDEF'[k - 1]}"] = str(r["source_id"])
     arms = {"Dr": (shards(), PILOT / "pilot.h5")}

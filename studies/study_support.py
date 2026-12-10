@@ -62,6 +62,42 @@ for d in (FIGURES, DATA, NOTES, TABLES):
 
 NUMBERS_JSON = DATA / "numbers.json"
 
+# The expected ν_max from the spectra's surface gravity (2026-12-10; DR4 book, "The expected ν_max from the spectra's
+# log g"): ν_max,exp = ν_max,☉ (g/g☉) (T_eff/T☉)^−1/2, the RVS/XP fits' log g and T_eff (``dr4-rvsxp-labels-v0``),
+# no mass assumed. Against Kepler's and TESS's ν_max it is within 0.05 dex at every ν_max down to 0.1 µHz, where a fixed
+# 1.2 M☉ reads 0.1 dex high (study 127's ``logg_calibration``).
+RVSXP_LABELS = DATA / "runs" / "dr4-rvsxp-labels-v0" / "cut" / "labels.npz"
+NUMAX_SUN_UHZ, LOGG_SUN, TEFF_SUN = 3090.0, 4.438, 5772.0
+LOGG_ERROR_MAX = 0.3        # [dex]: the spectra's log g used only below this error
+_LABELS_CACHE: dict = {}
+
+
+def numax_from_logg(logg, teff):
+    """ν_max,exp [µHz] = 3090 µHz × 10^(log g − 4.438) × (T_eff / 5772 K)^−1/2."""
+    return NUMAX_SUN_UHZ * 10 ** (np.asarray(logg, float) - LOGG_SUN) * (np.asarray(teff, float) / TEFF_SUN) ** -0.5
+
+
+def numax_from_mass(lum, teff, mass: float = 1.2):
+    """ν_max,exp [µHz] = 3090 µHz × M (T_eff / 5772 K)^3.5 / (L / L☉): the textbook relation at a fixed mass."""
+    return NUMAX_SUN_UHZ * mass * (np.asarray(teff, float) / TEFF_SUN) ** 3.5 / np.asarray(lum, float)
+
+
+def spectra_expected_numax(source_id, path=None) -> np.ndarray:
+    """Each star's ν_max,exp [µHz] from the spectra's log g and T_eff (``numax_from_logg``); NaN without labels or
+    with σ(log g) ≥ ``LOGG_ERROR_MAX``."""
+    path = Path(path) if path is not None else RVSXP_LABELS
+    if path not in _LABELS_CACHE:
+        with np.load(path) as z:
+            ids = np.asarray(z["source_id"], np.int64)
+            o = np.argsort(ids)
+            _LABELS_CACHE[path] = (ids[o], *(np.asarray(z[c], float)[o] for c in
+                                             ("rvsxp_logg", "rvsxp_logg_err", "rvsxp_teff")))
+    ids, logg, err, teff = _LABELS_CACHE[path]
+    sid = np.asarray(source_id, np.int64)
+    i = np.clip(np.searchsorted(ids, sid), 0, ids.size - 1)
+    good = (ids[i] == sid) & np.isfinite(logg[i]) & (err[i] < LOGG_ERROR_MAX)
+    return np.where(good, numax_from_logg(logg[i], teff[i]), np.nan)
+
 
 def save_numbers(d):
     """Merge results into data/numbers.json and regenerate notes/numbers.tex macros."""

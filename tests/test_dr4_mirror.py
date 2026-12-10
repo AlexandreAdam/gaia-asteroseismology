@@ -573,6 +573,10 @@ def test_transits_outside_the_scan_law_are_dropped_and_counted(mirror, tmp_path)
     np.savez(batch, asked=sid, no_epochs=np.zeros(0, np.int64), **{f"e_{k}": v for k, v in ep.items()})
     got = ge.clean_file_from_batch(batch, src, law, tmp_path / "clean_0000.h5", "DR4")
     assert got["outside_scan_law"] > 0 and got["stars"] > 0
+    from gaia_asteroseismology.observations.hdf5_files import read_lightcurves
+    lcf = read_lightcurves(tmp_path / "clean_0000.h5")                    # the AF window class survives the clean-up
+    aw = np.asarray(lcf.extra_columns["af_window"])
+    assert aw.size == lcf.lightcurves.band.size and set(np.unique(aw)) <= set(range(8))
 
 
 def test_the_instruments_common_windows_are_dropped_and_counted(mirror, tmp_path, monkeypatch):

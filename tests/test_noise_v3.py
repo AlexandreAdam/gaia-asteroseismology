@@ -614,7 +614,8 @@ def test_v5_star_v1_run(monkeypatch):
 def test_v5_star_v1_read_runs_on_the_task_s_own_files(tmp_path, monkeypatch):
     """Study 124's v1 read (``noise_v5_star_v1_figures``) on files the task writes: v0's fit, v1's fit started from it
     and v1's injections for one small bin, the quiet stars' sources and a scan law; the verdict's four tests, each
-    star's ω̄ against G, M_G and the scan directions, the figures and numbers."""
+    star's ω̄ against G, M_G and the scan directions, the figures and numbers; then the scan-angle reads on the same
+    stars (``noise_v1_scan_figures``)."""
     import importlib.util
     import sys
     from pathlib import Path
@@ -660,3 +661,14 @@ def test_v5_star_v1_read_runs_on_the_task_s_own_files(tmp_path, monkeypatch):
               "vso04_white_level_reads"):
         assert (root / "figures" / f"{f}.pdf").exists()
     assert out["numbers"]["vsoBins"] == "1" and "vsoRhoScan" in out["numbers"]
+    # the scan-angle reads on the same stars (their times are not real transits: ψ drawn at random)
+    from gaia_asteroseismology.tasks import slow_excess
+    monkeypatch.setattr(slow_excess, "scan_angles", lambda law, t, u: rng.uniform(-np.pi, np.pi, len(t)))
+    inputs = {k: opts[k] for k in ("epochs", "flags", "sources", "instrument", "windows")}
+    scan = s124.noise_v1_scan_figures(write=True, inputs=inputs, examples=2)
+    used = scan["stars_used"]["two"] + scan["stars_used"]["rest"]
+    assert used == len(scan["stars"]) > 20 and len(scan["pair_corr"]["rest"]) == 9
+    p = np.array([r["p"] for r in scan["stars"]])
+    assert 0.0 <= p.min() and p.max() <= 1.0 and abs(np.median(p) - 0.5) < 0.25   # no scan signal planted
+    assert abs(np.mean(scan["pair_corr"]["rest"])) < 0.1
+    assert (root / "figures" / "vsp01_scan_angle_correlation.pdf").exists()

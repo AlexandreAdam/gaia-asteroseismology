@@ -190,3 +190,33 @@ def test_the_task_drops_the_common_windows_a_file_kept(tmp_path):
     assert drop["windows_dropped"] == expected >= int(np.asarray(stars.mask)[:, 0].sum()) > 0
     assert drop["common_windows"] == CURRENT_WINDOWS and keep["common_windows"] == "kept"
     assert keep["windows_dropped"] == 0
+
+
+def test_quiet_stars_carry_the_af_window_class():
+    ys = [np.ones(3), np.ones(2), np.ones(3)]
+    stars = fit.QuietStars.from_lists([1, 2, 3], [12.9, 13.0, 12.8], [1.0, 1.1, 1.2], ys, [0.01 * y for y in ys],
+                                      windows=[np.array([0, 1, 0]), None, np.array([1, 1, 0])])
+    assert stars.window.tolist() == [[0, 1, 0], [-1, -1, -1], [1, 1, 0]]          # −1: padding or unknown
+    assert stars.arrays()["window"] is stars.window
+    assert stars.subset(np.array([True, False, True])).window.tolist() == [[0, 1, 0], [1, 1, 0]]
+    assert "window" not in fit.QuietStars.from_lists([1], [12.0], [1.0], ys[:1], ys[:1]).arrays()
+
+
+def test_quiet_stars_read_the_af_window_class_from_a_light_curve_file(tmp_path):
+    from gaia_asteroseismology.observations import gaia_epochs as ge
+    n, rng = 40, np.random.default_rng(0)
+    cols = {"source_id": np.repeat([11, 22], n), "transit_id": np.tile(np.arange(n, dtype=np.int64), 2),
+            "g_n_obs": np.full(2 * n, 9), "transit_acq_flags": (rng.random(2 * n) < 0.3).astype(int) << 4,
+            "transit_proc_flags": np.zeros(2 * n, int), "phot_ccd_proc_flags": np.zeros((2 * n, 12), int),
+            "xp_ccd_info_flags": np.zeros((2 * n, 2), int)}
+    for b in ("g", "bp", "rp"):
+        cols[f"{b}_obs_time"] = np.tile(np.arange(n, dtype=float), 2)
+        cols[f"{b}_flux"], cols[f"{b}_flux_error"] = 100 + rng.normal(0, 1, 2 * n), np.ones(2 * n)
+    src = {"source_id": np.array([11, 22]), "ra": np.zeros(2), "dec": np.zeros(2),
+           "G": np.array([12.9, 13.0]), "bp_rp": np.array([1.1, 1.2])}
+    path = ge.write_exchange_file(tmp_path / "x.h5", src, ge.epoch_rows(cols, "DR4"), release="DR4",
+                                  allow_no_scan_angle=True)
+    stars, counts = fit.QuietStars.from_lightcurve_files([path], min_epochs=30)
+    assert counts["with_window"] == 2
+    expected = (cols["transit_acq_flags"] >> 4).reshape(2, n)
+    assert stars.window.tolist() == expected[np.argsort(np.argsort(stars.source_id))].tolist()

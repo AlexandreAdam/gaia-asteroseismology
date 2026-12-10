@@ -47,6 +47,15 @@ renamed or masked flag column raises rather than reading as "no problem". The fi
 (``gaia_release``) and photometric system ("Gaia DR4" for DR4, whose zero points are not yet filled in, so that any
 conversion to magnitudes or janskys raises until they are; ``photometric_systems.GAIA_DR4``).
 
+**The astrometric field's window** (2026-12-10). DR4 rows also carry ``af_window``, the transit's AF window field,
+
+    af_window = (transit_acq_flags >> 4) & 7        (bits 4–6: the window's type and size),
+
+the same on the transit's G, BP and RP rows (an extra row column: the clean-up and the clean files keep it, and
+``LightCurveFile.extra_columns`` returns it). Bit 4 is set for the fainter window class, which takes over across
+G ≈ 12.7–13.1, where transits read in it are 1.0–1.7 ppt fainter than the star's others (study 124, DR4 book
+"What the hot cut leaves"); the noise model takes it as a known regressor. DR3 rows have no such column.
+
 These bits are kept, not acted on: the clean-up drops bit 0 only, and the likelihood's outlier component absorbs the
 rest. Which of them to cut is a choice for the purity study (T1.6), on real data.
 
@@ -96,6 +105,7 @@ RELEASES = {
 }
 DR4_FLAG_COLUMNS = {"transit_acq_flags": 1, "transit_proc_flags": 1, "phot_ccd_proc_flags": 12, "xp_ccd_info_flags": 2}
 MASKED = -1                          # ``as_columns``' fill for a masked integer: a flag of unknown state
+AF_WINDOW_SHIFT, AF_WINDOW_MASK = 4, 0b111   # transit_acq_flags bits 4–6: the AF window's type and size (``af_window``)
 FLAG_MAP = {"variability": 1, "truncated": 2, "multiple_source": 3, "cosmetic_or_attitude": 4, "saturated": 5,
             "satellite_or_noisy": 6, "colour": 7}
 PHOTOMETRIC_SYSTEMS = {"DR3": "Gaia DR3", "DR4": "Gaia DR4"}    # DR4's zero points not yet filled in: conversions raise
@@ -190,6 +200,11 @@ def epoch_rows(cols: Mapping, release: str = "DR4", source_id=None) -> dict:
     tid = np.asarray(cols["transit_id"], np.int64)
     out = {k: [] for k in ("source_id", "time", "value", "error", "band", "transit_id", "fov", "flag")}
     flags = _flags_dr4 if release == "DR4" else _flags_dr3
+    window = None
+    if release == "DR4":                                       # the transit's AF window field, on all its rows
+        acq = dr4_flag_columns(cols, n)["transit_acq_flags"]
+        window = ((acq >> AF_WINDOW_SHIFT) & AF_WINDOW_MASK).astype(np.int8)
+        out["af_window"] = []
     for band in BANDS:
         t, f, e = (np.asarray(cols[c], float) for c in names[band])
         present = np.isfinite(t)
@@ -200,6 +215,8 @@ def epoch_rows(cols: Mapping, release: str = "DR4", source_id=None) -> dict:
                        ("error", np.where(np.isfinite(e), e, 0.0)), ("band", np.full(n, fs.BAND_CODES[band], np.int8)),
                        ("transit_id", tid), ("fov", fov_of(tid)), ("flag", flag.astype(np.uint16))):
             out[key].append(np.asarray(v)[present])
+        if window is not None:
+            out["af_window"].append(window[present])
     return {k: np.concatenate(v) for k, v in out.items()}
 
 

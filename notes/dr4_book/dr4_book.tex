@@ -4123,6 +4123,580 @@ from star to star, in two groups near the instrument's thresholds, and the poole
 into $s$. Next: each star its own white level ($S_k=\omega_k W_k + C_{\rm corr}$, $\omega_k$ spread over stars), and that
 level read against $G$, the thresholds and $M_G$.
 
+\section{v1: each star its own white level (study 124, 2026-12-10)}\label{sec:drb_v1_star}
+\paragraph{The question.} The per-star fit (Section~\ref{sec:drb_v5_star}) found stars differing in their white noise,
+not in every term. v1 lets each star have its own white level and asks whether that spread is smooth, as stars' noise
+would be, or in groups, as an instrument's thresholds would make it. The run is \texttt{dr4-noise-v5-star-v1}, on the
+same \vsoStars{} quiet stars in \vsoBins{} bins of $G$, with the same split into a fitting and a judging half.
+
+\paragraph{The model.} Star $k$'s covariance is split into its white part $W_k$ ($s\sigma^2+j^2$ and the large-error
+term) and everything correlated, $C_{\rm corr}$:
+\begin{equation}
+y_k\mid\lambda_k,\omega_k\sim\mathcal{N}\bigl(\mu_k\mathbf{1},\,\lambda_k[C_{\rm corr}+\omega_k W_k]\bigr),\qquad
+\ln\omega_k\sim\mathcal{N}\bigl(-\tfrac{\tau_W^2}{2},\,\tau_W^2\bigr),
+\end{equation}
+with $\lambda_k$ as before. $\tau_W$ is how much the white levels spread; $\omega_k$ is integrated over with eight
+Gauss--Hermite nodes, and with $\tau_W=0$ the model is v0 exactly. A star's $\bar\omega$ is its posterior mean.
+
+\begin{center}
+\small
+\begin{tabular}{@{}llll@{}}
+\toprule
+test & bar & v1 & v0 \\
+\midrule
+injections recover the terms & pulls $\mathcal{N}(0,1)$ & mean \vsoInjMean, sd \vsoInjSd; \vsoInjOverTwo{} beyond 2$\sigma$ (\vsoInjExpect{} expected) & passed \\
+held-out PIT uniform & KS below the 5\,\% bar & \vsoPitPass{} of \vsoBins{} bins (KS \vsoKsLo--\vsoKsHi) & \vsfPitPass{} of \vsfBins \\
+held-out var\,$z$ by lag & $1\pm0.1$ & \vsoVarZBins{} of \vsoBins{} bins & -- \\
+held-out log likelihood & above v0 & \vsoBeatsVZero{} of \vsoBins{} bins & -- \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+\begin{figure}[htbp]
+\centering
+\drbFigure{1}{vso01_white_spread_and_outliers}
+\caption{vso01. Left, the spread of the white levels, $\tau_W$, by bin. Right, the outlier class's share, v0 (open) and
+v1 (filled): letting the white level spread does not shrink the second class; at $G$ 10--10.5 and 12--13 it
+grows.}\label{fig:vso01}
+\end{figure}
+
+\begin{figure}[htbp]
+\centering
+\drbFigure{1}{vso02_pit_and_loglike}
+\caption{vso02. Left, the held-out PITs' distance from uniform, v0 (open) and v1 (filled), with the 5\,\% bar
+(dashes). Right, the held-out log likelihood v1 gains per star over v0.}\label{fig:vso02}
+\end{figure}
+
+\paragraph{A better likelihood, the wrong shape} (Figures~\ref{fig:vso01}, \ref{fig:vso02}). The method works on
+injected stars. On the held-out stars v1 is more probable than v0 in \vsoBeatsVZero{} bins, by up to half a unit of log
+likelihood per star, so the white levels do differ. But the PIT is worse, and worst where $\tau_W$ is large
+(0.4--1.25): the stars bunch in the middle, more alike than a log-normal spread says. The outlier class does not empty
+either: its share rises to \vsoWHi\,\%. A smooth spread is the wrong shape.
+
+\paragraph{Two groups, not a spread.} v0's second group, \vsoTwoStars{} of the held-out stars, has a median
+$\bar\omega$ of \vsoTwoOmega{} against \vsoRestOmega{} for the rest; \vsoTwoAbove\,\% of it is above 1.5, against
+\vsoRestAbove\,\% of the rest. The white levels fall in two groups, one about half again as noisy as the other, and
+v1's log-normal stretched itself to cover both.
+
+\begin{figure}[htbp]
+\centering
+\drbFigure{1}{vso04_white_level_reads}
+\caption{vso04, the median $\ln\bar\omega$ against $G$ (dashes: the bins' edges at 10.8, 12.5 and 13), against $M_G$
+within each bin, and against how concentrated a star's scan angles are.}\label{fig:vso04}
+\end{figure}
+
+\paragraph{What the group is not tied to} (Figure~\ref{fig:vso04}). Luminosity barely: within a bin the Spearman
+correlation of $\ln\bar\omega$ with $M_G$ is \vsoRhoMg, the most luminous fifth slightly noisier. The scan angles'
+concentration not at all (\vsoRhoScan). The thresholds at $G$ 10.8, 12.5 and 13 cannot be tested here: they are the
+bins' edges, and $\bar\omega$ is relative to each bin's fit, so a step at an edge is a step between fits. Within a bin
+there is no step.
+
+\paragraph{The astrometry.} The quiet sample already excludes DR4's non-single stars (astrometric orbits, spectroscopic
+binaries from the epoch radial velocities, eclipsing binaries), its variables, and RUWE above 1.4: among the
+\vsaStars{} held-out stars of the bins with a second group, \vsaNss{} are flagged non-single and \vsaVariable{}
+variable. What remains are the softer signs of a companion or a crowded window:
+\begin{center}
+\small
+\begin{tabular}{@{}lrrr@{}}
+\toprule
+sign & second group & rest & group's share among stars with it \\
+\midrule
+RUWE $>1.2$ & \vsaRuweGroup\,\% & \vsaRuweRest\,\% & \vsaRuweShareWith\,\% \\
+excess noise $>0.05$\,mas & \vsaAenGroup\,\% & \vsaAenRest\,\% & \vsaAenShareWith\,\% \\
+image harmonic amplitude $>0.5$ & \vsaHarmGroup\,\% & \vsaHarmRest\,\% & \vsaHarmShareWith\,\% \\
+odd windows $>0$ & \vsaOddGroup\,\% & \vsaOddRest\,\% & \vsaOddShareWith\,\% \\
+multiple peaks $>0$ & \vsaMultiGroup\,\% & \vsaMultiRest\,\% & \vsaMultiShareWith\,\% \\
+any of these & \vsaAnyGroup\,\% & \vsaAnyRest\,\% & \vsaAnyShareWith\,\% \\
+\bottomrule
+\end{tabular}
+\end{center}
+Every sign is two to six times more common in the second group: some of it is close companions. But
+$100-\vsaAnyGroup$\,\% of the group shows none, and within a bin $\ln\bar\omega$ hardly correlates with any of them
+(Spearman $\le0.08$). Companions are part of the group, not its cause. (The group is \vsaGroup{} of these stars,
+\vsaAnyShareWithout\,\% of the stars without a sign.)
+
+\paragraph{How to tell a companion from the instrument and from the star.} Three readings make different predictions.
+\begin{itemize}
+\item \emph{A companion inside the window} adds a constant flux: it dilutes the star's signal but adds no white noise.
+A companion adds noise epoch by epoch only near the window's edge, where how much of it falls inside depends on the
+scan direction $\psi$. Its signature: residuals that depend on $\psi$ (with period $180^\circ$, as the window is
+symmetric), and epochs at similar $\psi$ alike however far apart in time.
+\item \emph{Granulation}, the star's own noise over hours, makes epochs close in time alike: the two fields see a star
+106.5 and 253.5\,min apart, and granulation lasting hours correlates them; the instrument's white noise does not.
+\item \emph{The instrument}, a white level set by the window class or the gates, predicts neither, and a level tied to
+the thresholds in $G$.
+\end{itemize}
+The test for the first: for each star, the generalized least-squares $\Delta\chi^2$ of $\cos2k\psi$, $\sin2k\psi$
+($k=1,2$) per field, under the star's own covariance (\texttt{object\_nuisance.scan\_dependence}; $\chi^2_8$ without a
+companion), and the correlation of pairs of epochs more than 60\,d apart as a function of $|\Delta\psi|$. For the
+second, the correlation of the residuals of the visits' two fields, against the correlation the model itself predicts
+for them. Residuals are scaled robustly and clipped at 5$\sigma$, so that a single wild epoch cannot set them; the
+group is no richer in wild epochs (\vspWildTwo\,\% of its stars have one, \vspWildRest\,\% of the rest).
+
+\begin{figure}[htbp]
+\centering
+\drbFigure{1}{vsp01_scan_angle_correlation}
+\caption{vsp01. Left, the correlation of two epochs more than 60\,d apart against their difference in scan angle, for
+the second group and the rest. Middle, the distribution of each star's scan-dependence $p$-value (flat without a
+companion). Right, the correlation of epochs 1.8\,h and 4.2\,h apart (a visit's two fields, at the same scan angle),
+beyond what the model predicts for them.}\label{fig:vsp01}
+\end{figure}
+
+\begin{figure}[htbp]
+\centering
+\drbFigure{1}{vsp02_light_curves_against_psi}
+\caption{vsp02, light curves against the scan angle $\psi$ (modulo $180^\circ$) for the noisiest stars of the second
+group without a wild epoch (top) and stars of the same $G$ from the rest (bottom); the two fields coloured, the binned
+median in black. The group's stars are noisier at every $\psi$; the dependence on $\psi$ is too small to see in one
+star.}\label{fig:vsp02}
+\end{figure}
+
+\paragraph{The noisier group depends on the scan angle} (Figure~\ref{fig:vsp01}). Over all \vspStarsTwo{} stars of the
+group and \vspStarsRest{} of the rest, two epochs more than 60\,d apart are alike when the scan angles match: the
+correlation is \vspCorrZeroTwo{} within $10^\circ$ in the group, against \vspCorrZeroRest{} in the rest, and it is gone
+by $30^\circ$. Time does not make it: the pairs at small and large $|\Delta\psi|$ are equally far apart (a median of
+about 1.5 years in both), and the peak (within $10^\circ$, over the mean at 40--$90^\circ$) is the same at lags of
+60--400\,d (\vspPeakShortTwo{} in the group, \vspPeakShortRest{} in the rest) and of 400--5000\,d (\vspPeakLongTwo,
+\vspPeakLongRest). Nor does the sky: the group's share is \vspShareLatLow, \vspShareLatMid{} and \vspShareLatHigh\,\%
+at ecliptic latitudes 0--30, 30--60 and above $60^\circ$, though the number of epochs and the spread of scan angles
+change across them. Star by star, \vspSigTwo\,\% of the group depend on $\psi$ at $p<0.01$, against \vspSigRest\,\% of
+the rest; both are above the 1\,\% expected, so the rest carries a weaker $\psi$ effect too.
+
+This is what a companion at the window's edge does: it falls in or out of the window as the scan turns, so epochs at the
+same $\psi$ share its flux, years apart. The peak is about 2.5 times stronger in the group.
+
+\begin{figure}[htbp]
+\centering
+\drbFigure{1}{vsp03_psi_variance_share}
+\caption{vsp03, how much of the noisier group's extra variance follows the scan angle, in the bins where v0 found a
+second group. Left, the group's mean white variance minus the rest's (squares) and the same for the variance that
+repeats with $\psi$ across pairs more than 60\,d apart (circles), bootstrap errors over stars. Right, their ratio; dashes,
+pooled over the bins.}\label{fig:vsp03}
+\end{figure}
+
+\paragraph{How much it explains: a few per cent} (Figure~\ref{fig:vsp03}). For each star, the variance that repeats with
+$\psi$ is its residuals' variance times the peak of its own pair correlation; its white variance is
+$\bar\lambda_k\bar\omega_k W_{ii}$. The typical star of the group has \vspWhiteRatioLo--\vspWhiteRatioHi{} times the
+white variance of the rest (medians, by bin): the group is noisier by $\bar\lambda_k$ as well as by $\bar\omega_k$.
+Of the group's extra variance, the part that follows $\psi$ is \vspPsiShareLo--\vspPsiShareHi\,\% by bin
+(\vspPsiShare\,\% pooled). Companions at the window's edge are real and detectable in the group, but they explain
+almost none of its noise. The rest of the excess is white at every $\psi$, as the light curves show
+(Figure~\ref{fig:vsp02}).
+
+\paragraph{And over hours.} A visit's two fields see the star at the same $\psi$, so their correlation carries the $\psi$
+effect as well as anything lasting hours. Beyond what the model predicts, the group's is higher than the rest's by
+about 0.11 at 1.8\,h and 0.05 at 4.2\,h (\vspExcessOneGroup{} against \vspExcessOneRest; \vspExcessTwoGroup{} against
+\vspExcessTwoRest). The $\psi$ effect alone, at long lags, is about 0.06. The rest of the 1.8\,h excess fades by 4.2\,h:
+a hint of a signal lasting an hour or two in the group's stars, not yet a measurement. (The model over-predicts the
+rest's short-lag correlation by about 0.1: the same narrowness at short lags as Figure~\ref{fig:vsf03}.)
+
+\paragraph{The verdict and next.} By the rule fixed before the data, a no-go: the PIT fails in every bin. What it
+taught: the white levels differ, in two groups rather than a spread; the groups are not luminosity, not the sky or
+scan pattern, not wild epochs, and only a few per cent of its extra variance follows the scan angle as a companion at the
+window's edge would; the rest is white at every $\psi$, with a hint of a part lasting an hour or two. Next (v2, awaiting the go): two white-level classes ($\omega\in\{1,\omega_2\}$,
+share $w_2$) with $\lambda_k$ on top, in bins that straddle $G=10.8$ and 13 so that a threshold can show inside one fit;
+and the $\psi$ and two-field reads above.
+
+\section{Who the noisier stars are: stars hotter than 6\,200\,K (study 124, 2026-12-10)}\label{sec:drb_v1_identity}
+\paragraph{The question.} v1 (Section~\ref{sec:drb_v1_star}) left a group of quiet stars noisier than the rest in their
+white noise, not luminous, not wild epochs, and followed by the scan angle for a few per cent of its excess only. Two
+further facts pointed elsewhere: the group lies closer to the Galactic plane, and the quiet sample's evolved cut uses
+magnitudes and colours that are not dereddened. The run \texttt{dr4-quiet-labels-v0} cut the RVS/XP spectra's labels
+to the quiet stars; \vsgLabelled\,\% of the \vsgStars{} held-out stars have them.
+
+\paragraph{The techniques used, defined.} Everything in this section and the last rests on these.
+\begin{center}
+\small
+\begin{tabular}{@{}p{0.24\textwidth}p{0.72\textwidth}@{}}
+\toprule
+technique & definition and why \\
+\midrule
+residuals & $e_i=y_i-\bar y_{f(i)}$: each epoch's flux less its field's weighted mean, so that the fields' offsets do not
+count as noise. \\
+robust scale & $\hat\sigma_e=1.4826\,\mathrm{median}\,|e-\mathrm{median}\,e|$, the median absolute deviation scaled to a
+Gaussian's $\sigma$: one wild epoch cannot set it. \\
+wild epoch, clipping & an epoch with $|e_i|>5\hat\sigma_e$; for the correlations, $e_i$ is clipped at $\pm5\hat\sigma_e$
+and rescaled to unit variance. \\
+excess over the reported error & $r=\hat\sigma_e/\mathrm{median}\,\sigma_i$, per star: model-free, and independent of
+how each bin's fit classed its stars. \\
+scan angle $\psi$ & the direction of Gaia's scan across the star at each epoch, from the scanning law
+(\texttt{tasks.slow\_excess.scan\_angles}). The window is symmetric, so only $\psi$ modulo $180^\circ$ matters, and
+$|\Delta\psi|$ is folded onto $[0^\circ,90^\circ]$. \\
+correlation by $|\Delta\psi|$ & the mean of $e_ie_j$ over pairs more than 60\,d apart, binned in $|\Delta\psi|$, each
+star counted once per bin. A companion at the window's edge makes epochs at the same $\psi$ alike, years apart. \\
+scan-dependence test & the generalized least-squares $\Delta\chi^2=b^\top F^{-1}b$ of $\cos2k\psi$, $\sin2k\psi$ ($k=1,2$)
+per field, with $F=X_1^\top P_0X_1$, $b=X_1^\top P_0y$ and $P_0$ the projection that removes the fields' means under the
+star's own covariance $S=\bar\lambda S(\theta,\bar\omega)$; $\chi^2_8$ without a companion
+(\texttt{object\_nuisance.scan\_dependence}). \\
+variance that follows $\psi$ & $v_\psi=\hat\sigma^2_{e}\,[\bar c(|\Delta\psi|<10^\circ)-\bar c(40\text{--}90^\circ)]$,
+$\bar c$ the star's own pair correlation; set against its white variance $\bar\lambda\bar\omega W_{ii}$. \\
+the model's own correlation & for the residuals as computed, $S'=PSP^\top$ with $P=I-X(X^\top WX)^{-1}X^\top W$ ($X$ the
+fields' indicators, $W=\mathrm{diag}\,\sigma^{-2}$), and $R_{ij}=S'_{ij}/\sqrt{S'_{ii}S'_{jj}}$: what the noise model
+predicts for the two fields' correlation, to compare with what is seen. \\
+dereddening & $M_{G,0}=G+5\log_{10}(\varpi/100\,\mathrm{mas})-A_G$ and $(BP-RP)_0=(BP-RP)-E(BP-RP)$, with $A_G$ and
+$E(BP-RP)=A_{BP}-A_{RP}$ from MARCS for the star's own spectrum at the spectra's $E(B-V)$
+(\texttt{stars.synthetic\_photometry}, $A_0=3.1\,E(B-V)$). \\
+evolved cuts & the quiet sample's: $M_G$ more than 1\,mag above the rough main sequence $4.67+4.1[(BP-RP)-0.82]$, on raw
+magnitudes; here also dereddened, and by the spectra's $\log g<3.8$. \\
+colour against temperature & the excess on a grid of observed $BP-RP$ by the spectra's $T_{\rm eff}$. Reddening decouples
+the two: Gaia's calibration follows the observed colour, the star's physics its temperature. \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+\paragraph{Not reddened dwarfs.} The suspicion was that reddened F dwarfs pass the raw evolved cut near the plane. They
+do pass it, but they are not the group. Dereddened, the cut keeps \vsgKeptDeredGroupLo--\vsgKeptDeredGroupHi\,\% of the
+group and \vsgKeptDeredRestLo--\vsgKeptDeredRestHi\,\% of the rest; by the spectra's $\log g$, \vsgKeptLoggGroupLo--%
+\vsgKeptLoggGroupHi\,\% of the group are evolved against \vsgKeptLoggRestLo--\vsgKeptLoggRestHi\,\% of the rest. The
+group is, if anything, more evolved. (The quiet sample as a whole is less evolved than intended: only \vsgEvolvedLogg\,\%
+of it has $\log g<3.8$; dereddening alone would keep \vsgEvolvedDered\,\%.)
+
+\paragraph{Hotter, brighter, younger.} In every bin with a second group its stars are hotter (median $T_{\rm eff}$
+\vsgTeffGroupLo--\vsgTeffGroupHi\,K against \vsgTeffRestLo--\vsgTeffRestHi), of lower gravity (\vsgLoggGroupLo--%
+\vsgLoggGroupHi{} against \vsgLoggRestLo--\vsgLoggRestHi), brighter after dereddening by \vsgBrighterLo--%
+\vsgBrighterHi\,mag, and nearer the plane (median $|b|$ \vsgLatGroupLo--\vsgLatGroupHi$^\circ$ against
+\vsgLatRestLo--\vsgLatRestHi): F-type subgiants of somewhat higher mass, a younger population. (Their spectroscopic
+[M/H] is lower, \vsgMhGroupLo{} to \vsgMhGroupHi{} against about $-0.13$, as fits of hot, often fast-rotating stars tend
+to give: not to be read as a metal-poor population.)
+
+\begin{figure}[htbp]
+\centering
+\drbFigure{1}{vsg01_group_by_temperature}
+\caption{vsg01. Left, the noisier group's share of the stars by the spectra's $T_{\rm eff}$, in the bins where v0 found
+it, by Galactic latitude. Right, each star's scatter over its reported error (median) by $T_{\rm eff}$, in every bin,
+by $G$: independent of the fits' classes.}\label{fig:vsg01}
+\end{figure}
+
+\paragraph{The temperature decides it} (Figure~\ref{fig:vsg01}). The group's share rises with temperature: \vsgShareCool\,\%
+at \vsgShareCoolT\,K, \vsgShareMid\,\% at \vsgShareMidT, \vsgShareWarm\,\% at \vsgShareWarmT{} and \vsgShareHot\,\% at
+\vsgShareHotT\,K. The latitude trend is mostly this: hot, young stars lie near the plane; at fixed temperature a weaker
+trend with latitude remains. The model-free excess shows the same step at about 6\,200\,K in every range of $G$,
+including $G$ 10.8--12.5, where no fit found a second group: there the outlier class took the very noisy stars instead,
+and the hot stars' smaller excess was left in the spread $\nu$.
+
+\paragraph{The star, not Gaia's colour calibration.} The excess $r$ (median) on observed colour and the spectra's
+temperature:
+\begin{center}
+\small
+\begin{tabular}{@{}lccccc@{}}
+\toprule
+observed $BP-RP$ & 5\,000--5\,800\,K & 5\,800--6\,100 & 6\,100--6\,300 & 6\,300--6\,500 & 6\,500--7\,000 \\
+\midrule
+0.60--0.75 & \vsgGridAa & \vsgGridAb & \vsgGridAc & \vsgGridAd & \vsgGridAe \\
+0.75--0.85 & \vsgGridBa & \vsgGridBb & \vsgGridBc & \vsgGridBd & \vsgGridBe \\
+0.85--0.95 & \vsgGridCa & \vsgGridCb & \vsgGridCc & \vsgGridCd & \vsgGridCe \\
+0.95--1.10 & \vsgGridDa & \vsgGridDb & \vsgGridDc & \vsgGridDd & \vsgGridDe \\
+1.10--1.40 & \vsgGridEa & \vsgGridEb & \vsgGridEc & \vsgGridEd & \vsgGridEe \\
+\bottomrule
+\end{tabular}
+\end{center}
+Along a row (fixed observed colour) the excess rises with temperature; down a column (fixed temperature) it hardly moves.
+An instrumental effect would follow the colour Gaia sees. This one follows the star's temperature: the stars hotter than
+about 6\,200\,K vary themselves, at a few tenths of a ppt, on times short enough to look white at Gaia's sampling.
+
+\paragraph{What they are likely to be.} 6\,200\,K is the Kraft break: hotter stars have thin convective envelopes, spin
+fast, and from about 6\,500\,K enter the $\gamma$\,Dor and $\delta$\,Scuti instability strip. \emph{Kepler} and TESS find
+a large share of such F stars variable at 0.1--1\,ppt: g-mode pulsations of 0.3--3\,d, p-modes of 0.5--6\,h, and
+rotational signals. Sampled by Gaia these are white over days, partly correlated within a visit, as the group's
+two-field correlation hinted (Section~\ref{sec:drb_v1_star}). The companions at the window's edge are a smaller, separate
+part. The light curves' test for short periods (Section~\ref{sec:drb_hot_stars}) finds them.
+
+\paragraph{What it changes.} The quiet stars measure the instrument only if they are quiet. Their noise model should be
+fitted on stars cooler than about 6\,100\,K by the spectra (or carry the star's temperature in the white level), and the
+evolved cut should use the spectra's $\log g$ where they exist. For T1's giants (3\,300--5\,000\,K) none of these stars
+are a concern; what matters is that the instrument's white level, learned from quiet stars, is not inflated by hot stars'
+own variability.
+
+\section{The hot stars: a cut, their pulsations, and the sky (study 124, 2026-12-10)}\label{sec:drb_hot_stars}
+Section~\ref{sec:drb_v1_identity} found the noisier group to be mostly stars hotter than about 6\,200\,K. This section
+turns that into a cut, tests whether the stars pulsate, and asks whether they are the extra jitter the quiet stars' sky
+term found towards the inner Galaxy and the anticentre ($\eta$, Sections~\ref{sec:drb_white_noise} and~\ref{sec:drb_quiet_refit_v1}).
+
+\begin{center}
+\small
+\begin{tabular}{@{}lp{0.68\linewidth}@{}}
+\toprule
+Term & Definition \\
+\midrule
+excess $r$ & a star's robust scatter, $1.4826\,\mathrm{MAD}$ of its epochs with the field medians removed, over its median
+reported error; given relative to the cool quiet stars' in its $G$ bin \\
+the cut & keep stars whose spectra give $T_{\rm eff} < \vshFitTeff$\,K, with both labels (\code{hot\_cut}) \\
+noisy, quiet & $r \ge 1.6$, and $r < 1.1$ (for the tests below); ``the group'' is v0's class $r_{v0}\ge0.5$ \\
+covariance by lag & the mean product of two epochs' residuals at a lag, over the cool quiet stars' variance \\
+visit shuffle & the epochs' values permuted within each visit (a day): keeps slow signals, destroys those of hours \\
+$\eta$ & the quiet stars' sky term, $j = j_0 e^{\eta}$ (\code{dr4-quiet-refit-v2}), pixels touching the held-out sky
+masked \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+\paragraph{The cut.} In steps of 50\,K the excess is flat to 6\,100\,K and steps up by about 12\,\% by 6\,250\,K. The step
+is there at $|b|>30^\circ$ with $E(B-V)<0.05$, in every latitude band and among unflagged dwarfs, so it is the stars, not
+the dust; reddening adds its own 6--11\,\% at $E(B-V)>0.2$, at every temperature. A slanted edge or a $\log g$ bound changes
+every statistic below by under 0.5\,\%. On the noise fit's sample (\vshFitStars{} stars):
+
+\begin{center}
+\small
+\begin{tabular}{@{}lcc@{}}
+\toprule
+ & before the cut & after \\
+\midrule
+median excess & \vshFitMedianBefore & \vshFitMedianAfter \\
+spread of $\ln r$ (1.4826 MAD) & \vshFitSpreadBefore & \vshFitSpreadAfter \\
+90th percentile & \vshFitQninetyBefore & \vshFitQninetyAfter \\
+stars above 1.6 [\%] & \vshFitNoisyBefore & \vshFitNoisyAfter \\
+the group's share [\%] & \vshFitGroupBefore & \vshFitGroupAfter \\
+\bottomrule
+\end{tabular}
+\end{center}
+It removes \vshFitRemoved{} stars (\vshFitRemovedShare\,\%; \vshFitBinJRemoved--\vshFitBinCRemoved\,\% by $G$ bin), half
+the group but also \vshFitRestRemoved\,\% of the rest: a costly cut, and the group shrinks rather than vanishes. On every
+quiet star (\vshAllStars, dwarfs and flagged stars included) it removes \vshAllRemovedShare\,\%, and helps less (spread
+\vshAllSpreadBefore{} to \vshAllSpreadAfter): K dwarfs and the most luminous giants are noisy for their own reasons.
+
+\begin{figure}[htbp]\centering
+\drbFigure{1}{vsh01_excess_kiel}
+\caption{vsh01. The excess on the Kiel diagram from the spectra, and against $T_{\rm eff}$, with the cut at
+\vshFitTeff\,K.}\label{fig:vsh01}
+\end{figure}
+
+\paragraph{Do they pulsate?} Two tests on the light curves (Figure~\ref{fig:vsh03}).
+\begin{itemize}
+\item \emph{How fast the extra noise forgets.} In the hot noisy stars (\vshPulHotNoisyStars) the covariance is
+\vshPulHotNoisyCovFields{} at 1.8\,h (the two fields), \vshPulHotNoisyCovSpin{} at 6\,h (the next spin) and
+\vshPulHotNoisyCovDay{} at a day; quiet stars sit near 0.2 at every lag. About half the extra variance is gone within
+1.8\,h, as p-modes would be, and the rest lasts hours. A blend that follows the scan angle would not fade: the two fields
+and the next spin see the star at nearly the same angle.
+\item \emph{Periodograms against the star's own visit shuffle} (1\,100 stars, 0.01--50\,d$^{-1}$). In the $\delta$\,Sct
+band (46--580\,µHz) the star's highest peak beats its shuffle's in \vshPulDsctHotNoisyPaired\,\% of the hot noisy stars
+and \vshPulDsctHotTopPaired\,\% of the 100 noisiest, against 48--52\,\% for the cool and quiet classes (chance is 50\,\%);
+the $\gamma$\,Dor band (3.5--46\,µHz) shows a weaker version (\vshPulGdorHotNoisyPaired\ and
+\vshPulGdorHotTopPaired\,\%), the slow band nothing, as it must under this shuffle.
+\end{itemize}
+The population's case is strong; the single star's is weak. A clear detection on its own is rare (\vshPulDsctHotNoisy\,\%
+of hot noisy stars, \vshPulDsctHotTop\,\% of the noisiest, 1--2\,\% in the controls), and about a quarter of those fall
+on Gaia's sampling aliases (multiples of 4\,d$^{-1}$, 13.52\,d$^{-1}$): 60--200 epochs do not resolve multi-mode,
+sub-ppt pulsation star by star. Three stars do show one clean period of about 2\,ppt (Figure~\ref{fig:vsh04}): 104.4,
+86.7 and 112.4\,µHz, at 6\,340--6\,560\,K and $\log g$ 3.1--3.4. The step at 6\,150\,K is cooler than the instability
+strip's classical red edge: either the spectra's temperatures run cool there, or fast rotation above the Kraft break adds
+its own signal.
+
+\begin{figure}[htbp]\centering
+\drbFigure{1}{vsh03_pulsator_tests}
+\caption{vsh03. Left: covariance by lag (over the cool quiet stars' variance) for hot and cool, noisy and quiet stars.
+Right: the share of stars whose highest peak beats its visit shuffle's, by band; 50\,\% is chance.}\label{fig:vsh03}
+\end{figure}
+
+\begin{figure}[htbp]\centering
+\drbFigure{0.85}{vsh04_example_light_curves}
+\caption{vsh04. Light curves, periodograms and folds: three hot stars with one clean period (rows 1--3), and a cool
+subgiant whose signal is slow (row 4, 1.1\,µHz, about 11\,d).}\label{fig:vsh04}
+\end{figure}
+
+\paragraph{The cool tail is something else.} The group's cool members are mostly subgiants at 5\,100--5\,400\,K and $\log g$
+3.3--3.8, 15--19\,\% of them noisy; the red-clump box is only mildly so (10\,\%). Their extra covariance lasts days
+(\vshPulCoolNoisyCovFields{} at 1.8\,h, \vshPulCoolNoisyCovDay{} at a day) and they have no excess in the $\delta$\,Sct
+band (\vshPulDsctCoolNoisyPaired\,\%): slow variability, most likely spots and rotation (active subgiants, RS\,CVn-like
+binaries). A $\log g$ bound would be the lever for them.
+
+\paragraph{On the sky} (Figure~\ref{fig:vsh05}). Hot stars are up to 70\,\% of the quiet stars along the plane, mostly
+reddened F dwarfs that pass the evolved cut on observed colour and magnitude. The excess map shows the bulge, the
+anticentre and a band that runs north from the Galactic centre and south of the anticentre: the ecliptic.
+
+\begin{figure}[htbp]\centering
+\drbFigure{1}{vsh05_hot_stars_sky}
+\caption{vsh05. Galactic sky maps: the hot stars' share and the quiet stars' sky term $\eta$ (top); the group's share
+before and after the cut (middle; held-out half only, so sparse); the median excess before and after (bottom).}\label{fig:vsh05}
+\end{figure}
+
+\paragraph{The extra jitter towards the bulge and the anticentre.} $\eta$ is \vshSkyInnerEta{} towards the inner Galaxy and
+\vshSkyAntiEta{} towards the anticentre, \vshSkyPlaneEta{} in the plane at $\ell$ 30--150$^\circ$. The quiet stars'
+median excess by region:
+
+\begin{center}
+\small
+\begin{tabular}{@{}lcccc@{}}
+\toprule
+region & hot stars [\%] & $\eta$ & excess before [\%] & after the cut [\%] \\
+\midrule
+inner Galaxy & \vshSkyInnerHot & \vshSkyInnerEta & \vshSkyInnerBefore & \vshSkyInnerAfter \\
+anticentre & \vshSkyAntiHot & \vshSkyAntiEta & \vshSkyAntiBefore & \vshSkyAntiAfter \\
+plane, $\ell$ 30--150$^\circ$ & \vshSkyPlaneHot & \vshSkyPlaneEta & \vshSkyPlaneBefore & \vshSkyPlaneAfter \\
+$|b| > 60^\circ$ & \vshSkyHighHot & \vshSkyHighEta & \vshSkyHighBefore & \vshSkyHighAfter \\
+\bottomrule
+\end{tabular}
+\end{center}
+The cut takes out about half of the excess but not the pattern: the pixels' rank correlation with $\eta$ goes from
+\vshSkyRhoBefore{} to \vshSkyRhoAfter. What is left follows the ecliptic (Figure~\ref{fig:vsh06}): after the cut and off
+the plane, 1.02 at $|\beta|<10^\circ$ against 0.91 at $|\beta|>65^\circ$. The ecliptic crosses the plane at the Galactic
+centre and the anticentre, where Gaia's scanning law also gives the fewest epochs (about 65 against 100), and near the
+ecliptic poles pairs 6\,h apart in the same field correlate more than across fields (0.49 against 0.19), a sign of the
+fields' offsets. This agrees with the earlier reading that $\eta$'s pattern follows the scanning law
+(Section~\ref{sec:drb_white_noise}); the hot stars were inflating it in the plane.
+
+\begin{figure}[htbp]\centering
+\drbFigure{1}{vsh06_excess_by_region}
+\caption{vsh06. Left: the median excess by region, before and after the cut, beside $1+\eta$. Right: the excess after
+the cut against ecliptic latitude, in three bands of Galactic latitude.}\label{fig:vsh06}
+\end{figure}
+
+\paragraph{Where the calibration stars sit} (Figure~\ref{fig:ncs01}). The cuts, in order: the quiet sample outside the
+held-out sky (\ncsQuiet{} stars: $G$ 7.5--13.5, $\varpi/\sigma_\varpi>10$, $M_G>2$, RUWE $<1.4$, not flagged variable,
+at least 30 epochs); the fits' $G$ 9.5--13.5 (\ncsInG); evolved, 1\,mag above a rough main sequence (\ncsEvolved);
+BP\,$-$\,RP $<1.8$ (\ncsColour); no sign of a companion or blend (RUWE, IPD multi-peak, non-single-star, NSS:
+\ncsUnflagged); and now the hot cut (\ncsCool). What is left is subgiants and the base of the red giant branch: $M_G$
+\ncsCalLoMG--\ncsCalHiMG{} (median \ncsCalMedianMG), $\log g$ \ncsCalLoLogg--\ncsCalHiLogg, BP\,$-$\,RP
+\ncsCalLoC--\ncsCalHiC{} (5th--95th percentiles). T1's giants are BP\,$-$\,RP \ncsGiantsLoC--\ncsGiantsHiC{} and $\log g$
+\ncsGiantsLoLogg--\ncsGiantsHiLogg: the two meet only near BP\,$-$\,RP 1.5, so every instrument term but the white
+level is carried to the giants by $G$ alone (\code{design/noise\_pipeline.md}, \S3), and the hot cut takes the bluest
+third of the sample away without bringing it any closer to them.
+
+\begin{figure}[htbp]\centering
+\drbFigure{1}{ncs01_calibration_hr}
+\caption{ncs01. The quiet stars on the colour--magnitude diagram with the sample's cuts (left), and on the spectra's
+Kiel diagram beside T1's giants (right, grey): the calibration sample (blue), the stars the hot cut removes (orange) and
+the other quiet stars (grey dots: the main sequence, and stars outside the fits' $G$, colour or flags).}\label{fig:ncs01}
+\end{figure}
+
+\paragraph{What the calibration covers of the targets} (Figure~\ref{fig:ncs02}). The instrument's terms depend on the
+apparent $G$ and the observed colour, so that is the plane to compare in. Of T1's \nccTargets{} targets (median
+BP\,$-$\,RP \nccTargetCMedian), only \nccCovered\,\% sit in a cell ($\Delta G = 0.25$, $\Delta(\mathrm{BP}-\mathrm{RP}) =
+0.1$) holding at least \nccMinCal{} calibration stars; \nccRedder\,\% are redder than the sample's 95th percentile
+(\nccCalCNinetyFive), and \nccBrighter\,\% brighter than its $G = 9.5$. Loosening the colour cut would not close the gap:
+the evolved, unflagged quiet stars redder than 1.8 number \nccRedQuiet, 91\,\% of them fainter than $G = 12$. Quiet stars
+this red and this bright are giants, and giants are not quiet. So for most targets every term but the white level (which
+the giants' own short-lag pairs measure, by $G$ and colour: Section~\ref{sec:drb_white_noise}) is carried by $G$ alone
+from bluer stars. The way to cover them is to let the giants into the calibration with their own signal modelled (PLAN
+T1.34 (3)), not to look for redder quiet stars.
+
+\begin{figure}[htbp]\centering
+\drbFigure{1}{ncs02_calibration_coverage}
+\caption{ncs02. Left: T1's targets (grey, density) on apparent $G$ against observed BP\,$-$\,RP, with the outline of the
+cells holding at least \nccMinCal{} calibration stars (blue) and the evolved quiet stars the colour cut drops (red).
+Right: calibration stars per cell where there are targets; hatched, targets with no calibration star.}\label{fig:ncs02}
+\end{figure}
+
+\paragraph{What it changes.} (1) The quiet stars that calibrate the instrument for T1's giants (all below 5\,500\,K) should
+be cool: the per-star noise fit is redone below the cut (PLAN T1.35 (1)), expecting the second white level to shrink,
+not vanish. (2) Half of $\eta$'s inner-Galaxy and anticentre excess was hot stars, not the instrument; the rest looks
+like the scanning law, so the sky term may be better written in ecliptic latitude or the number of epochs than as a
+Galactic map. (3) Real signal is there, stellar (F-star pulsation, active subgiants) and instrumental (the ecliptic
+term); none of it is a concern for the giants beyond the instrument's white level it inflated.
+\smallskip\noindent\emph{Regenerate:} \code{python studies/124\_giants\_white\_noise.py noise-v1-hot-stars} (about
+10\,s from the caches; \code{--refresh} rebuilds them, about 7\,min).
+
+\section{What the hot cut leaves: the instrument's step at $G\approx13$ (study 124, 2026-12-10)}\label{sec:drb_g13}
+\paragraph{The cut that isolates it.} The per-star noise fit found a second, noisier group of quiet stars
+(Section~\ref{sec:drb_v1_star}). The hot cut ($T_{\rm eff} < \vshFitTeff$\,K from the spectra,
+Section~\ref{sec:drb_hot_stars}) removes the part that is stellar, the F stars' own pulsation, and so isolates what is
+left: \vsrGroup{} of the \vsrSeen{} kept stars that the v0 fit classified (\vsrShare\,\%), half the group before the cut.
+This section asks what those stars are.
+
+\paragraph{Where they are} (Figures~\ref{fig:vsr01} and~\ref{fig:vsr02}).
+\begin{itemize}
+\item \emph{In $G$, sharply.} The group is \vsrShareMid\,\% of the stars at $G$ 10.8--12.5, \vsrShareFaint\,\% at
+12.5--13.5 and \vsrShareBright\,\% at 9.5--10.8. In fine slices it peaks at \vsrShareStep\,\% at $G$ 12.95--13.0
+(\vsrShareBelow\,\% at 12.7--12.85), and the stars' median excess $r$ jumps there from \vsrExcessBelow{} to
+\vsrExcessStep.
+\item \emph{Not in colour or temperature, once $G$ is fixed.} At $G$ 10.8--12.5 the share is \vsrMidTeffLo--\vsrMidTeffHi\,\%
+at every $T_{\rm eff}$ from 4\,600 to 6\,100\,K. The bumps in the middle and right panels of Figure~\ref{fig:vsr01}
+appear only at faint $G$: at $G$ 12.5--13.5 the stars of 5\,200--5\,400\,K reach \vsrFaintBump\,\% against
+\vsrFaintRest\,\% for the rest. That bump is the one stellar hint left (perhaps the active subgiants of
+Section~\ref{sec:drb_hot_stars}, visible only where the instrument already adds noise), and it is small beside the step
+in $G$.
+\item \emph{Not on the sky.} No Galactic pattern, and only a slight rise with ecliptic latitude
+(\vsrBetaLo--\vsrBetaHi\,\%), unlike the ecliptic excess of Section~\ref{sec:drb_hot_stars}.
+\end{itemize}
+
+\begin{figure}[htbp]\centering
+\drbFigure{1}{vsr01_remaining_group}
+\caption{vsr01. The noisier group's share among the stars the hot cut keeps, against $G$ (the noise fits' bin edges in
+grey), the observed colour and the spectra's $T_{\rm eff}$.}\label{fig:vsr01}
+\end{figure}
+
+\begin{figure}[htbp]\centering
+\drbFigure{1}{vsr02_remaining_group_sky}
+\caption{vsr02. The group's share on the sky (pixels of 215\,deg$^2$ with at least 30 classified stars; the held-out
+sky white) and against ecliptic latitude.}\label{fig:vsr02}
+\end{figure}
+
+\paragraph{The hypothesis: a readout step near $G = 13$.} As we understand Gaia's on-board readout, $G\approx13$ is
+where the astrometric field's windows change, from two-dimensional windows for brighter stars to one-dimensional,
+binned windows for fainter ones. The class is chosen for each transit from the on-board magnitude estimate, which
+scatters about the star's mean. A star whose mean $G$ is just under 13 then has most transits read one way and a
+minority the other, and if the two are calibrated slightly differently, that minority sits at a different flux level.
+In a model binned by $G$ this shows up as extra white noise that differs from star to star, concentrated just below
+13: a second noisier group. The hypothesis predicts:
+(i) light curves in two levels, common only just below 13;
+(ii) one sign: the minority level offset the same way in nearly every star;
+(iii) a similar gap from star to star;
+(iv) minority epochs random in time, not clustered as an eclipse or a dimming would be;
+(v) possibly a dependence on the field of view, if the two telescopes' on-board magnitudes differ.
+
+\paragraph{A first test} (Figure~\ref{fig:vsr03}). \vsrStarsTested{} light curves at $G$ 11.5--13.5 (field medians, the
+common windows and the drift removed, epochs beyond 6 robust $\sigma$ dropped), each fitted as two Gaussian levels of
+one width against one; a star is ``split'' at $\Delta\ln L > \vsrDlnl$.
+
+\begin{center}
+\small
+\begin{tabular}{@{}lccc@{}}
+\toprule
+& $G$ 12.0--12.5 & $G$ 12.85--13.0 & $G$ 13.1--13.5 \\
+\midrule
+light curves split [\%] & \vsrSplitControl & \vsrSplitNear & \vsrSplitFaint \\
+\quad of which minority level fainter [\%] & \vsrFainterControl & \vsrFainterNear & \vsrFainterFaint \\
+gap between the levels [ppt] & \vsrGapControl & \vsrGapNear & \vsrGapFaint \\
+minority share of epochs [\%] & \vsrMinorControl & \vsrMinorNear & \vsrMinorFaint \\
+minority epochs in field 1 [\%] (all epochs) & \vsrFovMinorControl{} (\vsrFovAllControl) & \vsrFovMinorNear{}
+(\vsrFovAllNear) & \vsrFovMinorFaint{} (\vsrFovAllFaint) \\
+pairs within a day both minority (chance) & \vsrClusteredControl{} (\vsrChanceControl) & \vsrClusteredNear{}
+(\vsrChanceNear) & \vsrClusteredFaint{} (\vsrChanceFaint) \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+Just below 13 the share of split light curves triples. There the minority level is fainter in almost every star, by
+about \vsrGapNear\,ppt in about \vsrMinorNear\,\% of the epochs, and those epochs come from field 1 in \vsrFovMinorNear\,\%
+of cases, against \vsrFovAllNear\,\% of all epochs. They are close to random in time (\vsrClusteredNear{} against
+\vsrChanceNear{} by chance), while below 12.5 the rarer splits cluster more (\vsrClusteredControl{} against
+\vsrChanceControl): real events and the early epochs. Predictions (i), (ii), (iv) and (v) hold; for (iii) only the median gap is measured so far. A one-sided, field-dependent,
+per-transit offset is an instrument's signature, not a star's. (The split share also rises below $G = 12$, where the
+large-error term of $G\approx11$ already lives.)
+
+\begin{figure}[htbp]\centering
+\drbFigure{1}{vsr03_two_levels}
+\caption{vsr03. Left: the share of light curves better fitted by two levels than one, against $G$. Middle: among the
+split stars, the share whose minority level is the fainter and the minority epochs' share in field 1 (dotted: 50\,\%).
+Right: one star at $G$ 12.89, its epochs by level.}\label{fig:vsr03}
+\end{figure}
+
+\paragraph{DR4's own label confirms it.} DR4's epoch photometry records each transit's window:
+\code{transit\_acq\_flags} bits 4--6 give the astrometric field's window type and size, bit 4 set for the fainter
+class. The per-transit flag run (\code{dr4-transit-flags-v0}, runbook; 24.5\,M transits of the quiet stars) counted them
+by $G$. The share of transits in the fainter class is \vsrWcAShare\,\% at $G$ 12.7--12.8, \vsrWcBShare\,\% at
+12.8--12.9, \vsrWcCShare\,\% at 12.9--13.0 and \vsrWcDShare\,\% at 13.0--13.1: the class switches across exactly the
+slices where the light curves split. Transits read in the fainter class are fainter than the star's other transits by
+\vsrWcOffsetLo--\vsrWcOffsetHi\,ppt (mean flux deviation with the bit on minus off; \vsrWcBOffset{} and \vsrWcCOffset\,ppt
+at 12.8--13.0) in every slice where both classes occur. That is the minority level's sign, and the same order as its
+gap. (The split stars' gap, \vsrGapNear\,ppt, is larger because the test selects the clearest splits.)
+
+\paragraph{What is not yet shown, and how to show it.}
+\begin{enumerate}
+\item \emph{Star by star, and by field.} The flag run counts by $G$ only. Our cleaned light curves keep a summary flag
+without the window bits, so the label is not yet next to each epoch. Keeping \code{transit\_acq\_flags} bit 4 in the
+cleaned files (\code{observations.gaia\_epochs}) or a small run on the raw batches would let each star's transits be
+split by it. The offset should then follow the label exactly, and the field-of-view asymmetry should show whether the
+two telescopes' on-board magnitudes differ.
+\item \emph{The step in the noise model.} With the label next to each epoch, the step is not a mixture to infer but a
+known regressor: a column $1[\text{fainter window}]$ in the nuisance matrix $X$, with offset $\delta(G,\text{field})$
+marginalised as the field offset is. Refit the per-star noise model on the cool stars (PLAN T1.35 (1)) with it, or,
+until the label is kept, with the $G$ bins split at 12.85 and 13.0. If the second white level vanishes, the term goes
+into v5 and into the giants' likelihood.
+\item \emph{The science targets.} T1's list reaches $G = 13$: \vsrTargetsNear\,\% of the targets are at 12.85--13.0 and
+\vsrTargetsAbove\,\% above 12.5. A 3\,ppt offset in a tenth of their epochs is red-noise-free but not Gaussian: in a
+giant's likelihood it is either modelled (the same term) or the targets just below 13 are flagged.
+\end{enumerate}
+
 \section{What the noise fits have taught us (study 124, to 2026-12-09)}\label{sec:drb_noise_lessons}
 Every model below was fitted to pairs of quiet stars' epochs and judged on stars it had not seen: var\,$u$ by lag on the
 held-out half.
@@ -5647,6 +6221,159 @@ calling such stars undetected. Until it is understood, $\nu_{\max}$ above about 
 \caption{kc02, our $\nu_{\max}$ against the true one. Left, Kepler (Yu et al.); right, TESS (Hon et al.). Each star's
 posterior median with its 68\,\% interval; black squares, each $\nu_{\max}$ bin's median; dashed, equality.}
 \end{figure}
+
+\section{The expected $\nu_{\max}$ from the spectra's $\log g$ (studies 127, 112, 115, 118, 2026-12-10)}\label{sec:drb_logg_numax}
+\paragraph{Why.} Every figure that sets a measured $\nu_{\max}$ against an expected one took the expected value from
+the thermometer's $L$ and $T_{\rm eff}$ at one mass, 1.2\,M$_\odot$, for every star. Masses differ, and at fixed $L$ and
+$T_{\rm eff}$, $\nu_{\max}$ is proportional to the mass, so the reference itself scatters and leans. Hon et al. (2026,
+arXiv 2612.14928) and Palicio et al. (2026, arXiv 2612.03724) use the other route: the surface gravity from Gaia's
+spectra, which needs no mass, calibrated to the seismic scale on stars of known $\nu_{\max}$. We test both routes on
+\lgcStars{} \emph{Kepler} and TESS giants matched to DR4 (Yu et al. 2018: \lgcYuEighteen; Yu et al. 2020, \emph{Kepler}'s
+luminous giants: \lgcYuTwenty; Hon et al. 2021, TESS: \lgcHon), each with thermometer v5's $L$, $T_{\rm eff}$ and the
+RVS/XP spectra's $\log g$, $T_{\rm eff}$, [M/H] ($\sigma_{\log g}<0.3$\,dex).
+
+\paragraph{Four versions of the scaling relation, defined.} With $\nu_{\max,\odot}=3090\,\mu$Hz, $\log g_\odot=4.438$ and
+$T_\odot=5772$\,K, the scaling relation $\nu_{\max}\propto g\,T_{\rm eff}^{-1/2}$ with $g\propto M/R^2$ and
+$L\propto R^2T_{\rm eff}^4$ gives
+\begin{align}
+\text{fixed mass:}\quad & \log\nu_{\max}=\log\nu_{\max,\odot}+\log1.2+3.5\log(T_{\rm eff}/T_\odot)-\log(L/L_\odot),\\
+\text{spectra's $\log g$:}\quad & \log\nu_{\max}=\log\nu_{\max,\odot}+(\log g-\log g_\odot)-\tfrac12\log(T_{\rm eff}/T_\odot),\\
+\text{calibrated:}\quad & \text{the spectra's}+\mathbf c\cdot\mathbf p,\qquad
+\mathbf p=\bigl(1,\log g,[{\rm M/H}],\log(T_{\rm eff}/T_\odot),\log(L/L_\odot)\bigr),\\
+\text{extrapolated:}\quad & \text{the same, with }\mathbf c\text{ fitted only on stars with }\nu_{\max}\ge\lgcFloor\,\mu\text{Hz}.
+\end{align}
+The first uses the thermometer's $L$ and $T_{\rm eff}$, the second the spectra's $\log g$ and $T_{\rm eff}$; a star's mass
+then follows if wanted, $M\propto gL/T_{\rm eff}^4$. The third is Palicio et al.'s linear correction of the spectroscopic
+gravity to the seismic one (their Eq.~2): $\mathbf c$ is fitted by least squares to $\log\nu_{\rm cat}$ less the second,
+on half the stars (chosen by a hash of the source identifier); $\mathbf c=(\lgcCalCoefA,\lgcCalCoefB,\lgcCalCoefC,%
+\lgcCalCoefD,\lgcCalCoefE)$. The fourth learns the same correction only where \emph{Kepler} and TESS measure ordinary
+giants and applies it below, which is what any calibration does beyond its training set: Hon et al.'s flow beyond its
+coverage, and ours, if we calibrated on the bulk, for T1's giants at 0.1--3\,$\mu$Hz. All four are judged on the other
+\lgcJudged{} stars.
+
+\begin{center}
+\small
+\begin{tabular}{@{}lrcccc@{}}
+\toprule
+$\nu_{\max}$ [$\mu$Hz] & stars & fixed mass & spectra's $\log g$ & calibrated & extrapolated \\
+\midrule
+0.1--1 & \lgcNA & \lgcMassMedA{} (\lgcMassSdA) & \lgcSpectraMedA{} (\lgcSpectraSdA) & \lgcCalMedA{} (\lgcCalSdA) & \lgcExtMedA{} (\lgcExtSdA) \\
+1--3 & \lgcNB & \lgcMassMedB{} (\lgcMassSdB) & \lgcSpectraMedB{} (\lgcSpectraSdB) & \lgcCalMedB{} (\lgcCalSdB) & \lgcExtMedB{} (\lgcExtSdB) \\
+3--10 & \lgcNC & \lgcMassMedC{} (\lgcMassSdC) & \lgcSpectraMedC{} (\lgcSpectraSdC) & \lgcCalMedC{} (\lgcCalSdC) & \lgcExtMedC{} (\lgcExtSdC) \\
+10--30 & \lgcND & \lgcMassMedD{} (\lgcMassSdD) & \lgcSpectraMedD{} (\lgcSpectraSdD) & \lgcCalMedD{} (\lgcCalSdD) & \lgcExtMedD{} (\lgcExtSdD) \\
+30--100 & \lgcNE & \lgcMassMedE{} (\lgcMassSdE) & \lgcSpectraMedE{} (\lgcSpectraSdE) & \lgcCalMedE{} (\lgcCalSdE) & \lgcExtMedE{} (\lgcExtSdE) \\
+\bottomrule
+\end{tabular}
+\end{center}
+Each entry: the median of $\log_{10}(\nu_{\rm cat}/\nu_{\rm pred})$ and, in brackets, its robust scatter [dex], on the
+judged half.
+
+\begin{figure}[htbp]
+\centering
+\drbFigure{1}{lgc01_expected_numax_calibration}
+\caption{lgc01, the four expected $\nu_{\max}$ against \emph{Kepler}'s and TESS's, by $\nu_{\max}$: left, the median of
+measured over predicted; right, its robust scatter. Shaded, below 3\,$\mu$Hz: where the extrapolated calibration was
+not trained, and where T1's giants are.}\label{fig:lgc01}
+\end{figure}
+
+\paragraph{What it shows} (Figure~\ref{fig:lgc01}). The fixed mass reads 0.1\,dex high at the luminous end, the stars
+being heavier than 1.2\,M$_\odot$ on average there, and it scatters most at every $\nu_{\max}$. The spectra's own
+$\log g$ is within 0.05\,dex at every $\nu_{\max}$, with a scatter of 0.06\,dex in the bulk and about 0.12 at the
+luminous end. The calibrated gravities scatter least, but a linear correction fitted where the stars are numerous bends
+the luminous end down by 0.1\,dex, and extrapolated from above 3\,$\mu$Hz by 0.15--0.2: on our own data, the risk of
+using a calibration beyond its training set, as Hon et al.'s catalogue does for the most luminous giants. For T1's
+plots the spectra's $\log g$ is the right reference: unbiased where T1 lives, and free of any mass.
+
+\paragraph{The figures before and now.} The expected $\nu_{\max}$ of the book's comparison figures now comes from the
+spectra's $\log g$ (\code{study\_support.spectra\_expected\_numax}); the stars without good labels have none. Each
+pair below shows the figure as it was (at 1.2\,M$_\odot$) and as it is now.
+
+\begin{figure}[htbp]
+\centering
+\drbFigure{0.92}{gpf01_numax_expected}
+
+\drbFigure{0.92}{gpf01_numax_expected_logg}
+\caption{gpf01 before (top: 1.2\,M$_\odot$) and now (bottom: the spectra's $\log g$), the grid pilot's stars in T1's
+band. Median of measured over expected, S/N 3--10: \gpfFaintOffset{} before, \gpfFaintOffsetLogg{} now (robust scatter
+\gpfFaintScatter{}, \gpfFaintScatterLogg); S/N $\ge10$: \gpfBrightOffset{} and \gpfBrightOffsetLogg{}
+(\gpfBrightScatter, \gpfBrightScatterLogg).}\label{fig:gpf01_both}
+\end{figure}
+
+\begin{figure}[htbp]
+\centering
+\drbFigure{0.92}{gpn01_network_vs_grid}
+
+\drbFigure{0.92}{gpn01_network_vs_grid_logg}
+\caption{gpn01 before (top) and now (bottom). Right panels: $\log_{10}\nu_{\max}$ less the expected, by colour. The
+network's offsets by colour were \gpnNpeOffA, \gpnNpeOffB, \gpnNpeOffC, \gpnNpeOffD{} and are now \gpnNpeOffLoggA,
+\gpnNpeOffLoggB, \gpnNpeOffLoggC, \gpnNpeOffLoggD; the grid's \gpnGridOffA, \gpnGridOffB, \gpnGridOffC, \gpnGridOffD{} and
+now \gpnGridOffLoggA, \gpnGridOffLoggB, \gpnGridOffLoggC, \gpnGridOffLoggD.}\label{fig:gpn01_both}
+\end{figure}
+
+\begin{figure}[htbp]
+\centering
+\drbFigure{0.92}{dr36_npe_pilot_numax}
+
+\drbFigure{0.92}{dr36_npe_pilot_numax_logg}
+\caption{dr36 before (top) and now (bottom), the network pilot's stars. Unflagged stars' median of fitted over expected:
+\npfOffsetMedian{} (robust scatter \npfOffsetSpread) before, \npfOffsetMedianLogg{} (\npfOffsetSpreadLogg) now, on the
+\npfLoggN{} with labels.}\label{fig:dr36_both}
+\end{figure}
+
+\begin{figure}[htbp]
+\centering
+\drbFigure{0.92}{emv02_predicted}
+
+\drbFigure{0.92}{emv02_predicted_logg}
+\caption{emv02 before (top) and now (bottom), the EM pilot's round 3: right panels, measured against the textbook at
+1.2\,M$_\odot$ (median \emvPredBookMedian, scatter \emvPredBookRms, \emvPredBookN{} stars) and against the spectra's
+$\log g$ (\emvPredLoggMedian, \emvPredLoggRms, \emvPredLoggN{} stars); left, the fitted law, unchanged.}\label{fig:emv02_both}
+\end{figure}
+
+\subsection{Along the branch: $\nu_{\max}$ and the mass against $\log g$}\label{sec:drb_logg_branch}
+Figure~\ref{fig:lgc02} puts our measured $\nu_{\max}$ against the spectra's $\log g$: the \lgmOursKt{} \emph{Kepler} and
+TESS giants of study 127 and the \lgmOursGrid{} grid-pilot stars in T1's band (study 112), each with its posterior
+median and 68\,\% interval, over the catalogues' $\nu_{\max}$. The lines are the three relations of
+Section~\ref{sec:drb_logg_numax}, followed along the branch: at each $\log g$ they take the median $T_{\rm eff}$, [M/H], $L$ of T1's
+giants with labels there. Each $\nu$ (ours, a catalogue's, a relation's) also gives a mass through the scaling relation
+with the thermometer's $L$ and $T_{\rm eff}$,
+\begin{equation}
+  \frac{M}{M_\odot} = \frac{\nu_{\max}}{\nu_{\max,\odot}}\,\frac{L}{L_\odot}\left(\frac{T_{\rm eff}}{T_\odot}\right)^{-3.5},
+\end{equation}
+shown in Figure~\ref{fig:lgc03}.
+
+\begin{figure}[htbp]\centering
+\drbFigure{0.85}{lgc02_numax_logg}
+\caption{lgc02, $\nu_{\max}$ against the spectra's $\log g$: the catalogues (grey), our fits (black: \emph{Kepler} and
+TESS stars; orange: T1's grid pilot) and the three relations along the branch. Shaded: below 3\,µHz, where the
+extrapolated relation was not trained. At $\log g = 1$ the relations predict \lgmSpectraNuOne, \lgmCalNuOne{} and
+\lgmExtNuOne\,µHz; at 0.5, \lgmSpectraNuHalf, \lgmCalNuHalf{} and \lgmExtNuHalf\,µHz.}\label{fig:lgc02}
+\end{figure}
+
+\begin{figure}[htbp]\centering
+\drbFigure{0.85}{lgc03_mass_logg}
+\caption{lgc03, the mass each $\nu_{\max}$ implies, against the spectra's $\log g$: same points and lines as
+Figure~\ref{fig:lgc02}. At $\log g = 0.5$ the spectra's relation implies \lgmSpectraMassHalf\,M$_\odot$, the
+calibrated \lgmCalMassHalf{} and the extrapolated \lgmExtMassHalf; at 2.5 they give \lgmCalMassTwoHalf--\lgmSpectraMassTwoHalf.}\label{fig:lgc03}
+\end{figure}
+
+\paragraph{What they show.} Above $\log g \approx 2$, where the catalogues are, the three relations agree with each other
+and with the stars. Below, they part: the calibrated and extrapolated relations carry the catalogues' trends with
+$\log g$, $[M/H]$ and $L$ past where they were measured, and the mass they imply climbs to
+\lgmCalMassHalf--\lgmExtMassHalf\,M$_\odot$ at $\log g = 0.5$, while the spectra's relation stays near
+\lgmSpectraMassHalf\,M$_\odot$ all along the branch. Our grid-pilot stars, at $\log g$ \lgmGridLoggLo--\lgmGridLoggHi,
+imply a median of \lgmGridMassMedian\,M$_\odot$ (spread \lgmGridMassSpread\,dex): closer to the spectra's line, though
+the spread is too large yet to rule out the others. A rise in the typical mass of luminous giants is not what
+evolution predicts for a field population (the most luminous giants are not younger), so the climb is more likely the
+extrapolation's than the stars'. This is the comparison the paper can make with Hon et al.'s extrapolated $\nu_{\max}$
+(PLAN, ``A comparison to keep in mind'').
+
+\paragraph{What changes, and what does not.} On these pilots the measured $\nu_{\max}$ scatters by 0.3--0.6\,dex about
+any reference, far more than the references differ (0.1\,dex), so the pictures change little and the conclusions drawn
+from them stand: the network pilot's offset and the grid's rise with colour are the measurements', not the reference's.
+The new reference matters where the measurements become precise, and it keeps the comparison honest at the luminous
+end, where a fixed mass is biased. It is a reference for plots only: the population model keeps its own mass prior, and
+the fitted relation is what the paper measures (PLAN, "A comparison to keep in mind").
 
 \section{Dimming and eclipses in the giants (studies 125, 126, 2026-12-04)}\label{sec:drb_dimming}
 \paragraph{The question.} An eclipse, or a cloud of dust passing in front of the star, only dims it. With a few tens to

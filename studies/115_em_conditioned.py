@@ -572,12 +572,17 @@ def em_v2_figures(write: bool = True, name: str = "em-dr4-v2") -> dict:
     jg3 = match(t3, grid)
     textbook = np.where(jg3 >= 0, grid["expected"][np.maximum(jg3, 0)], np.nan)[has]
     tb = np.isfinite(textbook)
+    from_logg = support.spectra_expected_numax(t3["source_id"][has])     # the spectra's log g (2026-12-10)
+    tg = np.isfinite(from_logg)
+    rg = np.log10(observed[tg] / from_logg[tg])
     rl, rt = np.log10(observed / law), np.log10(observed[tb] / textbook[tb])
     nums.update({"emvPredN": str(int(has.sum())), "emvPredLawMedian": f"{np.median(rl):+.2f}",
                  "emvPredLawRms": f"{1.4826 * np.median(np.abs(rl - np.median(rl))):.2f}",
                  "emvPredBookN": str(int(tb.sum())), "emvPredBookMedian": f"{np.median(rt):+.2f}",
                  "emvPredBookRms": f"{1.4826 * np.median(np.abs(rt - np.median(rt))):.2f}",
-                 "emvPredWidth": f"{np.median(half(t3, 'numax')[has]):.2f}"})
+                 "emvPredWidth": f"{np.median(half(t3, 'numax')[has]):.2f}",
+                 "emvPredLoggN": str(int(tg.sum())), "emvPredLoggMedian": f"{np.median(rg):+.2f}",
+                 "emvPredLoggRms": f"{1.4826 * np.median(np.abs(rg - np.median(rg))):.2f}"})
 
     # emv01: six stars spanning the grid's S/N, kept in round 3 and with a grid interval
     snr = np.where(jg3 >= 0, grid["snr"][np.maximum(jg3, 0)], np.nan)
@@ -623,18 +628,9 @@ def em_v2_figures(write: bool = True, name: str = "em-dr4-v2") -> dict:
         fig.legend(h, lab, loc="upper center", ncol=3, frameon=False, fontsize="small", bbox_to_anchor=(0.5, 0.0))
         ps.save(fig, "emv01_posteriors.pdf", write)
 
-        fig, axs = plt.subplots(1, 2, figsize=(ps.WIDTH, 0.5 * ps.WIDTH), sharey=True)
-        lim = [0.15, 40]
-        for ax, x, sel, title in ((axs[0], law, np.ones(law.size, bool), "Fitted law (round 3)"),
-                                  (axs[1], textbook, tb, r"Textbook scaling, 1.2\,M$_\odot$")):
-            ax.errorbar(x[sel], observed[sel], yerr=[observed[sel] - lo[sel], hi[sel] - observed[sel]], fmt="o", ms=3,
-                        color=ps.COLOURS[0], ecolor="0.75", elinewidth=0.8)
-            ax.plot(lim, lim, "k:", lw=1)
-            ax.set(xscale="log", yscale="log", xlim=lim, ylim=lim, title=title,
-                   xlabel=r"Predicted $\nu_{\max}$ [$\mu$Hz]")
-        axs[0].set_ylabel(r"Measured $\nu_{\max}$ [$\mu$Hz]")
-        fig.tight_layout()
-        ps.save(fig, "emv02_predicted.pdf", write)
+        for right, rsel, rtitle, name in ((textbook, tb, r"Textbook scaling, 1.2\,M$_\odot$", "emv02_predicted.pdf"),
+                                          (from_logg, tg, r"Spectra's $\log g$", "emv02_predicted_logg.pdf")):
+            emv02_figure(law, right, rsel, rtitle, observed, lo, hi, name, write)
 
         fig, axs = plt.subplots(1, 4, figsize=(ps.WIDTH, 0.42 * ps.WIDTH))
         labels = {"a_g": r"$a_g$", "b_nu": r"$b_\nu$", "a_rho": r"$a_\rho$", "b_dnu": r"$b_{\Delta\nu}$"}
@@ -662,6 +658,27 @@ def em_v2_figures(write: bool = True, name: str = "em-dr4-v2") -> dict:
     if write:
         support.replace_numbers("emv", nums)
     return nums
+
+
+
+def emv02_figure(law, right, rsel, rtitle, observed, lo, hi, name, write):
+    """emv02: round 3's kept stars, measured ν_max against the fitted law (left) and against ``right`` (the textbook at
+    1.2 M☉, or the spectra's log g; ``rtitle``)."""
+    import matplotlib.pyplot as plt
+    import plot_style as ps
+    with ps.style():
+        fig, axs = plt.subplots(1, 2, figsize=(ps.WIDTH, 0.5 * ps.WIDTH), sharey=True)
+        lim = [0.15, 40]
+        for ax, x, sel, title in ((axs[0], law, np.ones(law.size, bool), "Fitted law (round 3)"),
+                                  (axs[1], right, rsel, rtitle)):
+            ax.errorbar(x[sel], observed[sel], yerr=[observed[sel] - lo[sel], hi[sel] - observed[sel]], fmt="o", ms=3,
+                        color=ps.COLOURS[0], ecolor="0.75", elinewidth=0.8)
+            ax.plot(lim, lim, "k:", lw=1)
+            ax.set(xscale="log", yscale="log", xlim=lim, ylim=lim, title=title,
+                   xlabel=r"Predicted $\nu_{\max}$ [$\mu$Hz]")
+        axs[0].set_ylabel(r"Measured $\nu_{\max}$ [$\mu$Hz]")
+        fig.tight_layout()
+        ps.save(fig, name, write)
 
 
 if __name__ == "__main__":

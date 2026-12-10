@@ -118,3 +118,21 @@ def test_standard_nuisance_column_count():
     assert not any(n.startswith("drift") for n in c.names)
     assert standard_nuisance(t, band, fov, psi, n_drift=8).p == 3 + 3 + 36 + 24
     assert np.all(c.prior_var > 0)
+
+
+def test_scan_dependence_is_chi2_without_a_blend_and_finds_one():
+    """``scan_dependence``: under the star's own correlated noise, Δχ² of the cos/sin 2kψ columns is χ² (p uniform)
+    without a scan-angle signal, and a 1 ppt cos 2(ψ − θ) at 1 ppt white noise is found."""
+    import numpy as np
+
+    from gaia_asteroseismology.star_inference.object_nuisance import scan_dependence
+    rng = np.random.default_rng(0)
+    n = 120
+    psi, fov, t = rng.uniform(0, 2 * np.pi, n), rng.integers(1, 3, n), np.sort(rng.uniform(0, 2000, n))
+    S = 1e-6 * np.exp(-np.abs(t[:, None] - t[None]) / 25) + 1e-6 * np.eye(n)
+    L = np.linalg.cholesky(S)
+    p = np.array([scan_dependence(L @ rng.standard_normal(n) + 0.01 * (fov == 2), S, psi, fov)["p"]
+                  for _ in range(300)])
+    assert 0.02 < np.mean(p < 0.05) < 0.09 and abs(np.mean(p) - 0.5) < 0.05
+    out = scan_dependence(L @ rng.standard_normal(n) + 1e-3 * np.cos(2 * (psi - 0.7)), S, psi, fov)
+    assert out["p"] < 1e-6 and out["dof"] == 8 and 0.5e-3 < out["amplitude"][0] < 2e-3

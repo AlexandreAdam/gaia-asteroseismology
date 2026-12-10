@@ -70,6 +70,9 @@ Usage:
     gaia-seismo-jobs submit dr4-noise-v5-calibrate-v0 --context --resources
     STUDY124_RUN=noise-v5-star gaia-seismo-jobs plan studies/124_giants_white_noise.py --machine rusty  # per-star fit
     STUDY124_RUN=noise-v5-star-v1 gaia-seismo-jobs plan studies/124_giants_white_noise.py --machine rusty  # v1: white level
+    STUDY124_RUN=quiet-labels gaia-seismo-jobs plan studies/124_giants_white_noise.py --machine rusty  # spectra's log g, E(B-V)
+    STUDY124_RUN=quiet-window gaia-seismo-jobs plan studies/124_giants_white_noise.py --machine rusty  # AF window class
+    gaia-seismo-jobs submit dr4-quiet-window-v0 --context --resources
     gaia-seismo-jobs submit dr4-noise-v5-star-v0 --context --resources
     GAIA_SEISMO_ROOT=~/ceph/gaia-seismo python studies/124_giants_white_noise.py ccd-sample-fetch --part 0 --parts 2
                                                        # login node, tmux; and part 1 (inputs: the runs on ceph)
@@ -88,6 +91,8 @@ Usage:
     python studies/124_giants_white_noise.py noise-refit-v5-figures   # rvf01-rvf04: the refit v5, held out, every bin
     python studies/124_giants_white_noise.py noise-v5-star-figures    # vsf01-vsf04: v5 as each star's likelihood
     python studies/124_giants_white_noise.py noise-v5-star-v1-figures # vso01-vso04: v1, the read and ω̄ (after fetch)
+    python studies/124_giants_white_noise.py noise-v1-scan-figures    # vsp01-vsp03: v1's noisier group against ψ
+    python studies/124_giants_white_noise.py noise-v1-group-identity  # vsg01: the noisier group by the spectra's labels
     python studies/124_giants_white_noise.py noise-scale-figures      # nsc01, nsc02 from dr4-noise-scale-v0
     python studies/124_giants_white_noise.py noise-model-figures      # nsc04, nsc05: the forms compared
     python studies/124_giants_white_noise.py six-hour                 # nsc06: each field's scale from the 6 h pairs
@@ -143,6 +148,11 @@ excess and shared part, fitted on evolved quiet stars (10 G bins, a colour check
 ``dr4-noise-refit-fov-v0``): the quiet stages again, on a quiet epochs file that keeps each transit's field of view
 (half the pairs had guessed it as p_× = ½), with the year-by-year field offsets, the large-error cut at G 10.8–12.5 and
 the drift's test (the giants' excess estimator on the same quiet stars). 8 genx jobs, 52 tasks.
+
+**The quiet stars re-cleaned with the AF window class** (``quiet_window_run``, ``STUDY124_RUN=quiet-window``,
+``dr4-quiet-window-v0``; DR4 book, "The group left: the G ≈ 13 step"): the 256 quiet raw batches cleaned again, now
+keeping each transit's AF window class (``af_window``, ``transit_acq_flags`` bits 4–6), then the quiet epochs file with
+it as ``window``. 2 genx jobs, 44 tasks.
 
 **The quiet refit per period** (``noise_refit_periods_run``, ``STUDY124_RUN=noise-refit-periods``,
 ``dr4-noise-refit-periods-v0``; note ``notes/dr4_book/instrument_events``): the quiet stages again on each period of
@@ -256,6 +266,10 @@ def run(local: bool = False):
         return noise_v5_star_run(local)
     if os.environ.get("STUDY124_RUN") == "noise-v5-star-v1":
         return noise_v5_star_v1_run(local)
+    if os.environ.get("STUDY124_RUN") == "quiet-window":
+        return quiet_window_run(local)
+    if os.environ.get("STUDY124_RUN") == "quiet-labels":
+        return quiet_labels_run(local)
     if os.environ.get("STUDY124_RUN") == "noise-parts-quiet":
         return noise_parts_quiet_run()
     if os.environ.get("STUDY124_RUN") == "noise-parts-rerun":
@@ -2046,6 +2060,41 @@ V5_STAR_V1_TIME = "03:30:00"  # 8 nodes: a pass costs 6.5x v0's (laptop, 1 000 s
 V5_STAR_V1_MEM = "6G"         # laptop peak 2.0 GB at 1 000 stars; the nodes add per-star numbers, not matrices
 
 
+QUIET_LABELS = "dr4-quiet-labels-v0"
+QUIET_SOURCES = "dr4-mirror-quiet-v0/merge/quiet_sources.npz"
+RVSXP_TABLE = "/mnt/home/aadam/ceph/gaia_dr4_rvsxp_labels.parquet"      # study 83's RVSXP_FILE (20 GB)
+QUIET_LABEL_COLUMNS = ("rvsxp_teff,rvsxp_teff_err,rvsxp_logg,rvsxp_logg_err,rvsxp_m_h,rvsxp_m_h_err,rvsxp_ebv,"
+                       "rvsxp_ebv_err,rvsxp_has_xp,rvsxp_chi2_per_pix,rvsxp_is_contaminated,rvsxp_n_modes")
+
+
+def quiet_labels_run(local: bool = False):
+    """The RVS/XP spectra's labels for the quiet stars (``QUIET_LABELS``; ``STUDY124_RUN=quiet-labels``; 2026-12-10,
+    Alexandre: "Can we deredden the evolved cut with an extinction map? The one we infer with the RVS spectra").
+    v1's noisier group lies toward the Galactic plane (19 % of the stars within 6° of it, 6-7 % above 20°), and the
+    quiet sample's evolved cut (``tasks.noise_v3.evolved``: M_G 1 mag above a rough main sequence of slope 4.1 in
+    BP-RP) is not dereddened: reddening moves a star ~2 mag in G per mag of colour, so a dwarf reddened by
+    E(BP-RP) ≈ 0.5 passes it. The spectra give each star log g (evolved without the colours) and E(B-V) (the cut
+    dereddened).
+
+    =====  ==========  ====================================================================================
+    stage  task        what it does
+    =====  ==========  ====================================================================================
+    cut    labels-cut  the labels table (study 83's) cut to the quiet sources (309 820) and its 12 columns
+                       ``QUIET_LABEL_COLUMNS``: T_eff, log g, [M/H], E(B-V) with errors, and quality columns
+    =====  ==========  ====================================================================================
+
+    1 genx job, 1 task, 1 core, 8 GB, 30 min: the same cut on 2.78 million stars took 50 s and 2.2 GB
+    (``dr4-rvsxp-labels-v0``). Worst 0.5 core-hours. On ceph one ``labels.npz`` (~20 MB) and the footer's
+    ``schema.json``. Fetch ``cut/``. **Read**: the noisier group's share, log g and E(B-V) against the rest's; the
+    evolved cut by the spectra's log g and dereddened, and how many of each bin's stars, and of the group, each keeps."""
+    from gaia_asteroseismology.tasks import Run, Stage
+    res = {} if local else {"partition": "genx", "cpus_per_task": 1, "mem": "8G", "time": "00:30:00",
+                            "environment": {"POLARS_MAX_THREADS": "1", "OMP_NUM_THREADS": "1"}}
+    return Run(QUIET_LABELS, (Stage("cut", "labels-cut", {"table": RVSXP_TABLE, "ids": QUIET_SOURCES,
+                                                         "columns": QUIET_LABEL_COLUMNS}, resources=res),),
+               description="Study 124: the RVS/XP spectra's labels (log g, E(B-V)) for the quiet stars")
+
+
 def noise_v5_star_v1_run(local: bool = False):
     """v1 of the per-star fit: each star its own white level (``NOISE_V5_STAR_V1``; ``STUDY124_RUN=noise-v5-star-v1``;
     PLAN T1.34 (1); Alexandre, 2026-12-09: "Yes, build v1", after ``dr4-noise-v5-star-v0`` found the stars differ in
@@ -2491,7 +2540,8 @@ def omega_reads(stars: dict, steps=V1_G_STEPS, width: float = 0.2, seed: int = 0
     """Each star's posterior white level ω̄_k against what might set it (no bar): ``stars`` holds per star ``omega``,
     ``g`` and the G bin's ``bin``, optionally ``m_g`` (absolute G), ``r_v0`` (v0's outlier probability, held-out half)
     and ``r2`` (|⟨e^{2iψ}⟩| over its scan visits: 1 for one scan axis, 0 for all). Returns ln ω̄'s median in 0.1-mag
-    G bins and its step across each of ``steps`` (median within ``width`` above minus below, bootstrap error); the
+    G bins and its step across each of ``steps`` (median within ``width`` above minus below, bootstrap error, from
+    the bins with ≥ 30 stars on both sides; none where the step is a bin edge, since ω̄ is relative to its bin); the
     Spearman correlation of ln ω̄ (less its bin's median) with M_G less its bin's median and with r2, and medians in
     their quintiles; v0's second group's (r_v0 ≥ ½) median ω̄ against the rest's and their shares above 1.5."""
     from scipy.stats import spearmanr
@@ -2506,9 +2556,12 @@ def omega_reads(stars: dict, steps=V1_G_STEPS, width: float = 0.2, seed: int = 0
            "g_median": [float(np.median(lw[gb == k])) if np.sum(gb == k) >= 30 else None
                         for k in range(len(edges) - 1)],
            "steps": {}}
-    for s in steps:
-        lo, hi = lw[(g >= s - width) & (g < s)], lw[(g >= s) & (g < s + width)]
-        if lo.size >= 30 and hi.size >= 30:
+    for s in steps:   # within one bin only: ω̄ is relative to its bin's fit, so a bin edge is a step of its own
+        both = [k for k in np.unique(b) if np.sum((b == k) & (g >= s - width) & (g < s)) >= 30
+                and np.sum((b == k) & (g >= s) & (g < s + width)) >= 30]
+        inside = np.isin(b, both)
+        lo, hi = lw[inside & (g >= s - width) & (g < s)], lw[inside & (g >= s) & (g < s + width)]
+        if both:
             boot = [np.median(rng.choice(hi, hi.size)) - np.median(rng.choice(lo, lo.size)) for _ in range(200)]
             out["steps"][s] = {"step": float(np.median(hi) - np.median(lo)), "error": float(np.std(boot)),
                                "stars": [int(lo.size), int(hi.size)]}
@@ -2706,6 +2759,1590 @@ def noise_v5_star_v1_figures(write: bool = True, scan: bool = True) -> dict:
     return {"verdict": ver, "reads": reads, "numbers": nums}
 
 
+WILD_SIGMA = 5.0          # an epoch beyond 5 robust σ of its star's residuals is wild
+PSI_MIN_LAG = 60.0
+PSI_LAG_RANGES = ((60.0, 400.0), (400.0, 5000.0))   # the ψ read split by lag: a ψ effect is in both, slow signal in the first      # d: pairs of epochs further apart than the weeks term (ℓ_W ~ 25 d) and any visit
+PSI_EDGES_DEG = np.arange(0, 91, 10)   # |Δψ| folded on [0°, 90°]: a blend repeats every 180° of ψ, is even in Δψ
+SCAN_P = 0.01           # a star "depends on ψ" below this p-value
+SHORT_LAGS_MIN = ((95.0, 120.0), (240.0, 270.0))   # the two fields' 106.5 min and the next 253.5 min [min]
+
+
+def _v1_held_out_stars(fit: list, inputs: dict | None = None) -> list:
+    """Each bin's held-out stars again (``tasks.noise_v3._quiet_stars`` on the v1 run's inputs, or ``inputs``), each
+    with its ω̄_k, λ̄_k and v0's r_k from the fit files; one list per bin, in the files' order."""
+    from gaia_asteroseismology.tasks import TaskContext
+    from gaia_asteroseismology.tasks import noise_v3 as nv3
+    cfg = {**noise_v5_star_v1_run(local=False).stages[0].config, **(inputs or {})}   # the run's own star cap
+    ctx = TaskContext(NOISE_V5_STAR_V1, "scan", 0, 1, support.DATA / "runs" / NOISE_V5_STAR_V1)
+    v0 = _run_bins(NOISE_V5_STAR, "star-fit", "star_fit_*.json")
+    out = []
+    for d, s in zip(fit, v0, strict=True):
+        lo, hi = d["g_range"]
+        halves = nv3._quiet_stars(ctx, cfg["epochs"], cfg["flags"], cfg["sources"], cfg["instrument"], lo, hi,
+                                  cfg.get("max_colour", nv3.MAX_COLOUR), cfg.get("min_colour", nv3.MIN_COLOUR),
+                                  cfg.get("evolved_margin", nv3.EVOLVED_MARGIN), cfg.get("hold_out_sky", nv3.HELD_OUT),
+                                  cfg.get("max_stars", 4000), cfg.get("windows", nv3.CURRENT_WINDOWS),
+                                  cfg.get("min_epochs", 30))
+        held = {st["source_id"]: st for st in halves[1]}
+        r0 = dict(zip(s["source_id"], s["star_r"], strict=True))
+        stars = []
+        for i, sid in enumerate(d["source_id"]):
+            if sid in held:
+                stars.append({**held[sid], "omega": d["star_omega"][i], "lam": d["star_lam_post"][i],
+                              "r_v0": r0.get(sid, np.nan), "r": d["star_r"][i]})
+        out.append(stars)
+    return out
+
+
+def scan_angle_reads(fit: list, bins: list, law, positions: dict) -> dict:
+    """Per held-out star (``bins``: ``_v1_held_out_stars``): ψ at each epoch (the scan law, ``positions``: source_id →
+    ecliptic unit vector), ``object_nuisance.scan_dependence`` under its own covariance λ̄_k S(θ, ω̄_k) (θ its bin's
+    v1 fit), and its residuals (each field's weighted mean out) over their rms; the pairs' mean product by |Δψ|
+    folded on [0°, 90°] (``PSI_EDGES_DEG``), pairs at least ``PSI_MIN_LAG`` apart, for v0's second group (r ≥ ½)
+    and the rest, each star weighted equally; and each star's correlation of residuals at the two fields' 106.5 min and
+    at 253.5 min (``SHORT_LAGS_MIN``): white noise adds none, a signal lasting hours (granulation) adds some."""
+    from gaia_asteroseismology.star_inference import noise_star_fit as nsf
+    from gaia_asteroseismology.star_inference.object_nuisance import scan_dependence
+    from gaia_asteroseismology.tasks.slow_excess import scan_angles
+    rows = []
+    E = np.deg2rad(PSI_EDGES_DEG)
+    sums = {g: np.zeros(len(E) - 1) for g in ("two", "rest")}
+    lag_sums = {(g, L): np.zeros(len(E) - 1) for g in ("two", "rest") for L in PSI_LAG_RANGES}
+    lag_counts = {(g, L): np.zeros(len(E) - 1) for g in ("two", "rest") for L in PSI_LAG_RANGES}
+    counts = {g: np.zeros(len(E) - 1) for g in ("two", "rest")}
+    stars_used = {"two": 0, "rest": 0}
+    for d, stars in zip(fit, bins, strict=True):
+        th = d["fit"]["theta"]
+        for st in stars:
+            u = positions.get(st["source_id"])
+            if u is None:
+                continue
+            psi = scan_angles(law, np.asarray(st["t"], float), np.broadcast_to(u, (len(st["t"]), 3)))
+            ok = np.isfinite(psi)
+            if ok.sum() < 20:
+                continue
+            s = {k: np.asarray(st[k])[ok] for k in ("t", "y", "sigma", "fov")}
+            S = st["lam"] * nsf._cov(th, nsf.Chunk([s], [0]), bool(th.get("kappa_r", 0.0)), omega=st["omega"])[0][0]
+            S0 = st["lam"] * nsf._cov(th, nsf.Chunk([s], [0]), bool(th.get("kappa_r", 0.0)), omega=0.0)[0][0]
+            k = ok.sum()
+            test = scan_dependence(s["y"], S[:k, :k], psi[ok], s["fov"])
+            group = "two" if st["r_v0"] >= 0.5 else "rest"
+            row = {"source_id": st["source_id"], "bin": d["bin"], "omega": st["omega"], "r_v0": st["r_v0"], "r": st["r"],
+                   "p": test["p"], "chi2": test["chi2"], "amp2": test["amplitude"][0],
+                   "amp4": test["amplitude"][1], "group": group}
+            rows.append(row)
+            e = s["y"].copy()
+            w = 1 / s["sigma"] ** 2
+            for f in (1, 2):
+                m = s["fov"] == f
+                if m.any():
+                    e[m] -= np.sum(w[m] * e[m]) / np.sum(w[m])
+            row_white = float(np.mean(np.diag(S - S0)[:ok.sum()]))   # λ̄ω̄ W_ii: the star's white variance
+            scale = 1.4826 * np.median(np.abs(e - np.median(e)))
+            e /= scale                                          # robust: one wild epoch must not set the scale
+            row["wild"] = int(np.sum(np.abs(e) > WILD_SIGMA))
+            e = np.clip(e, -WILD_SIGMA, WILD_SIGMA)
+            var_e = float(np.var(e)) * scale ** 2                # the residuals' variance, clipped, in y's units²
+            e /= np.std(e)
+            dt = np.abs(s["t"][:, None] - s["t"][None, :])
+            X = np.stack([s["fov"] == f for f in (1, 2)], 1).astype(float)
+            X = X[:, X.any(0)]
+            P = np.eye(k) - X @ np.linalg.solve(X.T @ (w[:, None] * X), (w[:, None] * X).T)   # field means out
+            Sk = P @ S[:k, :k] @ P.T                                # the model's covariance of these residuals
+            R = Sk / np.sqrt(np.outer(np.diag(Sk), np.diag(Sk)))   # and its correlation of each pair
+            for name, (a, b) in zip(("rho1", "rho2"), SHORT_LAGS_MIN, strict=True):
+                m = np.triu((dt * 1440 >= a) & (dt * 1440 < b), 1)
+                row[name] = float(np.mean((e[:, None] * e[None, :])[m])) if m.sum() >= 5 else np.nan
+                row[name + "_model"] = float(np.mean(R[m])) if m.sum() >= 5 else np.nan
+            dp = np.abs(np.angle(np.exp(2j * (psi[ok][:, None] - psi[ok][None, :])))) / 2   # |Δψ| folded, [0, π/2]
+            sel = np.triu(dt > PSI_MIN_LAG, 1)
+            h = np.histogram(dp[sel], E, weights=(e[:, None] * e[None, :])[sel])[0]
+            c = np.histogram(dp[sel], E)[0]
+            for L in PSI_LAG_RANGES:
+                sl = np.triu((dt > L[0]) & (dt <= L[1]), 1)
+                hl = np.histogram(dp[sl], E, weights=(e[:, None] * e[None, :])[sl])[0]
+                cl = np.histogram(dp[sl], E)[0]
+                lag_sums[(group, L)][cl > 0] += hl[cl > 0] / cl[cl > 0]
+                lag_counts[(group, L)] += cl > 0
+            row["ecl_lat"] = float(np.rad2deg(np.arcsin(np.clip(u[2], -1, 1))))
+            row["epochs"] = int(k)
+            near, far = c[0] > 0, c[4:].sum() > 0
+            row["white"] = row_white
+            row["v_psi"] = (float(h[0] / c[0] - h[4:].sum() / c[4:].sum()) * var_e) if near and far else np.nan
+            has = c > 0                                     # each star counts once per |Δψ| bin
+            sums[group][has] += h[has] / c[has]
+            counts[group] += has
+            stars_used[group] += 1
+    corr = {g: (sums[g] / np.maximum(counts[g], 1)).tolist() for g in sums}
+    lag_corr = {f"{g}_{int(L[0])}_{int(L[1])}": (lag_sums[(g, L)] / np.maximum(lag_counts[(g, L)], 1)).tolist()
+                for g, L in lag_sums}
+    return {"stars": rows, "pair_corr": corr, "pair_corr_lags": lag_corr, "pair_counts": {g: counts[g].tolist() for g in counts},
+            "stars_used": stars_used, "psi_edges_deg": PSI_EDGES_DEG.tolist()}
+
+
+def psi_variance_share(rows: list, fit: list, boots: int = 200, seed: int = 0) -> dict:
+    """How much of the noisier group's extra white variance follows ψ: per bin where v0 found a second group (share
+    above 5 %), the group's mean white variance λ̄ω̄ W_ii minus the rest's (Δ_white; means, as variances add), and the
+    same for the variance that
+    repeats with ψ across pairs more than ``PSI_MIN_LAG`` apart (``v_psi``: the residuals' variance times their mean
+    product within 10° over that at 40–90°; Δ_ψ); the fraction Δ_ψ/Δ_white, per bin and pooled (Δs summed over
+    bins), bootstrap errors over stars; and the typical star's white variance in the group over the rest's (medians,
+    the bins' range)."""
+    rng = np.random.default_rng(seed)
+    g_of = {d["bin"]: 0.5 * sum(d["g_range"]) for d in fit}
+    by = {}
+    for r in rows:
+        if np.isfinite(r.get("v_psi", np.nan)):
+            by.setdefault(r["bin"], []).append(r)
+    out, tot = [], np.zeros((boots + 1, 3))
+    for k in sorted(by):
+        rr = by[k]
+        two = np.array([r["group"] == "two" for r in rr])
+        if two.mean() <= 0.05:
+            continue
+        w = np.array([r["white"] for r in rr])
+        v = np.array([r["v_psi"] for r in rr])
+        it, ir = np.flatnonzero(two), np.flatnonzero(~two)
+        stats = []
+        for b in range(boots + 1):
+            jt = it if b == 0 else rng.choice(it, it.size)
+            jr = ir if b == 0 else rng.choice(ir, ir.size)
+            stats.append((w[jt].mean() - w[jr].mean(), v[jt].mean() - v[jr].mean(),
+                          np.median(w[jt]) / np.median(w[jr])))
+        stats = np.array(stats)
+        tot += stats
+        frac = stats[:, 1] / stats[:, 0]
+        out.append({"bin": k, "g": g_of[k], "d_white": stats[0, 0], "d_white_err": stats[1:, 0].std(),
+                    "d_psi": stats[0, 1], "d_psi_err": stats[1:, 1].std(), "fraction": frac[0],
+                    "fraction_err": frac[1:].std(), "white_ratio": stats[0, 2]})
+    if not out:                                         # no bin with a second group
+        return {"bins": [], "fraction": np.nan, "fraction_err": np.nan, "white_ratio_lo": np.nan,
+                "white_ratio_hi": np.nan}
+    f = tot[:, 1] / tot[:, 0]
+    return {"bins": out, "fraction": float(f[0]), "fraction_err": float(f[1:].std()),
+            "white_ratio_lo": float(min(q["white_ratio"] for q in out)),
+            "white_ratio_hi": float(max(q["white_ratio"] for q in out))}
+
+
+def noise_v1_scan_figures(write: bool = True, inputs: dict | None = None, examples: int = 4) -> dict:
+    """Is v1's noisier group blended (2026-12-10; Alexandre: "plot the correlation as a function of scan angle and some
+    light curves for this second group, where the light curve is plotted against psi instead of time")? On the
+    held-out stars of ``NOISE_V5_STAR_V1`` (their epochs again: the quiet-epochs file must be fetched),
+    ``scan_angle_reads``. vsp01: the pairs' correlation against |Δψ| (a blend: highest at 0° and falling to 90°; a
+    single star: flat), second group against the rest, and the stars' p-values of scan dependence. vsp02: the
+    ``examples`` second-group stars of highest ω̄ and as many of the rest at their G, flux against ψ. Numbers ``vsp``."""
+    import matplotlib.pyplot as plt
+
+    from gaia_asteroseismology.coordinates import radec_to_ecliptic_unit_vector
+    from gaia_asteroseismology.observations.scan_law import ScanLaw
+    fit = _run_bins(NOISE_V5_STAR_V1, "star-fit", "star_fit_*.json")
+    bins = _v1_held_out_stars(fit, inputs)
+    with np.load(support.DATA / "runs" / "dr4-mirror-quiet-v0" / "merge" / "quiet_sources.npz") as z:
+        u = radec_to_ecliptic_unit_vector(np.asarray(z["ra"], float), np.asarray(z["dec"], float))
+        positions = dict(zip(np.asarray(z["source_id"], np.int64).tolist(), u, strict=True))
+        gmag = dict(zip(np.asarray(z["source_id"], np.int64).tolist(), np.asarray(z["phot_g_mean_mag"], float),
+                        strict=True))
+    law = ScanLaw.read(support.DATA / "runs" / SCAN_LAW)
+    res = scan_angle_reads(fit, bins, law, positions)
+    rows = res["stars"]
+    grp = np.array([r["group"] for r in rows])
+    p = np.array([r["p"] for r in rows])
+    om = np.array([r["omega"] for r in rows])
+    centres = 0.5 * (PSI_EDGES_DEG[:-1] + PSI_EDGES_DEG[1:])
+    by_id = {st["source_id"]: (st, d) for d, stars in zip(fit, bins, strict=True) for st in stars}
+    two_ids = [r["source_id"] for r in sorted(rows, key=lambda r: -r["omega"])     # noisiest without a wild epoch:
+               if r["group"] == "two" and r["wild"] == 0][:examples]               # noisy throughout, not once
+    rest = [r for r in rows if r["group"] == "rest"]
+    ctrl_ids = []
+    for sid in two_ids:
+        g = gmag.get(sid, np.nan)
+        cand = sorted((r for r in rest if r["source_id"] not in ctrl_ids),
+                      key=lambda r: (abs(gmag.get(r["source_id"], 99) - g), abs(r["omega"] - 1)))
+        if cand:
+            ctrl_ids.append(cand[0]["source_id"])
+    with ps.style():
+        fig, (a, b, c3) = plt.subplots(1, 3, figsize=(ps.WIDTH, 3.4))
+        for g, colour, label in (("rest", "0.45", "the rest"), ("two", ps.COLOURS[1], "noisier group")):
+            a.plot(centres, res["pair_corr"][g], "o-", ms=6, color=colour, label=label)
+        a.axhline(0, color="k", lw=0.8)
+        a.set(xlabel=r"scan-angle difference $|\Delta\psi|$ [deg]", ylabel="correlation of epochs",
+              xticks=(0, 30, 60, 90))
+        a.legend(frameon=False)
+        bins_p = np.linspace(0, 1, 21)
+        for g, colour, label in (("rest", "0.45", "the rest"), ("two", ps.COLOURS[1], "noisier group")):
+            b.hist(p[grp == g], bins_p, density=True, histtype="step", lw=2, color=colour, label=label)
+        b.axhline(1, color="k", lw=0.8, ls="--")
+        b.set(xlabel="p-value of scan dependence", ylabel="stars (1 = none)")
+        for j, key in enumerate(("rho1", "rho2")):
+            for g, colour, dx in (("rest", "0.45", -0.12), ("two", ps.COLOURS[1], 0.12)):
+                v = np.array([r[key] - r[key + "_model"] for r in rows if r["group"] == g and np.isfinite(r[key])])
+                if v.size:
+                    err = 1.2533 * np.std(v) / np.sqrt(v.size)
+                    c3.errorbar(j + dx, np.median(v), err, fmt="o", ms=7, color=colour)
+        c3.axhline(0, color="k", lw=0.8)
+        c3.set_xticks((0, 1), ("1.8\\,h", "4.2\\,h"))
+        c3.set(xlim=(-0.5, 1.5), xlabel="time between epochs", ylabel="correlation beyond the model's")
+        fig.tight_layout()
+        ps.save(fig, "vsp01_scan_angle_correlation.pdf", write)
+
+        n = len(two_ids)
+        if n:
+            fig, axes = plt.subplots(2, n, figsize=(ps.WIDTH, 4.6), sharex=True, squeeze=False)
+            for row, ids, title in ((0, two_ids, "noisier group"), (1, ctrl_ids, "the rest")):
+                for ax, sid in zip(axes[row], ids, strict=False):
+                    st, d = by_id[sid]
+                    psi = np.rad2deg(np.mod(_psi_of(law, st, positions[sid]), np.pi))
+                    yy = 1e3 * np.asarray(st["y"])
+                    lo, hi = np.percentile(yy, [1, 99])
+                    pad = 0.3 * (hi - lo)
+                    lo, hi = lo - pad, hi + pad
+                    for f, colour in ((1, ps.COLOURS[0]), (2, ps.COLOURS[3])):
+                        m = np.asarray(st["fov"]) == f
+                        ax.plot(psi[m], np.clip(yy[m], lo, hi), ".", ms=3, color=colour)
+                    ax.set_ylim(lo, hi)                     # epochs beyond it sit on the frame
+                    edges = np.linspace(0, 180, 13)
+                    k = np.digitize(psi, edges) - 1
+                    med = [np.nanmedian(1e3 * np.asarray(st["y"])[k == j]) if np.sum(k == j) >= 3 else np.nan
+                           for j in range(12)]
+                    ax.plot(0.5 * (edges[:-1] + edges[1:]), med, "-", lw=2, color="k")
+                    ax.set_title(f"$G$ {gmag.get(sid, np.nan):.2f}, $\\bar\\omega$ {st['omega']:.1f}", fontsize=8)
+                axes[row, 0].set_ylabel(f"{title}\n$\\Delta F/F$ [ppt]")
+            for ax in axes[1]:
+                ax.set_xlabel(r"$\psi$ mod 180 [deg]")
+            fig.tight_layout()
+            ps.save(fig, "vsp02_light_curves_against_psi.pdf", write)
+    share = psi_variance_share(rows, fit)
+    with ps.style():
+        fig, (a, b) = plt.subplots(1, 2, figsize=(ps.WIDTH, 3.4))
+        g = np.array([q["g"] for q in share["bins"]])
+        for key, colour, label, mk in (("d_white", "0.45", "white level", "s"), ("d_psi", ps.COLOURS[1],
+                                                                                  "follows $\\psi$", "o")):
+            v = np.array([q[key] for q in share["bins"]])
+            e = np.array([q[key + "_err"] for q in share["bins"]])
+            a.errorbar(g, 1e6 * v, 1e6 * e, fmt=mk, ms=7, color=colour, label=label)
+        a.set_yscale("log")                             # the two differ by 10–1000: a log axis (only positives)
+        a.set(xlabel="$G$ [mag]", ylabel="noisier group minus the rest [ppt$^2$]")
+        a.legend(frameon=False, loc="upper left")
+        f = np.array([q["fraction"] for q in share["bins"]])
+        fe = np.array([q["fraction_err"] for q in share["bins"]])
+        b.errorbar(g, 100 * f, 100 * fe, fmt="o", ms=7, color=ps.COLOURS[1])
+        if np.isfinite(share["fraction"]):
+            b.axhline(100 * share["fraction"], color=ps.COLOURS[1], lw=1.5, ls="--")
+        b.axhline(0, color="k", lw=0.8)
+        b.set(xlabel="$G$ [mag]", ylabel="share of the excess that follows $\\psi$ [\\%]")
+        fig.tight_layout()
+        ps.save(fig, "vsp03_psi_variance_share.pdf", write)
+    nums = {"vspStarsTwo": str(res["stars_used"]["two"]), "vspStarsRest": f"{res['stars_used']['rest']:,}".replace(
+        ",", "\\,"), "vspSigTwo": f"{100 * np.mean(p[grp == 'two'] < SCAN_P):.1f}",
+            "vspSigRest": f"{100 * np.mean(p[grp == 'rest'] < SCAN_P):.1f}",
+            "vspCorrZeroTwo": f"{res['pair_corr']['two'][0]:+.3f}".replace("-", "$-$"),
+            "vspCorrNinetyTwo": f"{res['pair_corr']['two'][-1]:+.3f}".replace("-", "$-$"),
+            "vspCorrZeroRest": f"{res['pair_corr']['rest'][0]:+.3f}".replace("-", "$-$"),
+            "vspCorrNinetyRest": f"{res['pair_corr']['rest'][-1]:+.3f}".replace("-", "$-$")}
+    for key, word in (("rho1", "One"), ("rho2", "Two")):
+        for g, G in (("two", "Group"), ("rest", "Rest")):
+            v = np.array([r[key] for r in rows if r["group"] == g and np.isfinite(r[key])])
+            if v.size:
+                nums[f"vspRho{word}{G}"] = f"{np.median(v):.2f}"
+                nums[f"vspRho{word}{G}Err"] = f"{1.2533 * np.std(v) / np.sqrt(v.size):.2f}"
+    for g, G in (("two", "Two"), ("rest", "Rest")):          # the peak: |Δψ| < 10° over the mean of 40–90°
+        for L, word in zip(PSI_LAG_RANGES, ("Short", "Long"), strict=True):
+            c = np.asarray(res["pair_corr_lags"][f"{g}_{int(L[0])}_{int(L[1])}"])
+            nums[f"vspPeak{word}{G}"] = f"{c[0] - c[4:].mean():.3f}"
+    lat = np.abs([r["ecl_lat"] for r in rows])
+    for lo, hi, word in ((0, 30, "Low"), (30, 60, "Mid"), (60, 91, "High")):
+        sl = (lat >= lo) & (lat < hi)
+        nums[f"vspShareLat{word}"] = f"{100 * np.mean(grp[sl] == 'two'):.1f}"
+    nums["vspPsiShare"] = f"{100 * share['fraction']:.0f}"
+    nums["vspPsiShareErr"] = f"{100 * share['fraction_err']:.0f}"
+    fr = [q["fraction"] for q in share["bins"]] or [np.nan]
+    nums["vspPsiShareLo"] = f"{100 * min(fr):.0f}"
+    nums["vspPsiShareHi"] = f"{100 * max(fr):.0f}"
+    nums["vspWhiteRatioLo"] = f"{share['white_ratio_lo']:.1f}"
+    nums["vspWhiteRatioHi"] = f"{share['white_ratio_hi']:.1f}"
+    wild = np.array([r["wild"] > 0 for r in rows])
+    nums["vspWildTwo"] = f"{100 * np.mean(wild[grp == 'two']):.0f}"
+    nums["vspWildRest"] = f"{100 * np.mean(wild[grp == 'rest']):.0f}"
+    for key, word in (("rho1", "One"), ("rho2", "Two")):
+        for g, G in (("two", "Group"), ("rest", "Rest")):
+            v = np.array([r[key] - r[key + "_model"] for r in rows if r["group"] == g and np.isfinite(r[key])])
+            nums[f"vspExcess{word}{G}"] = f"{np.median(v):+.2f}".replace("-", "$-$")
+            nums[f"vspExcess{word}{G}Err"] = f"{1.2533 * np.std(v) / np.sqrt(v.size):.2f}"
+    hi = om >= 1.5
+    if hi.any():
+        nums["vspSigHighOmega"] = f"{100 * np.mean(p[hi] < SCAN_P):.1f}"
+    if write:
+        support.replace_numbers("vsp", nums)
+    return {**res, "numbers": nums, "examples": {"two": two_ids, "rest": ctrl_ids}}
+
+
+def _psi_of(law, st, u):
+    from gaia_asteroseismology.tasks.slow_excess import scan_angles
+    return scan_angles(law, np.asarray(st["t"], float), np.broadcast_to(u, (len(st["t"]), 3)))
+
+
+ASTRO_TAILS = (("ruwe", 1.2, "Ruwe"), ("astrometric_excess_noise", 0.05, "Aen"),
+               ("ipd_gof_harmonic_amplitude", 0.5, "Harm"), ("ipd_frac_odd_win", 0.0, "Odd"),
+               ("ipd_frac_multi_peak", 0.0, "Multi"))   # DR4's signs of a companion or a crowded window, and their cuts
+
+
+def noise_v1_astrometry(write: bool = True) -> dict:
+    """v1's noisier group against DR4's astrometry (2026-12-10; Alexandre: "Didn't we include astrometry to figure
+    this out, and what about RVs?"): over v1's held-out stars in the bins where v0 found a second group (its share
+    above 5 %), each sign of ``ASTRO_TAILS``'s share in the group (v0's r ≥ ½) and in the rest, and the group's share
+    among the stars with and without it; DR4's non-single-star flags (astrometric, spectroscopic from the epoch RVs,
+    eclipsing) and variability flag, which the quiet sample already excludes. Numbers ``vsa``."""
+    fit = _run_bins(NOISE_V5_STAR_V1, "star-fit", "star_fit_*.json")
+    start = _run_bins(NOISE_V5_STAR, "star-fit", "star_fit_*.json")
+    sid, b, r0 = [], [], []
+    for k, (d, s0) in enumerate(zip(fit, start, strict=True)):
+        rr = dict(zip(s0["source_id"], s0["star_r"], strict=True))
+        sid += d["source_id"]
+        b += [k] * len(d["source_id"])
+        r0 += [rr.get(i, np.nan) for i in d["source_id"]]
+    sid, b, r0 = np.asarray(sid, np.int64), np.asarray(b), np.asarray(r0, float)
+    two = r0 >= 0.5
+    m = np.isin(b, [k for k in np.unique(b) if np.mean(two[b == k]) > 0.05])
+    root = support.DATA / "runs" / "dr4-quiet-flags-v0" / "merge"
+
+    def column(table, col):
+        with np.load(root / f"{table}.npz", allow_pickle=False) as z:
+            ids, v = np.asarray(z["source_id"], np.int64), np.asarray(z[col])
+        o = np.argsort(ids)
+        i = np.clip(np.searchsorted(ids[o], sid), 0, o.size - 1)
+        if not np.all(ids[o][i] == sid):
+            raise ValueError(f"{table}: {int(np.sum(ids[o][i] != sid))} stars missing")
+        return v[o][i]
+    nums = {"vsaStars": f"{int(m.sum()):,}".replace(",", "\\,"), "vsaGroup": f"{int((m & two).sum()):,}".replace(
+        ",", "\\,"), "vsaNss": str(int(np.sum(column("AllSourceFlags", "non_single_star")[m] > 0))),
+            "vsaVariable": str(int(np.sum(column("AllSourceFlags", "phot_variable_flag")[m] == "VARIABLE")))}
+    out = {}
+    anysign = np.zeros(sid.size, bool)
+    for col, cut, word in ASTRO_TAILS:
+        x = column("AllSourceAstrometry", col).astype(float) > cut
+        anysign |= x
+        out[col] = {"cut": cut, "group": float(x[m & two].mean()), "rest": float(x[m & ~two].mean()),
+                    "group_share_with": float(two[m & x].mean()) if (m & x).any() else None,
+                    "group_share_without": float(two[m & ~x].mean())}
+    out["any"] = {"group": float(anysign[m & two].mean()), "rest": float(anysign[m & ~two].mean()),
+                  "group_share_with": float(two[m & anysign].mean()),
+                  "group_share_without": float(two[m & ~anysign].mean())}
+    for col, _, word in (*ASTRO_TAILS, ("any", None, "Any")):
+        r = out[col]
+        nums.update({f"vsa{word}Group": f"{100 * r['group']:.1f}", f"vsa{word}Rest": f"{100 * r['rest']:.1f}",
+                     f"vsa{word}ShareWith": f"{100 * r['group_share_with']:.0f}" if r["group_share_with"] is not None
+                     else "--", f"vsa{word}ShareWithout": f"{100 * r['group_share_without']:.0f}"})
+    if write:
+        support.replace_numbers("vsa", nums)
+    return {"signs": out, "numbers": nums}
+
+
+TEFF_EDGES = np.array([4000, 5000, 5500, 5800, 6000, 6200, 6400, 6600, 7000])   # [K]: the spectra's T_eff bins
+LAT_GROUPS = ((0, 10, "within 10°"), (10, 30, "10–30°"), (30, 91, "above 30°"))   # |b| [deg]
+LOGG_EVOLVED = 3.8          # the spectra's log g below which a star is evolved (subgiant or giant)
+IDENTITY_COLOUR = ((0.6, 0.75), (0.75, 0.85), (0.85, 0.95), (0.95, 1.1), (1.1, 1.4))   # observed BP − RP
+IDENTITY_TEFF = (5000, 5800, 6100, 6300, 6500, 7000)                               # the spectra's T_eff [K]
+
+
+def noise_v1_group_identity(write: bool = True, labels: str = "") -> dict:
+    """Who are v1's noisier stars (2026-12-10; Alexandre: "what are those stars in that second group that we picked
+    up?? Those are weird")? Each held-out star of ``NOISE_V5_STAR_V1`` matched to the RVS/XP spectra's labels
+    (``QUIET_LABELS``'s ``cut/labels.npz``, or ``labels``): T_eff, log g, [M/H], E(B − V). Its dereddened absolute
+    magnitude and colour
+
+        M_G,0 = G + 5 log10(ϖ/100 mas) − A_G,        (BP − RP)_0 = (BP − RP) − E(BP − RP),
+
+    A_G and E(BP − RP) = A_BP − A_RP from MARCS for the star's own spectrum (``stars.synthetic_photometry``; A₀ = 3.1
+    E(B − V)). Per bin, the group (v0's r ≥ ½) against the rest: median labels; the share each evolved cut keeps (the
+    quiet sample's ``noise_v3.evolved`` on dereddened M_G,0 and colour; log g < ``LOGG_EVOLVED``). Over the bins with a
+    second group, its share by T_eff (``TEFF_EDGES``) and Galactic latitude (``LAT_GROUPS``). And, independent of how
+    each bin's fit classed its stars, each star's robust excess r = 1.4826 MAD(y)/median σ (each field's median
+    out) by T_eff in every bin, and on a grid of observed BP − RP (``IDENTITY_COLOUR``: Gaia's calibration follows it)
+    by the spectra's T_eff (``IDENTITY_TEFF``: the star's physics follows it). vsg01; numbers ``vsg``."""
+    import matplotlib.pyplot as plt
+
+    from gaia_asteroseismology.stars.synthetic_photometry import SyntheticPhotometry
+    from gaia_asteroseismology.tasks import noise_v3 as nv3
+    fit = _run_bins(NOISE_V5_STAR_V1, "star-fit", "star_fit_*.json")
+    bins = _v1_held_out_stars(fit)
+    path = Path(labels) if labels else support.DATA / "runs" / QUIET_LABELS / "cut" / "labels.npz"
+    with np.load(path) as z:
+        ls = np.asarray(z["source_id"], np.int64)
+        lab = {c: np.asarray(z[f"rvsxp_{c}"], float) for c in ("teff", "logg", "logg_err", "m_h", "ebv")}
+    with np.load(support.DATA / "runs" / "dr4-mirror-quiet-v0" / "merge" / "quiet_sources.npz") as z:
+        qs = np.asarray(z["source_id"], np.int64)
+        qv = {c: np.asarray(z[c], float) for c in ("phot_g_mean_mag", "bp_rp", "parallax", "b")}
+    rows = [(d["bin"], st) for d, stars in zip(fit, bins, strict=True) for st in stars]
+    sid = np.array([st["source_id"] for _, st in rows], np.int64)
+    b = np.array([k for k, _ in rows])
+    two = np.array([st["r_v0"] >= 0.5 for _, st in rows])
+
+    def match(ids, cols):
+        o = np.argsort(ids)
+        i = np.clip(np.searchsorted(ids[o], sid), 0, ids.size - 1)
+        hit = ids[o][i] == sid
+        return hit, {c: np.where(hit, v[o][i], np.nan) for c, v in cols.items()}
+    hl, L = match(ls, lab)
+    _, Q = match(qs, qv)
+    excess = np.empty(sid.size)
+    for n, (_, st) in enumerate(rows):
+        y, fov = np.asarray(st["y"], float).copy(), np.asarray(st["fov"])
+        for f in (1, 2):
+            m = fov == f
+            if m.any():
+                y[m] -= np.median(y[m])
+        excess[n] = 1.4826 * np.median(np.abs(y - np.median(y))) / np.median(st["sigma"])
+    syn = SyntheticPhotometry()
+    feh = np.clip(L["m_h"], -2.0, 0.5)
+    ebv = np.clip(L["ebv"], 0.0, None)
+    a_g = syn.extinction("G", L["teff"], L["logg"], feh, ebv, extrapolate=True)
+    e_br = (syn.extinction("BP", L["teff"], L["logg"], feh, ebv, extrapolate=True)
+            - syn.extinction("RP", L["teff"], L["logg"], feh, ebv, extrapolate=True))
+    mg = Q["phot_g_mean_mag"] + 5 * np.log10(np.clip(Q["parallax"], 1e-3, None) / 100)
+    mg0, c0 = mg - a_g, Q["bp_rp"] - e_br
+    ok = hl & np.isfinite(L["logg"]) & (L["logg_err"] < 0.3) & np.isfinite(a_g) & np.isfinite(e_br)
+    dered = mg0 < nv3.main_sequence(c0) - nv3.EVOLVED_MARGIN
+    evolved_g = L["logg"] < LOGG_EVOLVED
+    lat = np.abs(Q["b"])
+    group_bins = [k for k in np.unique(b) if two[b == k].mean() > 0.05]
+    gb = ok & np.isin(b, group_bins)
+    per_bin = {}
+    for k in group_bins:
+        s = ok & (b == k)
+        t, r = s & two, s & ~two
+        per_bin[int(k)] = {name: (float(np.median(v[t])), float(np.median(v[r]))) for name, v in
+                           (("teff", L["teff"]), ("logg", L["logg"]), ("ebv", L["ebv"]), ("m_h", L["m_h"]),
+                            ("mg0", mg0), ("c0", c0), ("lat", lat))}
+        per_bin[int(k)]["kept_dered"] = (float(dered[t].mean()), float(dered[r].mean()))
+        per_bin[int(k)]["kept_logg"] = (float(evolved_g[t].mean()), float(evolved_g[r].mean()))
+    centres = 0.5 * (TEFF_EDGES[:-1] + TEFF_EDGES[1:])
+    k_t = np.digitize(L["teff"], TEFF_EDGES) - 1
+    share = {}
+    for lo, hi, word in LAT_GROUPS:
+        sl = gb & (lat >= lo) & (lat < hi)
+        share[word] = [float(two[sl & (k_t == j)].mean()) if np.sum(sl & (k_t == j)) >= 40 else np.nan
+                       for j in range(centres.size)]
+    share_all = [float(two[gb & (k_t == j)].mean()) if np.sum(gb & (k_t == j)) >= 40 else np.nan
+                 for j in range(centres.size)]
+    g_ranges = ((9.5, 10.8), (10.8, 12.5), (12.5, 13.5))
+    exc = {}
+    for glo, ghi in g_ranges:
+        sg = ok & (Q["phot_g_mean_mag"] >= glo) & (Q["phot_g_mean_mag"] < ghi)
+        exc[(glo, ghi)] = [float(np.median(excess[sg & (k_t == j)])) if np.sum(sg & (k_t == j)) >= 40 else np.nan
+                           for j in range(centres.size)]
+    with ps.style():
+        fig, (a, c) = plt.subplots(1, 2, figsize=(ps.WIDTH, 3.6))
+        for (lo, hi, word), colour in zip(LAT_GROUPS, (ps.COLOURS[1], ps.COLOURS[0], "0.45"), strict=True):
+            a.plot(centres, 100 * np.array(share[word]), "o-", ms=6, color=colour, label=f"$|b|$ {word}")
+        a.set(xlabel=r"$T_{\rm eff}$ from the spectra [K]", ylabel="noisier group [\\% of stars]")
+        a.legend(frameon=False, loc="upper left")
+        for (glo, ghi), colour in zip(g_ranges, (ps.COLOURS[2], "0.45", ps.COLOURS[1]), strict=True):
+            c.plot(centres, exc[(glo, ghi)], "o-", ms=6, color=colour, label=f"$G$ {glo}--{ghi}")
+        c.set(xlabel=r"$T_{\rm eff}$ from the spectra [K]", ylabel="scatter over reported error")
+        c.legend(frameon=False, loc="upper left")
+        fig.tight_layout()
+        ps.save(fig, "vsg01_group_by_temperature.pdf", write)
+
+    def rng_(key, j, fmt):
+        v = [per_bin[k][key][j] for k in per_bin]
+        return fmt.format(min(v)), fmt.format(max(v))
+    nums = {"vsgStars": f"{sid.size:,}".replace(",", "\\,"), "vsgLabelled": f"{100 * ok.mean():.0f}"}
+    for key, word, fmt in (("teff", "Teff", "{:.0f}"), ("logg", "Logg", "{:.2f}"), ("ebv", "Ebv", "{:.2f}"),
+                           ("m_h", "Mh", "{:.2f}"), ("lat", "Lat", "{:.0f}")):
+        for j, who in ((0, "Group"), (1, "Rest")):
+            lo, hi = rng_(key, j, fmt)
+            nums[f"vsg{word}{who}Lo"], nums[f"vsg{word}{who}Hi"] = lo.replace("-", "$-$"), hi.replace("-", "$-$")
+    d_mg = [per_bin[k]["mg0"][1] - per_bin[k]["mg0"][0] for k in per_bin]
+    nums["vsgBrighterLo"], nums["vsgBrighterHi"] = f"{min(d_mg):.2f}", f"{max(d_mg):.2f}"
+    for key, word in (("kept_dered", "Dered"), ("kept_logg", "Logg")):
+        for j, who in ((0, "Group"), (1, "Rest")):
+            v = [100 * per_bin[k][key][j] for k in per_bin]
+            nums[f"vsgKept{word}{who}Lo"], nums[f"vsgKept{word}{who}Hi"] = f"{min(v):.0f}", f"{max(v):.0f}"
+    for i, (clo, chi) in enumerate(IDENTITY_COLOUR):    # the star's temperature or Gaia's colour: the excess on both
+        for j, (tlo, thi) in enumerate(zip(IDENTITY_TEFF[:-1], IDENTITY_TEFF[1:], strict=True)):
+            sc = ok & (Q["bp_rp"] >= clo) & (Q["bp_rp"] < chi) & (L["teff"] >= tlo) & (L["teff"] < thi)
+            nums[f"vsgGrid{'ABCDE'[i]}{'abcde'[j]}"] = f"{np.median(excess[sc]):.2f}" if sc.sum() >= 30 else "--"
+    nums["vsgEvolvedLogg"] = f"{100 * evolved_g[ok].mean():.0f}"
+    nums["vsgEvolvedDered"] = f"{100 * dered[ok].mean():.0f}"
+    for j, word in ((3, "Cool"), (5, "Mid"), (6, "Warm"), (7, "Hot")):
+        nums[f"vsgShare{word}"] = f"{100 * share_all[j]:.0f}"
+        nums[f"vsgShare{word}T"] = f"{TEFF_EDGES[j]:.0f}--{TEFF_EDGES[j + 1]:.0f}"
+    if write:
+        support.replace_numbers("vsg", nums)
+    return {"stars": {"source_id": sid, "bin": b, "two": two, "ok": ok, "teff": L["teff"], "logg": L["logg"],
+                      "bp_rp": Q["bp_rp"], "c0": c0, "lat": lat, "excess": excess, "G": Q["phot_g_mean_mag"]},
+            "per_bin": per_bin, "share": share, "share_all": share_all, "excess": {f"{k[0]}-{k[1]}": v for k, v in
+                                                                                   exc.items()}, "numbers": nums}
+
+
+HOT_TABLE = "hot_stars_table.npz"     # data/: one row per quiet star of the whole sample (held-out sky out), plain arrays
+HOT_BATCH = 20_000                    # stars per batch through the 3 GB epochs file
+HOT_LAGS = {"fields": (95.0, 120.0), "next": (240.0, 270.0), "spin": (340.0, 380.0), "day": (600.0, 2160.0)}
+                                      # [min]: the two fields' 106.5 min, the next field 253.5 min, one spin (6 h),
+                                      # 10 h to 1.5 d; a signal lasting longer than the lag correlates the pair
+HOT_CLIP = 5.0                        # robust σ: epochs beyond it left out of the correlations
+HOT_MIN_PAIRS = 5                     # pairs a star needs at a lag for its correlation
+
+
+def _npz_memmap(path, key: str) -> np.ndarray:
+    """Member ``key`` of an uncompressed ``.npz`` as a read-only memory map (np.load reads npz members whole)."""
+    import zipfile
+
+    from numpy.lib import format as npf
+    with zipfile.ZipFile(path) as z:
+        info = z.getinfo(f"{key}.npy")
+        if info.compress_type != zipfile.ZIP_STORED:
+            raise ValueError(f"{path}: {key} is compressed, cannot be memory-mapped")
+        with open(path, "rb") as fh:
+            fh.seek(info.header_offset)
+            head = fh.read(30)
+            start = info.header_offset + 30 + int.from_bytes(head[26:28], "little") + int.from_bytes(head[28:30], "little")
+            fh.seek(start)
+            version = npf.read_magic(fh)
+            read = npf.read_array_header_1_0 if version == (1, 0) else npf.read_array_header_2_0
+            shape, fortran, dtype = read(fh)
+            offset = fh.tell()
+    return np.memmap(path, dtype=dtype, mode="r", offset=offset, shape=shape, order="F" if fortran else "C")
+
+
+def noise_v1_hot_stars_table(refresh: bool = False) -> dict:
+    """Every quiet star outside DR4's held-out sky (``NOISE_V5_STAR_V1``'s epochs file, both halves; ``fit_sample``
+    marks those its bins draw on: evolved, BP − RP < 1.8, unflagged, G 9.5–13.5; ``evolved`` and ``flagged`` each
+    rule alone), with the epochs ``_quiet_stars`` keeps (known field, the
+    common windows out, the instrument's drift removed, at least 30), its robust excess
+
+        r = 1.4826 MAD(y − ỹ_field) / median σ,
+
+    ỹ_field each field's median; the correlation of its residuals z = (y − ỹ)/(1.4826 MAD) between epochs a lag apart,
+    ρ = ⟨z_i z_j⟩ over pairs with |z| < ``HOT_CLIP`` at each of ``HOT_LAGS`` (white noise: 0; a signal of variance
+    share f lasting longer than the lag: ~f); its G bin, half, Galactic and equatorial position, the spectra's labels (NaN where
+    none) and, where the v0 per-star fit saw it, v0's class responsibility r_v0 (NaN elsewhere). One pass over the 3 GB
+    epochs file in batches of ``HOT_BATCH``, memory-mapped (~1.5 min); cached in ``data/`` (``HOT_TABLE``)."""
+    import warnings
+
+    from gaia_asteroseismology.observations.common_dimming import in_common_windows
+    from gaia_asteroseismology.star_inference.instrument_fit import InstrumentFit
+    from gaia_asteroseismology.stars.quality_flags import binary_or_blend
+    from gaia_asteroseismology.tasks import noise_v3 as nv3
+    from gaia_asteroseismology.validation.held_out_sky import HELD_OUT, leave_out
+    cache = support.DATA / HOT_TABLE
+    if cache.exists() and not refresh:
+        with np.load(cache) as z:
+            return {k: z[k] for k in z.files}
+    cfg = noise_v5_star_v1_run(local=False).stages[0].config
+    runs = support.DATA / "runs"
+    epochs = runs / cfg["epochs"]
+    edges = np.array([float(x) for x in cfg["g_edges"].split(",")])
+    with np.load(epochs, mmap_mode="r") as f:
+        fit_rows = nv3.quiet_rows(f, runs / cfg["flags"], runs / cfg["sources"], edges[0], edges[-1])
+        sid_all, G_all, C_all = (np.asarray(f[k]) for k in ("source_id", "G", "bp_rp"))
+    rows = np.flatnonzero(~leave_out(sid_all, HELD_OUT))         # DR4's held-out sky never read
+    drift = InstrumentFit.from_npz(runs / cfg["instrument"]).drift_curve()
+    Y, S, M, T, F = (_npz_memmap(epochs, k) for k in ("y", "sigma", "mask", "t", "fov"))
+    n = rows.size
+    excess, n_ep, sig = np.full(n, np.nan), np.zeros(n, int), np.full(n, np.nan)
+    rho = {name: np.full(n, np.nan) for name in HOT_LAGS}
+    for a in range(0, n, HOT_BATCH):
+        r = rows[a:a + HOT_BATCH]
+        y, s, m, t, fv = (np.array(X[r]) for X in (Y, S, M, T, F))
+        keep = m & np.isin(fv, (1, 2)) & ~in_common_windows(np.where(m, t, 0.0), cfg["windows"])
+        y = np.where(keep, y, np.nan)
+        if drift is not None:
+            y[keep] -= drift(t[keep], np.zeros(int(keep.sum()), int))
+        with warnings.catch_warnings():          # all-NaN rows (a star without a field) give NaN, left so
+            warnings.simplefilter("ignore")
+            for fld in (1, 2):
+                med = np.nanmedian(np.where(fv == fld, y, np.nan), axis=1)
+                y = np.where(fv == fld, y - np.nan_to_num(med)[:, None], y)
+            mad = np.nanmedian(np.abs(y - np.nanmedian(y, axis=1)[:, None]), axis=1)
+            sg = np.nanmedian(np.where(keep, s, np.nan), axis=1)
+        excess[a:a + r.size] = 1.4826 * mad / sg
+        z = (y - np.nanmedian(y, axis=1)[:, None]) / (1.4826 * mad[:, None])
+        z = np.where(np.abs(z) < HOT_CLIP, z, np.nan)
+        tm = t * 1440.0                                            # [min]
+        for name, (lo, hi) in HOT_LAGS.items():                    # the residuals' correlation at each lag
+            num, cnt = np.zeros(r.size), np.zeros(r.size)
+            for k in (1, 2, 3):
+                dt = tm[:, k:] - tm[:, :-k]
+                p = z[:, k:] * z[:, :-k]
+                w = (dt >= lo) & (dt < hi) & np.isfinite(p)
+                num += np.where(w, p, 0.0).sum(axis=1)
+                cnt += w.sum(axis=1)
+            with np.errstate(invalid="ignore"):
+                rho[name][a:a + r.size] = np.where(cnt >= HOT_MIN_PAIRS, num / cnt, np.nan)
+        n_ep[a:a + r.size] = keep.sum(axis=1)
+        sig[a:a + r.size] = sg
+    sid, G, C = sid_all[rows], G_all[rows], C_all[rows]
+    good = n_ep >= cfg.get("min_epochs", 30)
+    with np.load(runs / cfg["sources"]) as z:
+        qs = np.asarray(z["source_id"], np.int64)
+        o = np.argsort(qs)
+        j = np.clip(np.searchsorted(qs[o], sid), 0, qs.size - 1)
+        plx, plx_e = (np.where(qs[o][j] == sid, np.asarray(z[c], float)[o][j], np.nan)
+                      for c in ("parallax", "parallax_error"))
+    out = {"source_id": sid, "G": G, "bp_rp": C, "bin": np.searchsorted(edges, G, side="right") - 1,
+           "half": nv3._half(sid), "excess": np.where(good, excess, np.nan), "epochs": n_ep, "sigma": sig,
+           "fit_sample": np.isin(rows, fit_rows), "evolved": nv3.evolved(G, C, plx, plx_e),
+           "flagged": binary_or_blend(sid, runs / cfg["flags"])["flagged"], **{f"rho_{k}": v for k, v in rho.items()}}
+
+    def match(ids, cols):
+        o = np.argsort(ids)
+        i = np.clip(np.searchsorted(ids[o], sid), 0, ids.size - 1)
+        hit = ids[o][i] == sid
+        return {c: np.where(hit, np.asarray(v, float)[o][i], np.nan) for c, v in cols.items()}
+    with np.load(runs / cfg["sources"]) as z:
+        out.update(match(np.asarray(z["source_id"], np.int64), {c: z[c] for c in ("l", "b", "ra", "dec", "parallax")}))
+    with np.load(runs / QUIET_LABELS / "cut" / "labels.npz") as z:
+        out.update(match(np.asarray(z["source_id"], np.int64),
+                         {c: z[f"rvsxp_{c}"] for c in ("teff", "logg", "logg_err", "m_h", "ebv", "teff_err")}))
+    v0 = _run_bins(NOISE_V5_STAR, "star-fit", "star_fit_*.json")
+    out.update(match(np.concatenate([np.asarray(d["source_id"], np.int64) for d in v0]),
+                     {"r_v0": np.concatenate([np.asarray(d["star_r"], float) for d in v0])}))
+    np.savez(cache, **out)
+    return out
+
+
+def _hot_light_curves(source_id) -> list[dict]:
+    """The light curves ``noise_v1_hot_stars_table`` measured, for the stars ``source_id`` (none in DR4's held-out
+    sky): ``t`` [d], ``y`` (drift and each field's median out) and ``sigma`` [ppt], ``fov``, the epochs it keeps."""
+    from gaia_asteroseismology.observations.common_dimming import in_common_windows
+    from gaia_asteroseismology.star_inference.instrument_fit import InstrumentFit
+    from gaia_asteroseismology.validation.held_out_sky import HELD_OUT, leave_out
+    sid = np.asarray(source_id, np.int64)
+    if leave_out(sid, HELD_OUT).any():
+        raise ValueError("a star in DR4's held-out sky")
+    cfg = noise_v5_star_v1_run(local=False).stages[0].config
+    runs = support.DATA / "runs"
+    epochs = runs / cfg["epochs"]
+    all_sid = np.asarray(_npz_memmap(epochs, "source_id"))
+    o = np.argsort(all_sid)
+    rows = o[np.searchsorted(all_sid[o], sid)]
+    drift = InstrumentFit.from_npz(runs / cfg["instrument"]).drift_curve()
+    Y, S, M, T, F = (_npz_memmap(epochs, k) for k in ("y", "sigma", "mask", "t", "fov"))
+    out = []
+    for r in rows:
+        y, s, m, t, fv = (np.array(X[r]) for X in (Y, S, M, T, F))
+        keep = m & np.isin(fv, (1, 2)) & ~in_common_windows(np.where(m, t, 0.0), cfg["windows"])
+        t, y, s, fv = t[keep], y[keep], s[keep], fv[keep]
+        if drift is not None:
+            y = y - drift(t, np.zeros(t.size, int))
+        for fld in (1, 2):
+            if (fv == fld).any():
+                y[fv == fld] -= np.median(y[fv == fld])
+        out.append({"source_id": int(all_sid[r]), "t": t, "y": y, "sigma": s, "fov": fv})
+    return out
+
+
+HOT_TEFF = 6300.0                     # [K]: the hot stars of the periodogram classes (the excess has risen by here)
+HOT_COOL = 6000.0                     # [K]: the cool stars, below it
+HOT_NOISY, HOT_QUIET = 1.6, 1.1       # relative excess (``_hot_relative``) above which a star is noisy, below quiet
+HOT_CLASS_STARS = 250                 # stars drawn per class for the periodograms
+HOT_TOP = 100                         # and the hot stars of largest relative excess, all taken
+HOT_BANDS = {"slow": (0.01, 0.3), "gdor": (0.3, 4.0), "dsct": (4.0, 50.0)}   # [d⁻¹]
+HOT_DF = 2.5e-4                       # [d⁻¹]: the grid's step, about 1/(2 × the 5.4-year baseline)
+HOT_VISIT_GAP = 1.5                   # [d]: epochs closer than this belong to one visit
+HOT_PERIODOGRAMS = "hot_stars_periodograms.npz"   # data/: the periodogram reads, plain arrays
+
+
+def _hot_relative(T: dict) -> np.ndarray:
+    """Each star's excess over the median excess of the stars of 5 400–6 000 K in its half-magnitude of G (the
+    excess grows with G: the error model's, not the star's), so that 1 is a typical cool star at its brightness."""
+    G, e, te = T["G"], T["excess"], T["teff"]
+    k = np.clip(np.floor((G - 7.5) / 0.5).astype(int), 0, 11)
+    ref = np.isfinite(e) & (te >= 5400) & (te < 6000)
+    out = np.full(e.size, np.nan)
+    for j in np.unique(k):
+        s = k == j
+        if np.sum(s & ref) >= 30:
+            out[s] = e[s] / np.median(e[s & ref])
+    return out
+
+
+def _visits(t, gap: float = HOT_VISIT_GAP) -> np.ndarray:
+    """Each epoch's visit number: epochs (``t`` sorted) closer than ``gap`` days share one."""
+    return np.concatenate([[0], np.cumsum(np.diff(t) > gap)])
+
+
+def _hot_periodogram_row(lc: dict, seed: int) -> dict:
+    """One star's Lomb–Scargle reads (epochs beyond ``HOT_CLIP`` robust σ out): in each of ``HOT_BANDS`` the highest
+    power and its frequency, for the light curve, for it shuffled over all epochs (white noise on the same times),
+    and shuffled within each visit (``HOT_VISIT_GAP``: keeps every signal slower than a visit, scrambles the hours)."""
+    from astropy.timeseries import LombScargle
+    t, y = lc["t"], lc["y"]
+    mad = 1.4826 * np.median(np.abs(y - np.median(y)))
+    keep = np.abs(y - np.median(y)) < HOT_CLIP * mad
+    t, y = t[keep], y[keep]
+    rng = np.random.default_rng(seed)
+    yw = rng.permutation(y)
+    v = _visits(t)
+    yv = y.copy()
+    for j in np.unique(v):
+        idx = np.flatnonzero(v == j)
+        yv[idx] = y[rng.permutation(idx)]
+    row = {"n": t.size}
+    for word, yy in (("", y), ("_white", yw), ("_visit", yv)):
+        fr = np.arange(HOT_BANDS["slow"][0], HOT_BANDS["dsct"][1], HOT_DF)
+        p = LombScargle(t, yy).power(fr, method="fast")
+        for band, (lo, hi) in HOT_BANDS.items():
+            s = (fr >= lo) & (fr < hi)
+            i = np.argmax(p[s])
+            row[f"{band}{word}"], row[f"{band}_f{word}"] = float(p[s][i]), float(fr[s][i])
+    return row
+
+
+def noise_v1_hot_stars_periodograms(refresh: bool = False, threads: int = 8) -> dict:
+    """The pulsator test on the light curves. From the fit sample (``noise_v1_hot_stars_table``), four classes of
+    ``HOT_CLASS_STARS`` stars each, by the spectra's T_eff (hot ≥ ``HOT_TEFF``, cool < ``HOT_COOL``) and relative excess
+    (``_hot_relative``: noisy ≥ ``HOT_NOISY``, quiet < ``HOT_QUIET``), and the ``HOT_TOP`` hot stars of largest excess;
+    each star's ``_hot_periodogram_row`` on a grid of step ``HOT_DF`` from 0.01 to 50 d⁻¹ (~3 × 1 100 periodograms,
+    ~5 min on 8 threads). Cached in ``data/`` (``HOT_PERIODOGRAMS``)."""
+    from concurrent.futures import ThreadPoolExecutor
+    cache = support.DATA / HOT_PERIODOGRAMS
+    if cache.exists() and not refresh:
+        with np.load(cache) as z:
+            return {k: z[k] for k in z.files}
+    T = noise_v1_hot_stars_table()
+    rel = _hot_relative(T)
+    fs = T["fit_sample"] & np.isfinite(rel) & np.isfinite(T["teff"])
+    hot, cool = T["teff"] >= HOT_TEFF, T["teff"] < HOT_COOL
+    rng = np.random.default_rng(2026)
+    classes = {"hot_noisy": fs & hot & (rel >= HOT_NOISY), "hot_quiet": fs & hot & (rel < HOT_QUIET),
+               "cool_noisy": fs & cool & (rel >= HOT_NOISY), "cool_quiet": fs & cool & (rel < HOT_QUIET)}
+    idx, cls = [], []
+    for c, (name, s) in enumerate(classes.items()):
+        pick = rng.choice(np.flatnonzero(s), min(HOT_CLASS_STARS, int(s.sum())), replace=False)
+        idx += pick.tolist()
+        cls += [c] * pick.size
+    top = np.flatnonzero(fs & hot)[np.argsort(-rel[fs & hot])][:HOT_TOP]
+    idx += top.tolist()
+    cls += [len(classes)] * top.size
+    idx, cls = np.array(idx), np.array(cls)
+    lcs = _hot_light_curves(T["source_id"][idx])
+    with ThreadPoolExecutor(threads) as ex:
+        rows = list(ex.map(lambda a: _hot_periodogram_row(*a), zip(lcs, range(len(lcs)))))
+    out = {k: np.array([r[k] for r in rows]) for k in rows[0]}
+    out.update(row=idx, cls=cls, classes=np.array([*classes, "hot_top"]), source_id=T["source_id"][idx],
+               rel=rel[idx], teff=T["teff"][idx], logg=T["logg"][idx], G=T["G"][idx])
+    np.savez(cache, **out)
+    return out
+
+
+HOT_CUT_TEFF = 6200.0                 # [K]: the cut keeps stars with a spectral T_eff below this (and a label)
+HOT_SKY_LEVEL = 3                     # HEALPix level of vsh05's maps (nside 8, 54 deg²)
+HOT_SKY_MIN = 20                      # stars a pixel needs (vsh05)
+HOT_REGIONS = (("inner Galaxy", lambda l, b: (np.abs(l) < 30) & (np.abs(b) < 10)),
+               ("plane, 30-150 deg", lambda l, b: (np.abs(l) >= 30) & (np.abs(l) < 150) & (np.abs(b) < 10)),
+               ("anticentre", lambda l, b: (np.abs(l) >= 150) & (np.abs(b) < 10)),
+               ("|b| 10-30 deg", lambda l, b: (np.abs(b) >= 10) & (np.abs(b) < 30)),
+               ("|b| 30-60 deg", lambda l, b: (np.abs(b) >= 30) & (np.abs(b) < 60)),
+               ("|b| over 60 deg", lambda l, b: np.abs(b) >= 60))     # l wrapped to [−180°, 180°)
+
+
+def hot_cut(teff, logg) -> np.ndarray:
+    """The stars the cut keeps: a spectral T_eff below ``HOT_CUT_TEFF`` (and both labels). Above it every quiet star's
+    excess steps up by ~12 % (5 900–6 100 K: 0.98–0.99 of the cool median; 6 250–6 400 K: 1.12–1.13), at every
+    latitude and at low reddening too; adding log g (the strip's slant: warm stars of log g < 3.6) changes little."""
+    teff, logg = np.asarray(teff, float), np.asarray(logg, float)
+    return np.isfinite(teff) & np.isfinite(logg) & (teff < HOT_CUT_TEFF)
+
+
+def _robust_spread(x) -> float:
+    """1.4826 MAD of ln x."""
+    v = np.log(np.asarray(x, float)[np.isfinite(x)])
+    return float(1.4826 * np.median(np.abs(v - np.median(v))))
+
+
+def _hot_pixel_maps(T: dict, rel: np.ndarray, keep: np.ndarray, level: int = HOT_SKY_LEVEL) -> dict:
+    """Per HEALPix pixel (nested, ICRS, ``level``) with at least ``HOT_SKY_MIN`` stars: the share hot (T_eff ≥
+    ``HOT_CUT_TEFF`` among the labelled), v0's group share (held-out half), the median relative excess, all and
+    ``keep``."""
+    import healpy as hp
+    ns = 2**level
+    pix = hp.ang2pix(ns, T["ra"], T["dec"], nest=True, lonlat=True)
+    n = hp.nside2npix(ns)
+    lab = np.isfinite(T["teff"])
+    held = np.isfinite(T["r_v0"])
+
+    def stat(sel, v, f):
+        out = np.full(n, np.nan)
+        order = np.argsort(pix[sel])
+        p, x = pix[sel][order], v[sel][order]
+        cut = np.flatnonzero(np.diff(p)) + 1
+        for pp, xx in zip(np.split(p, cut), np.split(x, cut), strict=True):
+            if pp.size >= HOT_SKY_MIN:
+                out[pp[0]] = f(xx)
+        return out
+    base = np.isfinite(rel)
+    return {"hot": stat(base & lab, (T["teff"] >= HOT_CUT_TEFF).astype(float), np.mean),
+            "group": stat(base & held, (T["r_v0"] >= 0.5).astype(float), np.mean),
+            "group_cut": stat(base & held & keep, (T["r_v0"] >= 0.5).astype(float), np.mean),
+            "rel": stat(base, rel, np.median), "rel_cut": stat(base & keep, rel, np.median)}
+
+
+def noise_v1_hot_stars_cut(write: bool = True, sample: str = "fit") -> dict:
+    """The cut (``hot_cut``) on the whole quiet sample outside DR4's held-out sky (``noise_v1_hot_stars_table``;
+    ``sample`` "fit": the stars the noise fit's bins draw on, evolved, unflagged, G 9.5–13.5; "all": every quiet star of
+    G 7.5–13.5, dwarfs and flagged too): per G bin the stars it removes, the relative excess (``_hot_relative``) before
+    and after (median, spread 1.4826 MAD of ln r, 90th percentile, share above ``HOT_NOISY``), v0's group share before
+    and after. vsh01: the excess on the Kiel diagram with the cut, and against T_eff; vsh02: what the cut removes by G
+    bin and the excess's distribution before and after (``_all`` appended for "all"). Numbers ``vshFit``/``vshAll``."""
+    import matplotlib.pyplot as plt
+    T = noise_v1_hot_stars_table()
+    rel = _hot_relative(T)
+    S = (T["fit_sample"] if sample == "fit" else np.ones(rel.size, bool)) & np.isfinite(rel)
+    keep = hot_cut(T["teff"], T["logg"])
+    two, held = T["r_v0"] >= 0.5, np.isfinite(T["r_v0"])
+    edges = [float(x) for x in noise_v5_star_v1_run(local=False).stages[0].config["g_edges"].split(",")]
+    gb = T["bin"] if sample == "fit" else np.searchsorted(np.r_[7.5, 8.5, edges[1:]], T["G"], side="right") - 1
+    labels = ([f"{a:.2f}--{b:.2f}" for a, b in zip(edges[:-1], edges[1:], strict=True)] if sample == "fit" else
+              [f"{a:.2f}--{b:.2f}" for a, b in zip([7.5, 8.5, *edges[1:-1]], [8.5, *edges[1:]], strict=True)])
+    per_bin = []
+    for k in range(len(labels)):
+        s = S & (gb == k)
+        if not s.any():
+            continue
+        r0, r1 = rel[s], rel[s & keep]
+        per_bin.append({"bin": k, "g": labels[k], "stars": int(s.sum()), "removed": int(np.sum(s & ~keep)),
+                        "removed_share": float(np.mean(~keep[s])),
+                        "median": (float(np.median(r0)), float(np.median(r1))),
+                        "spread": (_robust_spread(r0), _robust_spread(r1)),
+                        "q90": (float(np.quantile(r0, 0.9)), float(np.quantile(r1, 0.9))),
+                        "noisy": (float(np.mean(r0 > HOT_NOISY)), float(np.mean(r1 > HOT_NOISY))),
+                        "group": (float(two[s & held].mean()) if np.sum(s & held) >= 30 else np.nan,
+                                  float(two[s & held & keep].mean()) if np.sum(s & held & keep) >= 30 else np.nan)})
+    tot = {"stars": int(S.sum()), "removed": int(np.sum(S & ~keep)), "unlabelled": int(np.sum(S & ~np.isfinite(T["teff"]))),
+           "median": (float(np.median(rel[S])), float(np.median(rel[S & keep]))),
+           "spread": (_robust_spread(rel[S]), _robust_spread(rel[S & keep])),
+           "q90": (float(np.quantile(rel[S], 0.9)), float(np.quantile(rel[S & keep], 0.9))),
+           "noisy": (float(np.mean(rel[S] > HOT_NOISY)), float(np.mean(rel[S & keep] > HOT_NOISY))),
+           "group": (float(two[S & held].mean()), float(two[S & held & keep].mean())),
+           "group_removed": float(np.mean(~keep[S & held & two])), "rest_removed": float(np.mean(~keep[S & held & ~two]))}
+    te, lg = T["teff"], T["logg"]
+    t_edges, g_edges = np.arange(4400, 7001, 100), np.arange(2.0, 4.71, 0.1)
+    grid = np.full((g_edges.size - 1, t_edges.size - 1), np.nan)
+    it, ig = np.digitize(te, t_edges) - 1, np.digitize(lg, g_edges) - 1
+    for i in range(g_edges.size - 1):
+        for j in range(t_edges.size - 1):
+            s = S & (ig == i) & (it == j)
+            if s.sum() >= 30:
+                grid[i, j] = np.median(rel[s])
+    t_fine = np.arange(4500, 6901, 50)
+    med_t = [np.median(rel[S & (te >= a) & (te < a + 50)]) if np.sum(S & (te >= a) & (te < a + 50)) >= 50 else np.nan
+             for a in t_fine]
+    noisy_t = [np.mean(rel[S & (te >= a) & (te < a + 50)] > HOT_NOISY)
+               if np.sum(S & (te >= a) & (te < a + 50)) >= 50 else np.nan for a in t_fine]
+    tag = "" if sample == "fit" else "_all"
+    with ps.style():
+        fig, (a, c) = plt.subplots(1, 2, figsize=(ps.WIDTH, 3.6))
+        im = a.pcolormesh(t_edges, g_edges, grid, cmap=ps.DIVERGING, vmin=0.7, vmax=1.3, shading="flat")
+        a.axvline(HOT_CUT_TEFF, color="k", lw=1.5, ls="--")
+        a.set(xlim=(7000, 4400), ylim=(4.7, 2.0), xlabel=r"$T_{\rm eff}$ from the spectra [K]",
+              ylabel=r"$\log g$ from the spectra")
+        fig.colorbar(im, ax=a, label="scatter over the cool stars'")
+        c.plot(t_fine + 25, med_t, "o-", ms=4, color=ps.COLOURS[0], label="median")
+        c.set(xlabel=r"$T_{\rm eff}$ from the spectra [K]", ylabel="scatter over the cool stars'")
+        c2 = c.twinx()
+        c2.plot(t_fine + 25, 100 * np.array(noisy_t), "s-", ms=4, color=ps.COLOURS[3])
+        c2.set_ylabel(f"stars above {HOT_NOISY} [\\%]", color=ps.COLOURS[3])
+        c.axvline(HOT_CUT_TEFF, color="k", lw=1.5, ls="--")
+        c.text(0.04, 0.92, "median", transform=c.transAxes, color=ps.COLOURS[0])
+        fig.tight_layout()
+        ps.save(fig, f"vsh01_excess_kiel{tag}.pdf", write)
+        fig, (a, c) = plt.subplots(1, 2, figsize=(ps.WIDTH, 3.6))
+        x = np.arange(len(per_bin))
+        a.bar(x, [100 * p["removed_share"] for p in per_bin], color=ps.COLOURS[0])
+        a.set_xticks(x, [p["g"] for p in per_bin], rotation=60, fontsize=9)
+        a.set(xlabel="$G$ bin", ylabel="stars the cut removes [\\%]")
+        hb = np.geomspace(0.4, 5, 60)
+        c.hist(rel[S], hb, histtype="step", lw=2, color="0.45", label="all")
+        c.hist(rel[S & keep], hb, histtype="step", lw=2, color=ps.COLOURS[0], label="kept")
+        c.hist(rel[S & ~keep], hb, histtype="step", lw=2, color=ps.COLOURS[3], label="removed")
+        c.set(xscale="log", yscale="log", xlabel="scatter over the cool stars'", ylabel="stars")
+        c.set_xticks([0.5, 1, 2, 4], ["0.5", "1", "2", "4"])
+        c.xaxis.set_minor_formatter(plt.NullFormatter())
+        c.legend(frameon=False, loc="upper right", fontsize=10)
+        fig.tight_layout()
+        ps.save(fig, f"vsh02_cut_by_bin{tag}.pdf", write)
+    W = "Fit" if sample == "fit" else "All"        # vshFit…, vshAll…: neither prefix holds the other
+
+    def pc(v):
+        return f"{100 * v:.0f}"
+    nums = {f"vsh{W}Teff": f"{HOT_CUT_TEFF:.0f}", f"vsh{W}Stars": f"{tot['stars']:,}".replace(",", "\\,"),
+            f"vsh{W}Removed": f"{tot['removed']:,}".replace(",", "\\,"),
+            f"vsh{W}RemovedShare": pc(tot["removed"] / tot["stars"]),
+            f"vsh{W}GroupRemoved": pc(tot["group_removed"]), f"vsh{W}RestRemoved": pc(tot["rest_removed"]),
+            f"vsh{W}Unlabelled": f"{tot['unlabelled']:,}".replace(",", "\\,")}
+    for key, word, f in (("median", "Median", "{:.2f}"), ("spread", "Spread", "{:.3f}"), ("q90", "Qninety", "{:.2f}"),
+                         ("noisy", "Noisy", None), ("group", "Group", None)):
+        for j, when in ((0, "Before"), (1, "After")):
+            v = tot[key][j]
+            nums[f"vsh{W}{word}{when}"] = pc(v) if f is None else f.format(v)
+    for p in per_bin:
+        nums[f"vsh{W}Bin{'ABCDEFGHIJKL'[p['bin']]}Removed"] = pc(p["removed_share"])
+    if write:
+        support.replace_numbers(f"vsh{W}", nums)
+    return {"per_bin": per_bin, "total": tot, "numbers": nums}
+
+
+HOT_ETA = "dr4-quiet-refit-v2/unflagged/instrument.npz"   # the quiet stars' sky term η (level 4, nested, ICRS)
+
+
+def _held_out_pixels(level: int) -> np.ndarray:
+    """The HEALPix pixels (nested, ICRS, ``level``) that touch DR4's held-out sky: any of 64 sub-pixels' level-12
+    pixels (as Gaia source_ids) in it."""
+    from gaia_asteroseismology.validation.held_out_sky import HELD_OUT, leave_out
+    n = 12 * 4**level
+    sub = 4 ** (12 - level)
+    q = (np.arange(64) * sub // 64 + sub // 128).astype(np.int64)
+    pix12 = np.arange(n, dtype=np.int64)[:, None] * sub + q[None, :]
+    return leave_out((pix12 * ps.GAIA_ID_SHIFT).ravel(), HELD_OUT).reshape(n, 64).any(axis=1)
+
+
+def noise_v1_hot_stars_sky(write: bool = True) -> dict:
+    """The hot stars and the sky (fit sample, ``noise_v1_hot_stars_table``). vsh05: per level-``HOT_SKY_LEVEL`` pixel,
+    the share of hot stars (T_eff ≥ ``HOT_CUT_TEFF``), v0's group share before and after the cut, the median relative
+    excess before and after, and the quiet stars' sky term η (``HOT_ETA``: the extra jitter towards the inner Galaxy and
+    the anticentre). vsh06: by region (``HOT_REGIONS``), the median excess before and after the cut beside the mean
+    η, and the excess after the cut by ecliptic latitude |β| within each |b| band (Gaia's scanning law gives the
+    fewest epochs near the ecliptic, which crosses the plane at the Galactic centre and anticentre). Spearman ρ of
+    the level-4 pixels' median ln(excess) with η, before and after the cut. Numbers ``vshSky``."""
+    import astropy.units as u
+    import healpy as hp
+    import matplotlib.pyplot as plt
+    from astropy.coordinates import BarycentricTrueEcliptic, SkyCoord
+    from scipy.stats import spearmanr
+    T = noise_v1_hot_stars_table()
+    rel = _hot_relative(T)
+    S = T["fit_sample"] & np.isfinite(rel)
+    keep = hot_cut(T["teff"], T["logg"])
+    sub = {k: v[S] for k, v in T.items()}
+    maps = _hot_pixel_maps(sub, rel[S], keep[S])
+    with np.load(support.DATA / "runs" / HOT_ETA) as z:
+        eta, n_eta = np.asarray(z["eta"], float), np.asarray(z["n_pixel"])
+    eta_level = int(round(np.log2(hp.npix2nside(eta.size))))
+    eta_map = np.where((n_eta > 0) & ~_held_out_pixels(eta_level), eta, np.nan)   # the held-out sky never shown
+    m4 = _hot_pixel_maps(sub, rel[S], keep[S], level=eta_level)
+    rho = {}
+    for key in ("rel", "rel_cut"):
+        ok = np.isfinite(m4[key]) & np.isfinite(eta_map)
+        rho[key] = (float(spearmanr(np.log(m4[key][ok]), eta_map[ok])[0]), int(ok.sum()))
+    ok = np.isfinite(m4["hot"]) & np.isfinite(eta_map)
+    rho["hot"] = (float(spearmanr(m4["hot"][ok], eta_map[ok])[0]), int(ok.sum()))
+    l, b = (T["l"] + 180) % 360 - 180, T["b"]
+    ra, dec = hp.pix2ang(hp.npix2nside(eta.size), np.arange(eta.size), nest=True, lonlat=True)
+    gal = SkyCoord(ra=ra * u.deg, dec=dec * u.deg).galactic
+    lp, bp = (gal.l.deg + 180) % 360 - 180, gal.b.deg
+    regions = []
+    for word, f in HOT_REGIONS:
+        s = S & f(l, b)
+        regions.append({"region": word, "stars": int(s.sum()), "before": float(np.median(rel[s])),
+                        "after": float(np.median(rel[s & keep])), "hot": float(np.mean(~keep[s])),
+                        "eta": float(np.nanmean(eta_map[f(lp, bp)]))})
+    beta = SkyCoord(ra=T["ra"] * u.deg, dec=T["dec"] * u.deg).transform_to(BarycentricTrueEcliptic()).lat.deg
+    beta_edges = (0, 15, 30, 45, 60, 90)
+    b_bands = ((0, 10), (10, 30), (30, 90))
+    by_beta = {}
+    for blo, bhi in b_bands:
+        row = []
+        for a, c in zip(beta_edges[:-1], beta_edges[1:], strict=True):
+            s = S & keep & (np.abs(b) >= blo) & (np.abs(b) < bhi) & (np.abs(beta) >= a) & (np.abs(beta) < c)
+            row.append(float(np.median(rel[s])) if s.sum() >= 50 else np.nan)
+        by_beta[(blo, bhi)] = row
+    with ps.style():
+        fig = plt.figure(figsize=(ps.WIDTH, 7.6))
+        ps.sky_map(fig, 321, 100 * maps["hot"], "hot stars [\\% of stars]", vmin=0, vmax=80)
+        ps.sky_map(fig, 322, eta_map, r"quiet stars' sky term $\eta$", cmap=ps.DIVERGING, centre=0.0, vmin=-0.3,
+                   vmax=0.3)
+        ps.sky_map(fig, 323, 100 * maps["group"], "noisier group [\\%], all", vmin=0, vmax=25)
+        ps.sky_map(fig, 324, 100 * maps["group_cut"], "noisier group [\\%], after the cut", vmin=0, vmax=25)
+        ps.sky_map(fig, 325, maps["rel"], "median excess, all", cmap=ps.DIVERGING, centre=1.0, vmin=0.8, vmax=1.2)
+        ps.sky_map(fig, 326, maps["rel_cut"], "median excess, after the cut", cmap=ps.DIVERGING, centre=1.0, vmin=0.8,
+                   vmax=1.2)
+        fig.tight_layout()
+        ps.save(fig, "vsh05_hot_stars_sky.pdf", write)
+        fig, (a, c) = plt.subplots(1, 2, figsize=(ps.WIDTH, 3.8))
+        x = np.arange(len(regions))
+        a.bar(x - 0.2, [r["before"] - 1 for r in regions], 0.4, bottom=1, color="0.6", label="all")
+        a.bar(x + 0.2, [r["after"] - 1 for r in regions], 0.4, bottom=1, color=ps.COLOURS[0], label="after the cut")
+        a.plot(x, [1 + r["eta"] for r in regions], "D", color=ps.COLOURS[3], ms=7, label=r"$1+\eta$, quiet stars' sky term")
+        a.set_xticks(x, [r["region"].replace("|b|", "$|b|$").replace(" deg", r"$^\circ$").replace(" over ", " $>$ ")
+                         for r in regions],
+                     rotation=50, ha="right", fontsize=10)
+        a.set(ylabel="median excess", ylim=(0.85, 1.2))
+        a.axhline(1, color="0.3", lw=0.8)
+        a.legend(frameon=False, fontsize=9, loc="upper right")
+        bc = 0.5 * (np.array(beta_edges[:-1]) + np.array(beta_edges[1:]))
+        for (blo, bhi), colour in zip(b_bands, (ps.COLOURS[3], ps.COLOURS[2], ps.COLOURS[0]), strict=True):
+            c.plot(bc, by_beta[(blo, bhi)], "o-", color=colour, label=f"$|b|$ {blo}--{bhi}$^\\circ$")
+        c.set(xlabel=r"ecliptic latitude $|\beta|$ [deg]", ylabel="median excess after the cut")
+        c.legend(frameon=False, fontsize=10)
+        fig.tight_layout()
+        ps.save(fig, "vsh06_excess_by_region.pdf", write)
+    nums = {"vshSkyRhoBefore": f"{rho['rel'][0]:.2f}", "vshSkyRhoAfter": f"{rho['rel_cut'][0]:.2f}",
+            "vshSkyRhoHot": f"{rho['hot'][0]:.2f}", "vshSkyPixels": str(rho["rel"][1])}
+    for r, word in zip(regions, ("Inner", "Plane", "Anti", "Low", "Mid", "High"), strict=True):
+        nums[f"vshSky{word}Before"] = f"{100 * (r['before'] - 1):+.0f}".replace("-", "$-$")
+        nums[f"vshSky{word}After"] = f"{100 * (r['after'] - 1):+.0f}".replace("-", "$-$")
+        nums[f"vshSky{word}Hot"] = f"{100 * r['hot']:.0f}"
+        nums[f"vshSky{word}Eta"] = f"{r['eta']:+.2f}".replace("-", "$-$")
+    if write:
+        support.replace_numbers("vshSky", nums)
+    return {"regions": regions, "rho": rho, "by_beta": {f"{k[0]}-{k[1]}": v for k, v in by_beta.items()},
+            "numbers": nums}
+
+
+HOT_FAP = 0.01                        # a band's peak is a detection above the 99th percentile of the controls' peaks
+HOT_EXAMPLES = 4                      # vsh04's rows: the hot stars of most significant δ Sct-band peak, a cool noisy one
+HOT_CLASS_WORDS = {"hot_noisy": "hot, noisy", "hot_quiet": "hot, quiet", "cool_noisy": "cool, noisy",
+                   "cool_quiet": "cool, quiet", "hot_top": "hot, noisiest 100"}
+
+
+def _hot_spectrum(lc: dict, f_max: float = 50.0):
+    """One star's Lomb–Scargle power in ppt² (A² = 4 P_psd/N, y in ppt; epochs beyond ``HOT_CLIP`` robust σ out) on
+    the ``HOT_DF`` grid from 0.01 d⁻¹ to ``f_max``; returns (f [d⁻¹], power, t, y [ppt])."""
+    from astropy.timeseries import LombScargle
+    t, y = lc["t"], 1e3 * lc["y"]
+    mad = 1.4826 * np.median(np.abs(y - np.median(y)))
+    keep = np.abs(y - np.median(y)) < HOT_CLIP * mad
+    t, y = t[keep], y[keep]
+    fr = np.arange(0.01, f_max, HOT_DF)
+    p = LombScargle(t, y, normalization="psd").power(fr, method="fast")
+    return fr, 4 * p / t.size, t, y
+
+
+def noise_v1_hot_stars_pulsators(write: bool = True) -> dict:
+    """Are the hot noisy stars pulsators? (1) Over the whole fit sample (``noise_v1_hot_stars_table``), the residuals'
+    correlation at the lags of Gaia's sampling (``HOT_LAGS``: the two fields' 106.5 min, 253.5 min, one 6 h spin, 10 h
+    to 1.5 d) for hot (≥ ``HOT_TEFF``) and cool (< ``HOT_COOL``) stars, noisy (relative excess ≥ ``HOT_NOISY``) and
+    quiet (< ``HOT_QUIET``): a signal lasting longer than a lag correlates its pairs, white noise (the instrument's,
+    or pulsations faster than the lag) does not. (2) From ``noise_v1_hot_stars_periodograms``: per class and band
+    (``HOT_BANDS``: slow, γ Dor, δ Sct) the share of stars whose highest peak exceeds the 99th percentile of the
+    controls' peaks (``HOT_FAP``; white: shuffled over all epochs; visit: shuffled within visits, which keeps every
+    signal slower than a visit), and of the detections the share at Gaia's sampling aliases (within 0.02 d⁻¹ of a
+    multiple of 4 d⁻¹, the spin; of 13.52 d⁻¹, the fields' 106.5 min); and the share of stars whose peak beats their own
+    visit-shuffled peak (½ without a signal faster than a visit; Wilcoxon's signed-rank p on the log ratio). (3) The excess on the Kiel diagram is vsh01.
+    vsh03: (1) as covariance in units of the cool stars' variance, and (2)'s paired share; vsh04: light curves, spectra in µHz and folds of the hot stars of most significant δ Sct-band
+    peak and of the most significant cool noisy star in the slow band. Numbers ``vshPul``."""
+    import matplotlib.pyplot as plt
+    from scipy.stats import wilcoxon
+
+    from gaia_asteroseismology.conventions import per_day_to_microhertz
+    T = noise_v1_hot_stars_table()
+    rel = _hot_relative(T)
+    fs = T["fit_sample"] & np.isfinite(rel) & np.isfinite(T["teff"])
+    hot, cool = T["teff"] >= HOT_TEFF, T["teff"] < HOT_COOL
+    groups = {"hot_noisy": fs & hot & (rel >= HOT_NOISY), "hot_quiet": fs & hot & (rel < HOT_QUIET),
+              "cool_noisy": fs & cool & (rel >= HOT_NOISY), "cool_quiet": fs & cool & (rel < HOT_QUIET)}
+    lag_x = {"fields": 106.5 / 60, "next": 253.5 / 60, "spin": 6.0, "day": 24.0}   # [h], the day lag's middle
+    rho = {g: {k: float(np.nanmedian(T[f"rho_{k}"][s])) for k in HOT_LAGS} for g, s in groups.items()}
+    cov = {g: {k: float(np.nanmedian(T[f"rho_{k}"][s] * rel[s] ** 2)) for k in HOT_LAGS} for g, s in groups.items()}
+    P = noise_v1_hot_stars_periodograms()
+    names = [str(c) for c in P["classes"]]
+    det = {}
+    for band in HOT_BANDS:
+        thr = {c: np.quantile(P[f"{band}_{c}"], 1 - HOT_FAP) for c in ("white", "visit")}   # all classes' controls
+        for c, name in enumerate(names):
+            s = P["cls"] == c
+            row = {}
+            for ctl in ("white", "visit"):
+                d = P[band][s] > thr[ctl]
+                row[ctl] = float(d.mean())
+                row[f"{ctl}_control"] = float(np.mean(P[f"{band}_{ctl}"][s] > thr[ctl]))
+            f = P[f"{band}_f"][s][P[band][s] > thr["visit"]]
+            alias = (np.abs(f / 4.0 - np.round(f / 4.0)) * 4.0 < 0.02) | (np.abs(f - 13.52) < 0.02)
+            row["alias"] = float(alias.mean()) if f.size else np.nan
+            ratio = np.log(P[band][s] / P[f"{band}_visit"][s])       # the star against its own visit shuffle
+            row["paired"], row["paired_p"] = float(np.mean(ratio > 0)), float(wilcoxon(ratio).pvalue)
+            row["stars"] = int(s.sum())
+            det[(band, name)] = row
+    # the examples: the hot stars whose δ Sct-band peak stands furthest above their own visit-shuffled peak
+    top = np.flatnonzero(np.isin(P["cls"], [names.index("hot_top"), names.index("hot_noisy")]))
+    gain = P["dsct"][top] / P["dsct_visit"][top]
+    pick = top[np.argsort(-gain)][: HOT_EXAMPLES - 1].tolist()
+    cn = np.flatnonzero(P["cls"] == names.index("cool_noisy"))
+    pick.append(int(cn[np.argmax(P["slow"][cn] / P["slow_visit"][cn])]))
+    lcs = _hot_light_curves(P["source_id"][pick])
+    examples = []
+    with ps.style():
+        fig, a = plt.subplots(1, 2, figsize=(ps.WIDTH, 3.6))
+        for (g, s), colour, mk in zip(groups.items(), (ps.COLOURS[3], ps.COLOURS[2], ps.COLOURS[0], "0.45"),
+                                      ("o", "s", "D", "^"), strict=True):
+            a[0].plot(list(lag_x.values()), [cov[g][k] for k in HOT_LAGS], mk + "-", color=colour,
+                      label=HOT_CLASS_WORDS[g])
+        a[0].set(xscale="log", xlabel="time between epochs [h]",
+                 ylabel="covariance [cool stars' variance]")
+        a[0].set_xticks(list(lag_x.values()), ["1.8", "4.2", "6", "24"])
+        a[0].xaxis.set_minor_formatter(plt.NullFormatter())
+        a[0].legend(frameon=False, fontsize=9, loc="upper right")
+        x = np.arange(len(HOT_BANDS))
+        w = 0.8 / len(names)
+        for c, name in enumerate(names):
+            v = np.array([det[(band, name)]["paired"] for band in HOT_BANDS])
+            err = np.sqrt(v * (1 - v) / det[(next(iter(HOT_BANDS)), name)]["stars"])
+            a[1].bar(x + (c - (len(names) - 1) / 2) * w, 100 * v, w, yerr=100 * err, capsize=2,
+                     color=(ps.COLOURS[3], ps.COLOURS[2], ps.COLOURS[0], "0.45", ps.COLOURS[4])[c],
+                     label=HOT_CLASS_WORDS[name])
+        ctl = np.mean([det[(band, n)]["visit_control"] for band in HOT_BANDS for n in names])
+        a[1].axhline(50, color="k", ls=":", lw=1.2)
+        a[1].set_ylim(30, 85)
+        a[1].set_xticks(x, [r"slow" "\n" r"1--35 $\mu$Hz", r"$\gamma$ Dor" "\n" r"3.5--46 $\mu$Hz",
+                            r"$\delta$ Sct" "\n" r"46--580 $\mu$Hz"], fontsize=10)
+        a[1].set(ylabel="peak above its visit shuffle [\\%]")
+        a[1].legend(frameon=False, fontsize=8, loc="upper left")
+        fig.tight_layout()
+        ps.save(fig, "vsh03_pulsator_tests.pdf", write)
+        fig, ax = plt.subplots(len(pick), 3, figsize=(ps.WIDTH, 2.0 * len(pick)),
+                               gridspec_kw={"width_ratios": [1.3, 1.5, 1.0]})
+        for i, (j, lc) in enumerate(zip(pick, lcs, strict=True)):
+            fr, pw, t, y = _hot_spectrum(lc)
+            band = "dsct" if i < len(pick) - 1 else "slow"
+            lo, hi = HOT_BANDS[band]
+            sb = (fr >= lo) & (fr < hi)
+            f0 = float(fr[sb][np.argmax(pw[sb])])
+            examples.append({"source_id": int(P["source_id"][j]), "teff": float(P["teff"][j]),
+                             "logg": float(P["logg"][j]), "G": float(P["G"][j]), "rel": float(P["rel"][j]),
+                             "f": f0, "nu_uHz": float(per_day_to_microhertz(f0)), "band": band,
+                             "amp_ppt": float(np.sqrt(pw[sb].max()))})
+            ax[i, 0].plot(ps.bjd(t), y, ".", ms=3, color="k")
+            ax[i, 0].set_ylabel(r"$\Delta F/F$ [ppt]")
+            ax[i, 0].text(0.03, 0.9, f"{P['teff'][j]:.0f} K, $\\log g$ {P['logg'][j]:.1f}", transform=ax[i, 0].transAxes,
+                          fontsize=9)
+            ax[i, 1].plot(per_day_to_microhertz(fr), pw, lw=0.5, color=ps.COLOURS[0])
+            ax[i, 1].axvline(per_day_to_microhertz(f0), color=ps.COLOURS[3], lw=0.8, ls=":")
+            ax[i, 1].set(xscale="log", ylabel="power [ppt$^2$]")
+            ph = (t * f0) % 1.0
+            ax[i, 2].plot(np.r_[ph, ph + 1], np.r_[y, y], ".", ms=3, color="k")
+            ax[i, 2].set_title(f"{per_day_to_microhertz(f0):.1f} $\\mu$Hz", fontsize=10)
+        ax[-1, 0].set_xlabel(ps.TIME_LABEL)
+        ax[-1, 1].set_xlabel(r"frequency [$\mu$Hz]")
+        ax[-1, 2].set_xlabel("phase")
+        fig.tight_layout()
+        ps.save(fig, "vsh04_example_light_curves.pdf", write)
+    nums = {}
+    for g, word in (("hot_noisy", "HotNoisy"), ("hot_quiet", "HotQuiet"), ("cool_noisy", "CoolNoisy"),
+                    ("cool_quiet", "CoolQuiet")):
+        nums[f"vshPul{word}Stars"] = f"{int(groups[g].sum()):,}".replace(",", "\\,")
+        for k, lw in (("fields", "Fields"), ("spin", "Spin"), ("day", "Day")):
+            nums[f"vshPul{word}Rho{lw}"] = f"{rho[g][k]:.2f}"
+            nums[f"vshPul{word}Cov{lw}"] = f"{cov[g][k]:.2f}"
+    for band, bw in (("slow", "Slow"), ("gdor", "Gdor"), ("dsct", "Dsct")):
+        for name, nw in (("hot_noisy", "HotNoisy"), ("hot_quiet", "HotQuiet"), ("cool_noisy", "CoolNoisy"),
+                         ("cool_quiet", "CoolQuiet"), ("hot_top", "HotTop")):
+            nums[f"vshPul{bw}{nw}"] = f"{100 * det[(band, name)]['visit']:.0f}"
+            nums[f"vshPul{bw}{nw}Paired"] = f"{100 * det[(band, name)]['paired']:.0f}"
+    nums["vshPulControl"] = f"{100 * ctl:.1f}"
+    if write:
+        support.replace_numbers("vshPul", nums)
+    return {"rho": rho, "cov": cov, "detections": {f"{b}/{n}": v for (b, n), v in det.items()},
+            "examples": examples, "numbers": nums}
+
+
+NCS_GIANTS = "dr4-npe-pilot-v0/pilot/candidates.npz"    # T1's range: 761 376 candidates (G, BP − RP)
+NCS_SAMPLE = 60000                                        # points drawn per class for the diagrams
+
+
+def noise_calibration_hr(write: bool = True, seed: int = 0) -> dict:
+    """Where the quiet stars that calibrate the noise sit (2026-12-10; Alexandre: "where does our sample of so called
+    evolved quiet stars sit in a HR diagram"). From ``noise_v1_hot_stars_table`` (every quiet star outside DR4's held-out
+    sky: G 7.5–13.5, ϖ/σ_ϖ > 10, M_G > 2, RUWE < 1.4, not flagged variable), ncs01:
+
+    left, the colour–magnitude diagram, M_G = G + 5 log₁₀(ϖ/100 mas) against the observed BP − RP, with the cuts:
+    M_G = ``instrument_fit.QUIET_ABSOLUTE_MIN`` (the quiet sample), the evolved line M_G = MS(BP − RP) − 1,
+
+        MS(c) = 4.67 + 4.1 (c − 0.82)                (``tasks.noise_v3.main_sequence``),
+
+    and BP − RP = ``noise_v3.MAX_COLOUR``; the stars coloured by what they are now: the calibration sample (the fits'
+    G 9.5–13.5, evolved, unflagged, and the hot cut's T_eff < ``HOT_CUT_TEFF``), those the hot cut removes, and the
+    rest of the quiet stars;
+    right, the same classes on the spectra's Kiel diagram beside T1's giants (``NCS_GIANTS`` outside the held-out
+    sky, with the spectra's labels), whose noise the sample calibrates. Numbers ``ncs``: the counts at each cut."""
+    import matplotlib.pyplot as plt
+    import plot_style as ps
+
+    from gaia_asteroseismology.star_inference.instrument_fit import QUIET_ABSOLUTE_MIN
+    from gaia_asteroseismology.tasks import noise_v3 as nv3
+    from gaia_asteroseismology.validation.held_out_sky import HELD_OUT, leave_out
+    T = noise_v1_hot_stars_table()
+    rng = np.random.default_rng(seed)
+    G, C = T["G"], T["bp_rp"]
+    MG = G + 5 * np.log10(T["parallax"] / 100.0)
+    keep = hot_cut(T["teff"], T["logg"])
+    fit = T["fit_sample"]
+    classes = (("other quiet stars", ~fit, "0.75"), ("removed by the hot cut", fit & ~keep, ps.COLOURS[2]),
+               ("calibration sample", fit & keep, ps.COLOURS[0]))
+    in_g = (G >= 9.5) & (G < 13.5)
+    steps = (("Quiet", np.ones(G.size, bool)), ("InG", in_g), ("Evolved", in_g & T["evolved"]),
+             ("Colour", in_g & T["evolved"] & (C < nv3.MAX_COLOUR)), ("Unflagged", fit), ("Cool", fit & keep))
+    nums = {f"ncs{k}": f"{int(s.sum()):,}".replace(",", "\\,") for k, s in steps}
+    nums["ncsCalMedianMG"], nums["ncsCalLoMG"], nums["ncsCalHiMG"] = (
+        f"{v:.1f}" for v in np.percentile(MG[fit & keep], [50, 5, 95]))
+    nums["ncsCalLoC"], nums["ncsCalHiC"] = (f"{v:.2f}" for v in np.percentile(C[fit & keep], [5, 95]))
+    nums["ncsCalLoLogg"], nums["ncsCalHiLogg"] = (f"{v:.1f}" for v in np.nanpercentile(T["logg"][fit & keep], [5, 95]))
+    with np.load(support.DATA / "runs" / NCS_GIANTS) as z:
+        gid = np.asarray(z["source_id"], np.int64)
+        gC = np.asarray(z["bp_rp"], float)
+    out = ~leave_out(gid, HELD_OUT)
+    gid, gC = gid[out], gC[out]
+    with np.load(support.RVSXP_LABELS) as z:
+        lid = np.asarray(z["source_id"], np.int64)
+        o = np.argsort(lid)
+        i = np.clip(np.searchsorted(lid[o], gid), 0, lid.size - 1)
+        hit = lid[o][i] == gid
+        gte = np.where(hit, np.asarray(z["rvsxp_teff"], float)[o][i], np.nan)
+        glg = np.where(hit, np.asarray(z["rvsxp_logg"], float)[o][i], np.nan)
+    gok = np.isfinite(gte) & np.isfinite(glg)
+    nums["ncsGiantsLoC"], nums["ncsGiantsHiC"] = (f"{v:.2f}" for v in np.nanpercentile(gC, [5, 95]))
+    nums["ncsGiantsLoLogg"], nums["ncsGiantsHiLogg"] = (f"{v:.1f}" for v in np.percentile(glg[gok], [5, 95]))
+
+    def draw(mask):
+        idx = np.flatnonzero(mask)
+        return rng.choice(idx, min(NCS_SAMPLE, idx.size), replace=False)
+
+    with ps.style():
+        fig, (a, b) = plt.subplots(1, 2, figsize=(ps.WIDTH, 0.55 * ps.WIDTH), layout="constrained")
+        for label, mask, colour in (classes[0], classes[2], classes[1]):    # the hot stars on top
+            j = draw(mask & np.isfinite(MG))
+            a.scatter(C[j], MG[j], s=1, lw=0, color=colour, alpha=0.5, rasterized=True, label=label)
+        cc = np.linspace(-0.2, 3.5, 50)
+        a.plot(cc, nv3.main_sequence(cc), "k:", lw=1.2, label="rough main sequence")
+        a.plot(cc, nv3.main_sequence(cc) - nv3.EVOLVED_MARGIN, "k-", lw=1.8, label="evolved: 1 mag above it")
+        a.axhline(QUIET_ABSOLUTE_MIN, color="k", ls="--", lw=1.2, label="quiet: $M_G > 2$")
+        a.axvline(nv3.MAX_COLOUR, color="k", ls="-.", lw=1.2, label="BP $-$ RP $< 1.8$")
+        a.set(xlim=(0.2, 3.8), ylim=(11, 1), xlabel="BP $-$ RP [mag]", ylabel="$M_G$ [mag]")
+        from matplotlib.lines import Line2D
+        dots = [Line2D([], [], ls="", marker="o", ms=5, color=c, label=w) for w, _, c in classes]
+        lines = [h for h in a.get_lines()]
+        a.legend(handles=dots + lines, loc="center right", bbox_to_anchor=(1.02, 0.6), frameon=False,
+                 fontsize="x-small", handlelength=1.6)
+        b.hist2d(gte[gok], glg[gok], bins=(np.linspace(3200, 7000, 120), np.linspace(0, 5, 120)), cmin=3,
+                 cmap="Greys", norm="log", rasterized=True)
+        for label, mask, colour in classes[1:]:
+            j = draw(mask & np.isfinite(T["teff"]) & np.isfinite(T["logg"]))
+            b.scatter(T["teff"][j], T["logg"][j], s=1, lw=0, color=colour, alpha=0.4, rasterized=True)
+        b.axvline(HOT_CUT_TEFF, color="k", ls="-", lw=1.5)
+        b.text(4300, 0.35, "T1's giants", fontsize="small")
+        b.set(xlim=(7000, 3200), ylim=(5, 0), xlabel=r"$T_{\rm eff}$ from the spectra [K]",
+              ylabel=r"$\log g$ from the spectra [dex]")
+        ps.save(fig, "ncs01_calibration_hr.pdf", write)
+    print(nums)
+    if write:
+        support.replace_numbers("ncs", nums)
+    return {"numbers": nums}
+
+
+VSR_G_SLICES = (9.5, 10.0, 10.4, 10.8, 11.0, 11.25, 11.6, 12.0, 12.5, 12.7, 12.85, 12.95, 13.0, 13.05, 13.15, 13.3,
+                13.5)                                 # fine G slices for the remaining group (the fits' edges among them)
+VSR_SPLIT_STARS = 20000                               # stars drawn (G 11.5–13.5) for the two-level test
+VSR_SPLIT_DLNL = 6.0                                  # Δ ln L above which a light curve is "split" in two levels
+VSR_NEAR, VSR_CONTROL, VSR_FAINT = (12.85, 13.0), (12.0, 12.5), (13.1, 13.5)
+
+
+def _two_level(x, iterations: int = 80):
+    """A light curve's residuals x as two Gaussians of one variance (EM): Δ ln L against one Gaussian, the minor
+    level's offset from the major one (signed), its share, and which epochs are in it."""
+    n = x.size
+    v0 = np.var(x)
+    ll1 = -0.5 * n * (np.log(2 * np.pi * v0) + 1)
+    mu, f, v = np.percentile(x, [25, 75]).astype(float), 0.5, v0 / 2
+    for _ in range(iterations):
+        a = (1 - f) * np.exp(-0.5 * (x - mu[0]) ** 2 / v)
+        b = f * np.exp(-0.5 * (x - mu[1]) ** 2 / v)
+        r = b / (a + b + 1e-300)
+        f = float(np.clip(r.mean(), 1e-3, 1 - 1e-3))
+        mu = np.array([np.sum((1 - r) * x) / np.sum(1 - r), np.sum(r * x) / np.sum(r)])
+        v = max(float(np.sum((1 - r) * (x - mu[0]) ** 2 + r * (x - mu[1]) ** 2) / n), 1e-12)
+    ll2 = np.sum(np.log((1 - f) * np.exp(-0.5 * (x - mu[0]) ** 2 / v) + f * np.exp(-0.5 * (x - mu[1]) ** 2 / v)
+                        + 1e-300)) - 0.5 * n * np.log(2 * np.pi * v)
+    minor_is_1 = f < 0.5
+    return {"dlnl": float(ll2 - ll1), "offset": float((mu[1] - mu[0]) if minor_is_1 else (mu[0] - mu[1])),
+            "share": min(f, 1 - f), "minor": (r > 0.5) if minor_is_1 else (r < 0.5)}
+
+
+def noise_v1_remaining_group(write: bool = True, seed: int = 1) -> dict:
+    """The noisier group that the hot cut leaves (2026-12-10; Alexandre: "plot the properties of this subset
+    remaining, in sky and G and color, and discuss your hypothesis"). On the fit sample below the cut
+    (``noise_v1_hot_stars_table``, ``hot_cut``), the group is v0's class r_v0 ≥ ½ (held-out half only).
+
+    vsr01: the group's share and the median excess r against G in ``VSR_G_SLICES`` (the fits' bin edges marked), and
+    the share against the observed BP − RP and the spectra's T_eff. vsr02: the share on the sky and against ecliptic
+    latitude |β|. vsr03, the test of the hypothesis that the rest is the instrument's G ≈ 13 step: each light curve
+    of ``VSR_SPLIT_STARS`` stars (G 11.5–13.5; the field medians, the common windows and the instrument's drift out
+    as for the table, epochs beyond 6 robust σ out) fitted as two levels of one width (``_two_level``); a star is
+    split at Δ ln L > ``VSR_SPLIT_DLNL``. Against G: the share split and the gap between the levels; for the split
+    stars near 13 (``VSR_NEAR``), below (``VSR_CONTROL``) and above (``VSR_FAINT``): the share whose minority level
+    is the fainter, the minority epochs' share in field 1 against all epochs', and pairs within a day both in the
+    minority against chance (an eclipse clusters in time; a per-transit effect does not). Numbers ``vsr``."""
+    import astropy.units as u
+    import healpy as hp
+    import matplotlib.pyplot as plt
+    import plot_style as ps
+    from astropy.coordinates import BarycentricTrueEcliptic, SkyCoord
+
+    from gaia_asteroseismology.observations.common_dimming import in_common_windows
+    from gaia_asteroseismology.star_inference.instrument_fit import InstrumentFit
+    T = noise_v1_hot_stars_table()
+    keep = T["fit_sample"] & hot_cut(T["teff"], T["logg"])
+    seen = keep & np.isfinite(T["r_v0"])
+    grp = seen & (T["r_v0"] >= 0.5)
+    G, C, te = T["G"], T["bp_rp"], T["teff"]
+    edges = np.array(VSR_G_SLICES)
+    k = np.digitize(G, edges) - 1
+    share_g = np.array([np.sum(grp & (k == j)) / max(np.sum(seen & (k == j)), 1) for j in range(edges.size - 1)])
+    exc_g = np.array([np.nanmedian(T["excess"][keep & (k == j)]) for j in range(edges.size - 1)])
+    c_edges, t_edges = np.arange(0.6, 1.85, 0.1), np.arange(4600, 6250, 100)
+
+    def share_by(x, e):
+        j = np.digitize(x, e) - 1
+        return np.array([np.sum(grp & (j == i)) / np.sum(seen & (j == i)) if np.sum(seen & (j == i)) >= 50
+                         else np.nan for i in range(e.size - 1)])
+    share_c, share_t = share_by(C, c_edges), share_by(te, t_edges)
+    beta = SkyCoord(ra=T["ra"] * u.deg, dec=T["dec"] * u.deg).transform_to(BarycentricTrueEcliptic()).lat.deg
+    b_edges = np.array([0, 15, 30, 45, 60, 90])
+    share_b = share_by(np.abs(beta), b_edges)
+    level = 2
+    pix = hp.ang2pix(2**level, T["ra"], T["dec"], nest=True, lonlat=True)
+    npx = 12 * 4**level
+    n_seen = np.bincount(pix[seen], minlength=npx)
+    sky = np.where((n_seen >= 30) & ~_held_out_pixels(level),
+                   np.bincount(pix[grp], minlength=npx) / np.maximum(n_seen, 1), np.nan)
+    # the two-level test on the light curves
+    cfg = noise_v5_star_v1_run(local=False).stages[0].config
+    runs = support.DATA / "runs"
+    epochs = runs / cfg["epochs"]
+    with np.load(epochs, mmap_mode="r") as f:
+        sid_all = np.asarray(f["source_id"], np.int64)
+    order = np.argsort(sid_all)
+    rng = np.random.default_rng(seed)
+    pool = np.flatnonzero(keep & (G >= 11.5) & (G < 13.5))
+    sel = np.sort(rng.choice(pool, min(VSR_SPLIT_STARS, pool.size), replace=False))
+    rows = order[np.searchsorted(sid_all[order], T["source_id"][sel])]
+    o2 = np.argsort(rows)
+    rows, sel = rows[o2], sel[o2]
+    drift = InstrumentFit.from_npz(runs / cfg["instrument"]).drift_curve()
+    Y, M, Tt, F = (_npz_memmap(epochs, c) for c in ("y", "mask", "t", "fov"))
+    res = {c: np.full(sel.size, np.nan) for c in ("dlnl", "offset", "share", "fov1_minor", "n_minor", "fov1_all",
+                                                    "n_all", "both", "pairs", "chance")}
+    example = None
+    for a in range(0, rows.size, HOT_BATCH):
+        r = rows[a:a + HOT_BATCH]
+        y, mk, t, fv = (np.array(X[r]) for X in (Y, M, Tt, F))
+        good = mk & np.isin(fv, (1, 2)) & ~in_common_windows(np.where(mk, t, 0.0), cfg["windows"])
+        for i in range(r.size):
+            x, tt, ff = y[i][good[i]], t[i][good[i]], fv[i][good[i]]
+            if x.size < 30:
+                continue
+            if drift is not None:
+                x = x - drift(tt, np.zeros(tt.size, int))
+            for fld in (1, 2):
+                if np.any(ff == fld):
+                    x[ff == fld] -= np.median(x[ff == fld])
+            sc = 1.4826 * np.median(np.abs(x - np.median(x)))
+            ok = np.abs(x - np.median(x)) < 6 * sc
+            x, tt, ff = 1e3 * x[ok], tt[ok], ff[ok]
+            two = _two_level(x)
+            j = a + i
+            res["dlnl"][j], res["offset"][j], res["share"][j] = two["dlnl"], two["offset"], two["share"]
+            mn = two["minor"]
+            res["fov1_minor"][j], res["n_minor"][j] = np.sum(ff[mn] == 1), mn.sum()
+            res["fov1_all"][j], res["n_all"][j] = np.sum(ff == 1), ff.size
+            res["share"][j] = mn.mean()
+            oo = np.argsort(tt)
+            near = np.diff(tt[oo]) < 1.0
+            mm = mn[oo]
+            res["pairs"][j], res["both"][j] = near.sum(), np.sum(near & mm[1:] & mm[:-1])
+            res["chance"][j] = mm.mean() ** 2 * near.sum()
+            if (example is None and VSR_NEAR[0] <= G[sel[j]] < VSR_NEAR[1] and two["dlnl"] > 20
+                    and two["offset"] < 0):
+                example = {"x": x, "minor": mn, "G": float(G[sel[j]]), "offset": two["offset"]}
+    Gs = G[sel]
+    split = res["dlnl"] > VSR_SPLIT_DLNL
+    ks = np.digitize(Gs, edges) - 1
+    split_g = np.array([np.mean(split[(ks == j) & np.isfinite(res["dlnl"])]) if np.sum(ks == j) >= 100 else np.nan
+                        for j in range(edges.size - 1)])
+    groups = {}
+    for name, (lo, hi) in (("Near", VSR_NEAR), ("Control", VSR_CONTROL), ("Faint", VSR_FAINT)):
+        inr = (Gs >= lo) & (Gs < hi) & np.isfinite(res["dlnl"])
+        s = split & inr
+        groups[name] = {"n": int(s.sum()), "split": float(np.mean(split[inr])),
+                        "fainter": float(np.mean(res["offset"][s] < 0)),
+                        "fov1_minor": float(np.sum(res["fov1_minor"][s]) / np.sum(res["n_minor"][s])),
+                        "fov1_all": float(np.sum(res["fov1_all"][s]) / np.sum(res["n_all"][s])),
+                        "gap": float(np.median(np.abs(res["offset"][s]))), "minor": float(np.median(res["share"][s])),
+                        "clustered": float(np.sum(res["both"][s]) / np.sum(res["pairs"][s])),
+                        "chance": float(np.sum(res["chance"][s]) / np.sum(res["pairs"][s]))}
+    nums = {"vsrGroup": str(int(grp.sum())), "vsrSeen": f"{int(seen.sum()):,}".replace(",", "\\,"),
+            "vsrShare": f"{100 * grp.sum() / seen.sum():.1f}",
+            "vsrStarsTested": f"{int(np.isfinite(res['dlnl']).sum()):,}".replace(",", "\\,"),
+            "vsrDlnl": f"{VSR_SPLIT_DLNL:.0f}"}
+    for lo_, hi_, w in ((10.8, 12.5, "Mid"), (12.5, 13.5, "Faint"), (9.5, 10.8, "Bright")):
+        sl = (G >= lo_) & (G < hi_)
+        nums[f"vsrShare{w}"] = f"{100 * np.sum(grp & sl) / np.sum(seen & sl):.1f}"
+    for jj, lo_ in enumerate(edges[:-1]):
+        for at, w in ((12.7, "Below"), (12.95, "Step")):
+            if abs(lo_ - at) < 1e-6:
+                nums[f"vsrExcess{w}"], nums[f"vsrShare{w}"] = f"{exc_g[jj]:.2f}", f"{100 * share_g[jj]:.1f}"
+    lo_t = np.nanmin(share_t[np.isfinite(share_t)])
+    nums["vsrTeffLo"], nums["vsrTeffHi"] = f"{100 * lo_t:.1f}", f"{100 * np.nanmax(share_t):.1f}"
+    nums["vsrColourLo"], nums["vsrColourHi"] = f"{100 * np.nanmin(share_c):.1f}", f"{100 * np.nanmax(share_c):.1f}"
+    nums["vsrBetaLo"], nums["vsrBetaHi"] = f"{100 * np.nanmin(share_b):.1f}", f"{100 * np.nanmax(share_b):.1f}"
+    mid, faint = (G >= 10.8) & (G < 12.5), (G >= 12.5) & (G < 13.5)
+    mid_t = np.array([np.sum(grp & mid & (te >= t0) & (te < t0 + 300)) / max(np.sum(seen & mid & (te >= t0)
+                      & (te < t0 + 300)), 1) for t0 in (4600, 4900, 5200, 5500, 5800)])
+    nums["vsrMidTeffLo"], nums["vsrMidTeffHi"] = f"{100 * mid_t.min():.1f}", f"{100 * mid_t.max():.1f}"
+    bump = faint & (te >= 5200) & (te < 5400)
+    nums["vsrFaintBump"] = f"{100 * np.sum(grp & bump) / np.sum(seen & bump):.1f}"
+    nums["vsrFaintRest"] = f"{100 * np.sum(grp & faint & ~bump) / np.sum(seen & faint & ~bump):.1f}"
+    with np.load(support.DATA / "runs" / NCS_GIANTS) as z:
+        tg = np.asarray(z["G"], float)
+    nums["vsrTargetsNear"] = f"{100 * np.mean((tg >= VSR_NEAR[0]) & (tg < VSR_NEAR[1])):.0f}"
+    # DR4's own label: transit_acq_flags bit 4, the fainter AF window class (``dr4-transit-flags-v0``'s quiet merge)
+    with np.load(support.DATA / "runs" / TRANSIT_FLAGS / "quiet-merge" / "flags.npz", allow_pickle=False) as z:
+        fe, feat = z["g_edges"], list(z["features"])
+        jb = feat.index("acq_b4")
+        n_on, s_on = z["on"][:, jb].sum(axis=1), z["delta_on"][:, jb].sum(axis=1)
+        n_all, s_all = z["transits"].sum(axis=1), z["delta_all"].sum(axis=1)
+    wc_share = n_on / np.maximum(n_all, 1)
+    with np.errstate(invalid="ignore", divide="ignore"):
+        wc_off = s_on / n_on - (s_all - s_on) / (n_all - n_on)          # δ with the bit on minus off
+    for lo_, w in ((12.7, "A"), (12.8, "B"), (12.9, "C"), (13.0, "D")):
+        i_ = int(np.argmin(np.abs(fe[:-1] - lo_)))
+        nums[f"vsrWc{w}Share"] = f"{100 * wc_share[i_]:.0f}"
+        nums[f"vsrWc{w}Offset"] = f"{1e3 * wc_off[i_]:+.1f}".replace("-", "$-$")
+    both = (wc_share > 0.005) & (wc_share < 0.995) & (fe[:-1] > 12.45) & (fe[:-1] < 13.05)
+    nums["vsrWcOffsetLo"] = f"{-1e3 * np.max(wc_off[both]):.1f}"
+    nums["vsrWcOffsetHi"] = f"{-1e3 * np.min(wc_off[both]):.1f}"
+    nums["vsrTargetsAbove"] = f"{100 * np.mean(tg >= 12.5):.0f}"
+    for name, d in groups.items():
+        nums[f"vsrSplit{name}"] = f"{100 * d['split']:.0f}"
+        nums[f"vsrFainter{name}"] = f"{100 * d['fainter']:.0f}"
+        nums[f"vsrGap{name}"] = f"{d['gap']:.1f}"
+        nums[f"vsrMinor{name}"] = f"{100 * d['minor']:.0f}"
+        nums[f"vsrFovMinor{name}"] = f"{100 * d['fov1_minor']:.0f}"
+        nums[f"vsrFovAll{name}"] = f"{100 * d['fov1_all']:.0f}"
+        nums[f"vsrClustered{name}"] = f"{d['clustered']:.3f}"
+        nums[f"vsrChance{name}"] = f"{d['chance']:.3f}"
+        nums[f"vsrN{name}"] = str(d["n"])
+    fit_edges = [float(x) for x in cfg["g_edges"].split(",")]
+    with ps.style():
+        fig, ax = plt.subplots(1, 3, figsize=(ps.WIDTH, 0.42 * ps.WIDTH), layout="constrained")
+        a0 = ax[0]
+        a0.step(edges, np.r_[100 * share_g, 100 * share_g[-1]], where="post", color=ps.COLOURS[3], lw=2)
+        for e in fit_edges:
+            a0.axvline(e, color="0.8", lw=0.8, zorder=-1)
+        a0.set(xlabel="$G$ [mag]", ylabel="noisier group [\\% of stars]", xlim=(9.5, 13.5), ylim=(0, None))
+        ax[1].step(c_edges, np.r_[100 * share_c, 100 * share_c[-1]], where="post", color=ps.COLOURS[3], lw=2)
+        ax[1].set(xlabel="BP $-$ RP [mag]", ylim=(0, 15))
+        ax[2].step(t_edges, np.r_[100 * share_t, 100 * share_t[-1]], where="post", color=ps.COLOURS[3], lw=2)
+        ax[2].set(xlabel=r"$T_{\rm eff}$ from the spectra [K]", ylim=(0, 15), xlim=(6200, 4600))
+        a0.set_ylim(0, 15)
+        ps.save(fig, "vsr01_remaining_group.pdf", write)
+
+        fig = plt.figure(figsize=(ps.WIDTH, 0.42 * ps.WIDTH))
+        ps.sky_map(fig, 121, 100 * sky, "noisier group [\\% of stars]", vmin=0, vmax=12)
+        axb = fig.add_subplot(122)
+        axb.step(b_edges, np.r_[100 * share_b, 100 * share_b[-1]], where="post", color=ps.COLOURS[3], lw=2)
+        axb.set(xlabel=r"ecliptic latitude $|\beta|$ [deg]", ylabel="noisier group [\\% of stars]", ylim=(0, 10),
+                xlim=(0, 90))
+        ps.save(fig, "vsr02_remaining_group_sky.pdf", write)
+
+        fig, ax = plt.subplots(1, 3, figsize=(ps.WIDTH, 0.42 * ps.WIDTH), layout="constrained")
+        ax[0].step(edges, np.r_[100 * split_g, 100 * split_g[-1]], where="post", color=ps.COLOURS[0], lw=2)
+        for e in fit_edges:
+            ax[0].axvline(e, color="0.8", lw=0.8, zorder=-1)
+        ax[0].set(xlabel="$G$ [mag]", ylabel="light curves in two levels [\\%]", xlim=(11.5, 13.5), ylim=(0, None))
+        names = ("Control", "Near", "Faint")
+        words = ("12.0--\n12.5", "12.85--\n13.0", "13.1--\n13.5")
+        xx = np.arange(3)
+        ax[1].bar(xx - 0.2, [100 * groups[n]["fainter"] for n in names], 0.4, color=ps.COLOURS[3],
+                  label="minority level fainter")
+        ax[1].bar(xx + 0.2, [100 * groups[n]["fov1_minor"] for n in names], 0.4, color=ps.COLOURS[0],
+                  label="minority epochs in field 1")
+        ax[1].axhline(50, color="k", ls=":", lw=1)
+        ax[1].set(xticks=xx, xlabel="$G$ [mag]", ylabel="split stars [\\%]", ylim=(0, 150), yticks=[0, 25, 50, 75, 100])
+        ax[1].set_xticklabels(words, fontsize="x-small")
+        ax[1].legend(loc="upper left", frameon=False, fontsize="x-small")
+        if example is not None:
+            bins = np.linspace(np.percentile(example["x"], 0.5), np.percentile(example["x"], 99.5), 30)
+            ax[2].hist(example["x"][~example["minor"]], bins, color="0.6", label="major level")
+            ax[2].hist(example["x"][example["minor"]], bins, color=ps.COLOURS[3], label="minority level")
+            ax[2].set(xlabel=r"$\Delta F/F$ [ppt]", ylabel="epochs", title=f"one star, $G$ = {example['G']:.2f}")
+            ax[2].legend(loc="upper left", frameon=False, fontsize="x-small")
+        ps.save(fig, "vsr03_two_levels.pdf", write)
+    print(nums)
+    if write:
+        support.replace_numbers("vsr", nums)
+    return {"numbers": nums, "groups": groups}
+
+
+NCS_G_EDGES = np.arange(8.0, 13.75, 0.25)                # the coverage map's cells: G
+NCS_C_EDGES = np.arange(0.2, 4.05, 0.1)                   # and observed BP − RP
+NCS_MIN_CAL = 20                                          # a cell is covered with at least this many calibration stars
+
+
+def noise_calibration_coverage(write: bool = True) -> dict:
+    """What the noise's calibration stars cover against where T1's targets are, in the plane the instrument terms
+    depend on: apparent G and the observed BP − RP (2026-12-10; Alexandre: "I am still worried that our calibration
+    sample lacks coverage"). The calibration sample is ``noise_calibration_hr``'s (the fits' G 9.5–13.5, evolved, BP − RP
+    < 1.8, unflagged, the hot cut); T1's targets are ``NCS_GIANTS`` outside the held-out sky. ncs02: left, the targets'
+    density with the calibration sample's outline (cells of ``NCS_MIN_CAL`` stars or more) and the evolved, unflagged
+    quiet stars the colour cut drops; right, per cell of ``NCS_G_EDGES`` × ``NCS_C_EDGES`` holding targets, the number
+    of calibration stars (cells with none hatched). Numbers ``ncc``: the targets' shares in covered cells, redder than
+    the sample, brighter than its G; the redder quiet stars a looser colour cut would add."""
+    import matplotlib.pyplot as plt
+    import plot_style as ps
+
+    from gaia_asteroseismology.tasks import noise_v3 as nv3
+    from gaia_asteroseismology.validation.held_out_sky import HELD_OUT, leave_out
+    T = noise_v1_hot_stars_table()
+    G, C = T["G"], T["bp_rp"]
+    cal = T["fit_sample"] & hot_cut(T["teff"], T["logg"])
+    red = (G >= 9.5) & (G < 13.5) & T["evolved"] & ~T["flagged"] & (C >= nv3.MAX_COLOUR)
+    with np.load(support.DATA / "runs" / NCS_GIANTS) as z:
+        gid, tG, tC = np.asarray(z["source_id"], np.int64), np.asarray(z["G"], float), np.asarray(z["bp_rp"], float)
+    out = ~leave_out(gid, HELD_OUT) & np.isfinite(tG) & np.isfinite(tC)
+    tG, tC = tG[out], tC[out]
+    n_cal = np.histogram2d(C[cal], G[cal], bins=(NCS_C_EDGES, NCS_G_EDGES))[0]
+    n_tgt = np.histogram2d(tC, tG, bins=(NCS_C_EDGES, NCS_G_EDGES))[0]
+    ic = np.clip(np.digitize(tC, NCS_C_EDGES) - 1, 0, NCS_C_EDGES.size - 2)
+    ig = np.clip(np.digitize(tG, NCS_G_EDGES) - 1, 0, NCS_G_EDGES.size - 2)
+    inside = (tC >= NCS_C_EDGES[0]) & (tC < NCS_C_EDGES[-1]) & (tG >= NCS_G_EDGES[0]) & (tG < NCS_G_EDGES[-1])
+    covered = inside & (n_cal[ic, ig] >= NCS_MIN_CAL)
+    c95 = float(np.percentile(C[cal], 95))
+    nums = {"nccTargets": f"{tG.size:,}".replace(",", "\\,"), "nccCovered": f"{100 * covered.mean():.1f}",
+            "nccMinCal": str(NCS_MIN_CAL), "nccRedder": f"{100 * np.mean(tC > c95):.0f}",
+            "nccCalCNinetyFive": f"{c95:.2f}", "nccBrighter": f"{100 * np.mean(tG < 9.5):.0f}",
+            "nccRedQuiet": f"{int(red.sum()):,}".replace(",", "\\,"),
+            "nccTargetCMedian": f"{np.median(tC):.2f}"}
+    with ps.style():
+        fig, (a, b) = plt.subplots(1, 2, figsize=(ps.WIDTH, 0.55 * ps.WIDTH), sharey=True)
+        a.hist2d(tC, tG, bins=(NCS_C_EDGES, NCS_G_EDGES), cmin=1, cmap="Greys", norm="log", rasterized=True)
+        cc, gg = 0.5 * (NCS_C_EDGES[1:] + NCS_C_EDGES[:-1]), 0.5 * (NCS_G_EDGES[1:] + NCS_G_EDGES[:-1])
+        a.contour(cc, gg, (n_cal >= NCS_MIN_CAL).T.astype(float), levels=[0.5], colors=[ps.COLOURS[0]], linewidths=2.5)
+        a.scatter(C[red], G[red], s=2, lw=0, color=ps.COLOURS[3], alpha=0.6, rasterized=True)
+        from matplotlib.lines import Line2D
+        from matplotlib.patches import Patch
+        a.legend(handles=[Patch(color="0.45", label="T1's targets"),
+                          Line2D([], [], color=ps.COLOURS[0], lw=2.5, label="calibration sample"),
+                          Line2D([], [], ls="", marker="o", ms=4, color=ps.COLOURS[3],
+                                 label=r"evolved quiet, BP$-$RP $\geq 1.8$")],
+                 loc="upper left", frameon=False, fontsize="x-small")
+        a.set(xlim=(0.2, 4.0), ylim=(13.75, 7.6), xlabel="BP $-$ RP [mag]", ylabel="$G$ [mag]")
+        show = np.where(n_tgt > 0, n_cal, np.nan)
+        b.pcolormesh(NCS_C_EDGES, NCS_G_EDGES, np.where(show > 0, show, np.nan).T, cmap=ps.SEQUENTIAL, norm="log",
+                     rasterized=True)
+        empty = np.where((n_tgt > 0) & (n_cal == 0), 1.0, np.nan)
+        b.pcolor(NCS_C_EDGES, NCS_G_EDGES, empty.T, hatch="///", alpha=0.0, edgecolor="0.6", lw=0)
+        m = b.collections[0]
+        fig.colorbar(m, ax=b, label="calibration stars per cell")
+        b.set(xlim=(0.2, 4.0), xlabel="BP $-$ RP [mag]")
+        b.text(3.9, 8.3, "hatched: targets,\nno calibration star", ha="right", va="top", fontsize="x-small")
+        ps.save(fig, "ncs02_calibration_coverage.pdf", write)
+    print(nums)
+    if write:
+        support.replace_numbers("ncc", nums)
+    return {"numbers": nums}
+
+
 FOV_EPOCHS_MEM, FOV_EPOCHS_TIME = "16G", "00:30:00"   # laptop: 50 of the 256 clean files, 48 588 stars, in 17 s and
                                                       # a 0.46 GB file; all 256: ~2.4 GB, ~1.5 min of work
 
@@ -2767,6 +4404,53 @@ def noise_refit_fov_run(local: bool = False):
     return Run(NOISE_REFIT_FOV, (first, *quiet, cut, excess),
                description="Study 124: the quiet noise refit v3 on DR4's known fields of view, with the year-by-year "
                            "field offsets")
+
+
+QUIET_WINDOW = "dr4-quiet-window-v0"     # the quiet stars re-cleaned with the AF window class (2026-12-10)
+QUIET_RAW = "dr4-mirror-quiet-v0/extract/quiet"   # their 256 raw batches (the campaign's clean-quiet input)
+QUIET_SCAN_LAW = "dr4-mirror-late-v0/scan-law/scan_law.npz"
+QUIET_BATCHES, QUIET_PER_TASK = 256, 6               # the campaign's split: 43 tasks, done in r1 at 8 GB and 1 h
+CLEAN_MEM, CLEAN_TIME = "8G", "01:00:00"
+
+
+def quiet_window_run(local: bool = False):
+    """The quiet stars re-cleaned so that every epoch keeps DR4's AF window class (``QUIET_WINDOW``;
+    ``STUDY124_RUN=quiet-window``; Alexandre, 2026-12-10: "Yes, keep the bit", then "Plan the run"; DR4 book, "The group
+    left: the G ≈ 13 step"; register A10). Near G ≈ 13 DR4 reads a star in two AF window classes, and the fainter class
+    (``transit_acq_flags`` bit 4: on in 3 / 11 / 42 / 91 % of transits at G 12.7–13.1) reads 1.0–1.7 ppt fainter: the
+    calibration stars left noisy after the hot cut. The reader now keeps the 3-bit field per row (``af_window`` =
+    (transit_acq_flags >> 4) & 7); the campaign's clean files predate it, so this run makes them again and the quiet
+    epochs file from them, for the noise model to take the class as a known regressor (a column 1[fainter window] in X).
+
+    ==============  ======================  =================================================================
+    stage           task                    what it does
+    ==============  ======================  =================================================================
+    clean-quiet     epochs-to-clean         the quiet stars' 256 raw batches (``QUIET_RAW``), 6 a task, as clean
+                                            files with ``af_window``; the common windows of ``dr4-w1`` dropped
+                                            (the campaign's files kept them: every fit since drops them anyway)
+    quiet-epochs    quiet-epochs            the 256 clean files into one epochs file, with ``fov`` and now
+                                            ``window`` (−1 for padding)
+    ==============  ======================  =================================================================
+
+    2 genx jobs, 44 tasks of 1 core: clean-quiet 43 (8 GB, 1 h: the campaign's clean-quiet, which finished in r1 at
+    these settings; its raw batches are on ceph only, so no laptop timing), then quiet-epochs 1 (16 GB, 30 min; the
+    laptop built it from 50 of the 256 files in 17 s). Worst 43.5 core-hours, expected ~15; all 43 cleaning tasks at
+    once, ~1–1.5 h of wall time in all. On ceph: 256 clean files and 256 summaries in one directory (~0.3 GB: the
+    campaign's were 270 MB), one ~2.5 GB epochs file. **Read** (fixed before the data): ``quiet-epochs/summary.json``'s
+    ``with_window`` equals ``stars`` (~309 600) and ``common_windows_version`` is ``dr4-w1``; the clean summaries' stars
+    match the campaign's per batch; bit 4's share by G rises from ~0 at G 12.7 to ~0.9 at 13.1 (register A10's check,
+    on a few clean files fetched to the laptop)."""
+    from gaia_asteroseismology.tasks import Run, Stage
+    genx = (lambda mem, time: {}) if local else (lambda mem, time: {**RES["summary"], "mem": mem, "time": time})
+    n_batches = 1 if local else QUIET_BATCHES
+    per = 1 if local else QUIET_PER_TASK
+    return Run(QUIET_WINDOW, (
+        Stage("clean-quiet", "epochs-to-clean", {"batches": QUIET_RAW, "sources": QUIET_SOURCES,
+                                                 "scan_law": QUIET_SCAN_LAW, "per_task": per, "n_batches": n_batches},
+              count=-(-n_batches // per), resources=genx(CLEAN_MEM, CLEAN_TIME)),
+        Stage("quiet-epochs", "quiet-epochs", {"clean": f"{QUIET_WINDOW}/clean-quiet", "batches": n_batches},
+              resources=genx(FOV_EPOCHS_MEM, FOV_EPOCHS_TIME), depends_on=("clean-quiet",)),
+    ), description="Study 124: the quiet stars re-cleaned with DR4's AF window class per epoch, and their epochs file")
 
 
 def noise_refit_v3_run(local: bool = False):
@@ -7236,6 +8920,27 @@ if __name__ == "__main__":
         print(json.dumps(early_epochs_figures(), indent=1))
     elif sys.argv[1:2] == ["estimator-referee-figures"]:   # erf01–02: which estimator of the slow term is right
         print(json.dumps(estimator_referee_figures(), indent=1))
+    elif sys.argv[1:2] == ["noise-v1-group-identity"]:  # vsg01: the noisier group against the spectra's labels
+        print(noise_v1_group_identity()["numbers"])
+    elif sys.argv[1:2] == ["noise-v1-remaining-group"]:  # vsr01–03: the group the hot cut leaves, the G ≈ 13 test
+        print(json.dumps(noise_v1_remaining_group()["groups"], indent=1))
+    elif sys.argv[1:2] == ["noise-calibration-coverage"]:  # ncs02: calibration stars against T1's targets, G × colour
+        print(noise_calibration_coverage()["numbers"])
+    elif sys.argv[1:2] == ["noise-calibration-hr"]:  # ncs01: the calibration sample on the HR and Kiel diagrams
+        print(noise_calibration_hr()["numbers"])
+    elif sys.argv[1:2] == ["noise-v1-hot-stars"]:  # vsh01–06: the hot stars' cut, pulsator tests and sky
+        if "--refresh" in sys.argv:                  # the per-star table (~20 s) and periodograms (~10 min) again
+            noise_v1_hot_stars_table(refresh=True)
+            noise_v1_hot_stars_periodograms(refresh=True)
+        for smp in ("fit", "all"):
+            print(json.dumps(noise_v1_hot_stars_cut(sample=smp)["total"]))
+        print(json.dumps(noise_v1_hot_stars_sky()["regions"], indent=1))
+        print(json.dumps(noise_v1_hot_stars_pulsators()["examples"], indent=1))
+    elif sys.argv[1:2] == ["noise-v1-astrometry"]:     # vsa: the noisier group against DR4's astrometry
+        print(noise_v1_astrometry()["numbers"])
+    elif sys.argv[1:2] == ["noise-v1-scan-figures"]:   # vsp01–02: the noisier group against the scan angle
+        r = noise_v1_scan_figures()
+        print(r["numbers"], r["stars_used"])
     elif sys.argv[1:2] == ["noise-v5-star-v1-figures"]:   # vso01–04: v1 of the per-star fit, read
         r = noise_v5_star_v1_figures(scan="--no-scan" not in sys.argv)
         print(r["verdict"]["tests"], r["verdict"]["go"], r["numbers"])
