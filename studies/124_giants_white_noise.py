@@ -74,6 +74,7 @@ Usage:
     STUDY124_RUN=noise-v5-star-v1 gaia-seismo-jobs plan studies/124_giants_white_noise.py --machine rusty  # v1: white level
     STUDY124_RUN=noise-v5-star-v2 gaia-seismo-jobs plan studies/124_giants_white_noise.py --machine rusty  # v2: cool, window
     STUDY124_RUN=noise-v5-star-v3 gaia-seismo-jobs plan studies/124_giants_white_noise.py --machine rusty  # v3: periods, saturation
+    STUDY124_RUN=noise-v5-star-v3-r1 gaia-seismo-jobs plan studies/124_giants_white_noise.py --machine rusty  # v3, bins 6 and 9
     STUDY124_RUN=quiet-labels gaia-seismo-jobs plan studies/124_giants_white_noise.py --machine rusty  # spectra's log g, E(B-V)
     STUDY124_RUN=quiet-window gaia-seismo-jobs plan studies/124_giants_white_noise.py --machine rusty  # AF window class
     gaia-seismo-jobs submit dr4-quiet-window-v1 --context --resources
@@ -284,6 +285,8 @@ def run(local: bool = False):
         return noise_v5_star_v2_run(local)
     if os.environ.get("STUDY124_RUN") == "noise-v5-star-v3":
         return noise_v5_star_v3_run(local)
+    if os.environ.get("STUDY124_RUN") == "noise-v5-star-v3-r1":
+        return noise_v5_star_v3_r1_run(local)
     if os.environ.get("STUDY124_RUN") == "quiet-window":
         return quiet_window_run(local)
     if os.environ.get("STUDY124_RUN") == "quiet-labels":
@@ -2337,6 +2340,34 @@ def noise_v5_star_v3_run(local: bool = False):
               {**inj.config, **extra, "start_run": f"{NOISE_V5_STAR_V2}/star-fit"}, inj.count, inj.resources, after)),
         description="Study 124: v3 of the per-star fit: the periodic stars out (tested against the noise model), "
                     "saturation as a per-star column, the epochs of error ratio over 3 dropped")
+
+
+NOISE_V5_STAR_V3_R1 = "dr4-noise-v5-star-v3-r1"
+V3_R1_BINS = "6,9"            # the bins with a star whose window and saturation columns coincide (6 and 1 stars)
+
+
+def noise_v5_star_v3_r1_run(local: bool = False):
+    """v3 again on bins 6 and 9 only (``NOISE_V5_STAR_V3_R1``; ``STUDY124_RUN=noise-v5-star-v3-r1``; 2026-12-11).
+    ``dr4-noise-v5-star-v3``'s star-fit and star-fit-spread stopped at G 12.5–12.85 on a covariance that was not
+    positive definite: six of its stars have one fainter-window epoch that is also their one epoch with a rising
+    saturation shape, so f ∝ g and XᵀS⁻¹X is singular (the laptop raised on it in ``periods``; the cluster's inverse
+    passed garbage on). G 13.25–13.5 has one such star and its tasks finished, on the same garbage. Now a column that
+    adds nothing is left out per star (``noise_star_fit.Chunk``), and the drift's constant is taken out of each star's
+    kernel (exact: log p unchanged). The other eight bins have no such star and stand as v3 ran them (the drift change
+    leaves them unchanged). Every stage of v3, on the two bins: 4 genx jobs of 2 tasks, the same resources; worst 12.5
+    core-hours, expected ~3. Outputs named by G bin (``star_fit_0006.json``, ``periods_0006.npz``, …); the read takes
+    bins 6 and 9 from here and the rest from ``dr4-noise-v5-star-v3``."""
+    from gaia_asteroseismology.tasks import Run, Stage
+    v3 = noise_v5_star_v3_run(local)
+    stages = []
+    for s in v3.stages:
+        cfg = {**s.config, "bins": V3_R1_BINS}
+        if "periods_run" in cfg:
+            cfg["periods_run"] = f"{NOISE_V5_STAR_V3_R1}/periods"
+        stages.append(Stage(s.name, s.task, cfg, len(V3_R1_BINS.split(",")), s.resources, s.depends_on))
+    return Run(NOISE_V5_STAR_V3_R1, tuple(stages),
+               description="Study 124: v3 of the per-star fit again on G bins 6 and 9, a column that adds nothing "
+                           "left out per star")
 
 
 def _run_bins(run: str, stage: str, pattern: str = "bin_*.json") -> list:

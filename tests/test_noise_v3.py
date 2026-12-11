@@ -838,3 +838,41 @@ def test_v5_star_v3_run(monkeypatch):
     assert spread.config["start_run"] == "dr4-noise-v5-star-v2/star-fit-spread" and spread.config["white_spread"]
     assert inj.config["inject"] is True and fit.config["start_run"] == "dr4-noise-v5-star-v2/star-fit"
     validate_run(run)
+
+
+def test_v5_star_v3_r1_run(monkeypatch):
+    """v3-r1: v3's four stages on bins 6 and 9 only, 2 tasks each, the fits reading this run's periods."""
+    import importlib.util
+    from pathlib import Path
+
+    from gaia_asteroseismology.tasks import validate_run
+    monkeypatch.setenv("STUDY124_RUN", "noise-v5-star-v3-r1")
+    spec = importlib.util.spec_from_file_location("s124", Path(__file__).parent.parent / "studies" /
+                                                  "124_giants_white_noise.py")
+    s124 = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(s124)
+    run = s124.run()
+    assert run.name == "dr4-noise-v5-star-v3-r1"
+    assert [s.name for s in run.stages] == ["periods", "star-fit", "star-fit-spread", "star-inject"]
+    for s in run.stages:
+        assert s.count == 2 and s.config["bins"] == "6,9" and s.resources["partition"] == "genx"
+    for s in run.stages[1:]:
+        assert s.config["periods_run"] == "dr4-noise-v5-star-v3-r1/periods" and s.depends_on == ("periods",)
+    validate_run(run)
+
+
+def test_star_fit_files_are_named_by_bin(tmp_path, monkeypatch):
+    """With ``--bins``, index 0 takes the chosen bin: it starts from the start run's file for that bin and writes its
+    own under the bin's number."""
+    import json
+    opts = _v5_small_bin(tmp_path, monkeypatch)
+    opts["g_edges"] = "11.0,12.0,12.5"                 # the fixture's stars (G 12.2) in bin 1
+    fit = tmp_path / "fit"
+    (fit / "bin_0001.json").write_text((fit / "bin_0000.json").read_text())
+    v0 = tmp_path / "v0"
+    task.noise_v5_star_fit(TaskContext("r0", "star-fit", 1, 2, v0), **opts)
+    assert (v0 / "star-fit" / "star_fit_0001.json").exists()
+    out = tmp_path / "out"
+    task.noise_v5_star_fit(TaskContext("r", "star-fit", 0, 1, out), **opts, bins="1", start_run=str(v0 / "star-fit"))
+    res = json.loads((out / "star-fit" / "star_fit_0001.json").read_text())
+    assert res["bin"] == 1 and res["start_run"].endswith("star-fit")

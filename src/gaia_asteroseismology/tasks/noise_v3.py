@@ -59,7 +59,7 @@
   transforms, held-out log L beside R's θ in the same form, var z by lag over the core stars) (2026-12-09; PLAN T1.31
   (0) (iii), T1.34 (1): ``dr4-noise-v5-calibrate-v0`` found the typical star quieter than the pairs' variance, the
   stars' spread narrower than the pairs' ν, and ~1 % not quiet). With ``inject`` both halves are redrawn under R's θ
-  and ``INJECT_SCALE`` at their own times. Writes ``star_fit_<i>.json`` (with each held-out star's ``source_id``,
+  and ``INJECT_SCALE`` at their own times. Writes ``star_fit_<b>.json`` (b the G bin, i itself unless ``--bins`` picks some; with each held-out star's ``source_id``,
   ``star_lp``, ``star_r``, ``star_m``, ``star_n``, ``star_lam_post``, ``star_pit``) or ``star_inject_<i>.json``.
   ``--white-spread`` (v1, 2026-12-09; ``dr4-noise-v5-star-v0`` found the stars differ in white noise) gives each star
   its own white level ω_k (ln ω_k normal, spread τ_W, ``INJECT_SCALE``'s τ_W in injections) and writes each star's
@@ -598,9 +598,9 @@ def noise_v5_star_fit(ctx, epochs: str = "", flags: str = "", sources: str = "",
                                 for h in (0, 1)]}
     start = None
     if start_run:
-        prev = json.loads(_path(ctx, f"{start_run}/star_fit_{ctx.index:04d}.json").read_text())
+        prev = json.loads(_path(ctx, f"{start_run}/star_fit_{b:04d}.json").read_text())   # files named by G bin
         if prev["bin"] != b:
-            raise ValueError(f"{start_run}'s index {ctx.index} is bin {prev['bin']}, not {b}")
+            raise ValueError(f"{start_run}'s file for bin {b} is bin {prev['bin']}")
         start = prev["fit"]
     if inject:
         base = start["theta"] if start else theta0
@@ -648,7 +648,7 @@ def noise_v5_star_fit(ctx, epochs: str = "", flags: str = "", sources: str = "",
     out["seconds"] = round(time.time() - t0, 1)
     ctx.output_dir.mkdir(parents=True, exist_ok=True)
     name = "star_inject" if inject else "star_fit"
-    (ctx.output_dir / f"{name}_{ctx.index:04d}.json").write_text(json.dumps(out, indent=1))
+    (ctx.output_dir / f"{name}_{b:04d}.json").write_text(json.dumps(out, indent=1))   # by G bin (= index, all bins)
     return {"bin": b, "stars": out["stars"], "converged": fit["converged"]}
 
 

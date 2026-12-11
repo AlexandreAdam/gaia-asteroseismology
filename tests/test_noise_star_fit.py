@@ -48,8 +48,8 @@ def test_star_loglike_is_the_contrasts_multivariate_t():
 
 
 def test_covariance_is_instrument_kernels():
-    """S is ``instrument_kernel``'s C_noise + the field column for each star (no mean column), the padding the
-    identity."""
+    """S is ``instrument_kernel``'s C_noise + the field column for each star (no mean column) less the drift's
+    constant, the padding the identity."""
     rng = np.random.default_rng(1)
     ss = nsf.simulate(stars(rng, 3), THETA, 6.0, 1e-9, 100.0, rng)
     ch = nsf.Chunk(ss, [0, 1, 2])
@@ -58,7 +58,9 @@ def test_covariance_is_instrument_kernels():
         k = len(s["t"])
         X = ik.epoch_inputs(s["t"], s["sigma"], s["fov"])
         terms = tuple(x for x in ik.TERMS if x != "large")
-        want = ik.dense_noise(THETA, X, s["sigma"], s["fov"], terms) - ik.MEAN_PRIOR ** 2
+        span = s["t"].max() - s["t"].min()                # the drift's constant taken out (module docstring)
+        want = (ik.dense_noise(THETA, X, s["sigma"], s["fov"], terms) - ik.MEAN_PRIOR ** 2
+                - THETA["drift"] * ik.DRIFT_MEMORY * np.exp(-span / ik.DRIFT_MEMORY))
         assert S[a, :k, :k] == pytest.approx(want, rel=1e-6, abs=1e-12)
         assert np.allclose(S[a, k:, k:], np.eye(S.shape[1] - k))
 
@@ -278,3 +280,36 @@ def test_gradient_with_the_saturation_column_matches_differences():
         xm[i] -= h
         num = (nsf._pass(xp, nsf.FREE, chs, False)[0] - nsf._pass(xm, nsf.FREE, chs, False)[0]) / (2 * h)
         assert g[i] == pytest.approx(num, rel=1e-3, abs=1e-3), (i, g[i], num)
+
+
+def test_the_drifts_constant_is_taken_out_and_log_p_is_unchanged():
+    """Each star's drift kernel is centred on its span: S's largest entries fall to the correlated terms' scale, and
+    every star's log p equals the uncentred covariance's (a constant drops out of the restricted likelihood)."""
+    rng = np.random.default_rng(14)
+    ss = nsf.simulate(stars(rng, 4), THETA, 6.0, 1e-9, 100.0, rng)
+    big = {**THETA, "drift": 1e-7}                         # a drift constant of ~0.1 in relative flux²
+    th = nsf._complete(big, False, 6.0)
+    for ch in nsf.chunks(ss):
+        S, _ = nsf._cov(th, ch, False)
+        assert np.max(np.abs(S * ch.vv)) < 1e-3
+        flat = np.exp(-ch.tau / ik.DRIFT_MEMORY)
+        S0 = S + th["drift"] * ik.DRIFT_MEMORY * (flat - ch.ed) * ch.vv
+        lp = [nsf.star_loglike(*nsf._restricted(M, ch.X, ch.y, ch.unused)[1::3][:1],
+                               nsf._restricted(M, ch.X, ch.y, ch.unused)[4], ch.n - ch.p, 6.0, 0.0, 100.0)[0]
+              for M in (S, S0)]
+        assert lp[0] == pytest.approx(lp[1], rel=1e-7, abs=1e-6)
+
+
+def test_a_column_that_adds_nothing_is_left_out():
+    """v3: a star whose one fainter-window epoch is also its one saturated epoch (f ∝ g) keeps the window column
+    only (p = 2), and its projection is finite."""
+    rng = np.random.default_rng(15)
+    s = nsf.simulate(stars(rng, 1), THETA, 6.0, 1e-9, 100.0, rng)[0]
+    n = len(s["t"])
+    win, sat = np.zeros(n, np.int8), np.zeros(n)
+    win[5], sat[5] = 1, 0.4
+    s = {**s, "window": win, "saturation": sat}
+    ch = nsf.Chunk([s], [0])
+    assert ch.p[0] == 2.0 and ch.unused[0].tolist() == [False, False, True]
+    (_, Pi, beta, m, d), = nsf.projections([s], THETA, 6.0)
+    assert np.isfinite(Pi).all() and np.isfinite(m) and d == n - 2

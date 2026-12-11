@@ -73,10 +73,22 @@ ratio stands in for it (DR4 book, "Correcting saturation from the epoch table"):
 the shape fitted on the CCD sample (``SATURATION_R0``; zero below r₀, rising to 1 for a fully corrected transit). Its
 amplitude differs between stars (a star's saturated share depends on its brightness and colour within the bin), so
 each star k with some f_i > 0 gets the column f_k, integrated flat as the mean and the window are: X_k = [1, g_k, f_k],
-p_k its non-zero columns. On the CCD sample's non-periodic quiet stars at Sky Mapper 11–11.5 this took the day-scale
+p_k its non-zero columns; a column that adds nothing to the ones before it is left out (a star whose one
+fainter-window epoch is also its one saturated epoch has f ∝ g: six stars in G 12.5–12.85, whose singular XᵀS⁻¹X
+stopped ``dr4-noise-v5-star-v3``'s fits there). On the CCD sample's non-periodic quiet stars at Sky Mapper 11–11.5 this took the day-scale
 covariance from 0.92 to 0.35 ppt², and with the transits of r > 3 dropped (9.5 % of them) to 0.26, against 0.24 for
 the CCD flags themselves. The stars with a period of their own are left out before the fit (``periodic_stars``). The
 held-out pairs' z take the window's and saturation's parts out first, by weighted least squares on X_k.
+
+**The drift's constant, taken out** (2026-12-11, after ``dr4-noise-v5-star-v3``'s bin G 12.5–12.85 stopped on a
+covariance not positive definite). The drift kernel κ_D² e^{−τ/ℓ_D} with ℓ_D = 10⁶ d is nearly a constant, which the
+restricted likelihood cannot see, so the fit may let it grow until it swamps the white diagonal (an epoch's error can
+be 0.06 ppt, and some stars have two epochs at one time) and the Cholesky factor fails. Each star's kernel is therefore
+
+    κ_D² (e^{−τ/ℓ_D} − e^{−T_k/ℓ_D}),     T_k the star's time span,
+
+which differs from it by a constant (log p unchanged, exactly) and is positive semidefinite on [0, T_k] (to first
+order in τ/ℓ_D it is κ_D² (T_k − τ)/ℓ_D, the covariance of min(t, t′) + min(T_k − t, T_k − t′)).
 
 Symbols
 -------
@@ -173,6 +185,11 @@ class Chunk:
                 fs = np.asarray(sat, float)
                 if (fs > 0).any() and (fs == 0).any():
                     cols[a, :k, 1] = fs
+            for c in range(cols.shape[2]):            # a column that adds nothing (e.g. f ∝ g: one epoch with both) out
+                if cols[a, :k, c].any():
+                    Xa = np.column_stack([np.ones(k), cols[a, :k, :c], cols[a, :k, c]])
+                    if np.linalg.matrix_rank(Xa[:, np.abs(Xa).sum(axis=0) > 0]) < np.sum(np.abs(Xa).sum(axis=0) > 0):
+                        cols[a, :k, c] = 0.0
             t = np.asarray(s["t"], float)
             self.tau[a, :k, :k] = np.abs(t[:, None] - t[None, :])
         used = np.abs(cols).sum(axis=1) > 0
@@ -180,7 +197,8 @@ class Chunk:
         self.X = np.concatenate([self.v[:, :, None], cols], axis=2)
         self.unused = np.concatenate([np.zeros((B, 1), bool), ~used], axis=1)
         self.vv = self.v[:, :, None] * self.v[:, None, :]
-        self.ed = np.exp(-self.tau / ik.DRIFT_MEMORY)
+        span = self.tau.max(axis=(1, 2))                 # T_k, the star's time span
+        self.ed = np.exp(-self.tau / ik.DRIFT_MEMORY) - np.exp(-span / ik.DRIFT_MEMORY)[:, None, None]
         self.diag = np.arange(N)
 
 
