@@ -75,6 +75,7 @@ Usage:
     STUDY124_RUN=noise-v5-star-v2 gaia-seismo-jobs plan studies/124_giants_white_noise.py --machine rusty  # v2: cool, window
     STUDY124_RUN=noise-v5-star-v3 gaia-seismo-jobs plan studies/124_giants_white_noise.py --machine rusty  # v3: periods, saturation
     STUDY124_RUN=noise-v5-star-v3-r1 gaia-seismo-jobs plan studies/124_giants_white_noise.py --machine rusty  # v3, bins 6 and 9
+    STUDY124_RUN=noise-v5-star-v4 gaia-seismo-jobs plan studies/124_giants_white_noise.py --machine rusty  # v4: K_sat, r0, colour
     STUDY124_RUN=quiet-labels gaia-seismo-jobs plan studies/124_giants_white_noise.py --machine rusty  # spectra's log g, E(B-V)
     STUDY124_RUN=quiet-window gaia-seismo-jobs plan studies/124_giants_white_noise.py --machine rusty  # AF window class
     gaia-seismo-jobs submit dr4-quiet-window-v1 --context --resources
@@ -288,6 +289,8 @@ def run(local: bool = False):
         return noise_v5_star_v3_run(local)
     if os.environ.get("STUDY124_RUN") == "noise-v5-star-v3-r1":
         return noise_v5_star_v3_r1_run(local)
+    if os.environ.get("STUDY124_RUN") == "noise-v5-star-v4":
+        return noise_v5_star_v4_run(local)
     if os.environ.get("STUDY124_RUN") == "quiet-window":
         return quiet_window_run(local)
     if os.environ.get("STUDY124_RUN") == "quiet-labels":
@@ -2369,6 +2372,100 @@ def noise_v5_star_v3_r1_run(local: bool = False):
     return Run(NOISE_V5_STAR_V3_R1, tuple(stages),
                description="Study 124: v3 of the per-star fit again on G bins 6 and 9, a column that adds nothing "
                            "left out per star")
+
+
+NOISE_V5_STAR_V4 = "dr4-noise-v5-star-v4"
+V4_R0 = "1.2,1.8,2.4"         # the onsets tried at G 10.8–12.5 (v3's 1.465 between the first two)
+V4_R0_BINS = "1,2,3,4,5"      # G 10.8–12.5: where v3's var z stayed high at 0.3–3 d
+V4_MARGIN_BAND = "0.5,1.0"    # [mag] above the rough main sequence: the stars the main sample leaves out
+V4_MARGIN_BINS = "0,1,2,3,4"  # G 9.5–12
+V4_FIT_TIME = "01:00:00"      # laptop, 1 thread (2026-12-11): bin 5 (4 000 + 4 000 stars) 265 s, 90 evaluations,
+#                               3.6 GB; bin 3 74 s. v3's tasks took 2–2.6× longer a pass on rusty (80–430 s): ~12 min,
+#                               ~25 min at twice the evaluations; the same for star-fit-r0 (no K_sat) and star-inject
+V4_COLOUR_TIME = "00:30:00"   # a third of the stars, κ_W and ℓ_W only (~15 evaluations in the margin's thirds)
+V4_MARGIN_TIME = "01:00:00"   # laptop bin 4: 114 s for the band's 907 + 969 stars, the full fit and its three thirds
+
+
+def noise_v5_star_v4_run(local: bool = False):
+    """v4 of the per-star fit: a day-scale saturation term, and is the weeks term the instrument's or the stars'?
+    (``NOISE_V5_STAR_V4``; ``STUDY124_RUN=noise-v5-star-v4``; PLAN T1.35, plan "Adopt v3, plan v4" Part 2; Alexandre,
+    2026-12-11: "Adopt v3, plan v4"). v3 (``dr4-noise-v5-star-v3``, bins 6 and 9 from ``-r1``) was better than v2 held
+    out in every bin, but at G 10.8–12 var z stayed 1.06–1.21 at 0.3–3 d, its PIT failed in 6 of 10 bins, and it caught
+    2 of the CCD sample's 19 periodic stars (their ~17 d periods sit inside the weeks term). With v2's θ the saturation
+    column alone brings those lags to 0.93–1.01; the refit brings the excess back, and it covaries over about a day.
+    On v3's stars, bins, cuts and periods (``periods_run`` v3's, bins 6 and 9 from ``-r1``; no new periods stage),
+    started at v3's star-fit (bins 6 and 9 from ``-r1``):
+
+    * **K_sat** (``noise_star_fit`` v4): K_sat(i, j) = κ_s² f_i f_j exp(−|t_i − t_j|/ℓ_s), ℓ_s in 0.1–10 d, beside
+      each star's saturation column (which keeps the mean offset; K_sat lets it wander over days);
+    * **r₀** (v3's own fallback): the onset r₀ ∈ {1.2, 1.8, 2.4} at G 10.8–12.5, no K_sat;
+    * **colour thirds**: κ_W and ℓ_W refitted in each bin's BP − RP thirds, the rest held at v4's star-fit. Flat in
+      colour → the instrument; rising with colour → the stars (stt04's test);
+    * **the evolved margin**: the stars 0.5–1 mag above the main sequence at G 9.5–12, the same fit, then its colour
+      thirds.
+
+    ================  ======================  =================================================================
+    stage             task                    what it does
+    ================  ======================  =================================================================
+    star-fit          noise-v5-star-fit       v4 (v3 + K_sat) on half 0, started at v3's fit; half 1 judged
+                      --sat-kernel            (PIT, log L beside v3's θ, var z by lag with K_sat's part)
+    star-fit-r0       the same, --r0          r₀ 1.2, 1.8, 2.4 at bins 1–5 (15 tasks), no K_sat, started at
+                      1.2,1.8,2.4             v3's fit; judged by held-out var z and the PIT (log L is not
+                                              comparable across column sets)
+    star-inject       the same, --inject      both halves redrawn under v4's fitted θ (after star-fit) at the
+                      --sat-kernel            stars' own times and f_i, the periods cut applied to the draws;
+                                              recovers κ_s, ℓ_s apart from κ_W and the white part
+    star-fit-colour   the same,               κ_W, ℓ_W in each bin's colour thirds (30 tasks), the rest held at
+                      --colour-thirds         v4's star-fit (after it)
+    star-fit-margin   the same,               the stars 0.5–1 mag above the main sequence, bins 0–4: v4 in full,
+                      --margin-band 0.5,1     started at v4's star-fit of the bin, then κ_W, ℓ_W in its thirds
+    ================  ======================  =================================================================
+
+    5 genx jobs, 70 tasks of 1 core, 6 GB (laptop peak 3.6 GB); 1 h for star-fit, star-fit-r0, star-inject and
+    star-fit-margin, 30 min for star-fit-colour (``V4_FIT_TIME``, from the laptop's tasks: 74–265 s a fit, rusty ~2.6×
+    slower a pass). star-fit and star-fit-r0 first (25 tasks), the other three after star-fit (45). Worst 55
+    core-hours, expected ~7; ~25 min, then ~25 min. On ceph ~70 JSON files (~1.5 MB the star-fit ones with per-star values, ~20 kB the
+    others), no new epochs. Needs on ceph: v3's inputs (``dr4-quiet-window-v1/quiet-epochs/epochs.npz``,
+    ``dr4-quiet-labels-v0/cut/labels.npz``), ``dr4-noise-v5-star-v3{,-r1}/star-fit/`` and ``…/periods/``. Fetch
+    ``star-fit/``, ``star-fit-r0/``, ``star-inject/``, ``star-fit-colour/``, ``star-fit-margin/``.
+
+    **Go/no-go** (fixed before the data), per G bin, for star-fit: (1) held-out var z within 1 ± 0.1 in every lag
+    bin, G 10.8–12 at 0.3–3 d included; (2) the PIT: KS below its 5 % critical value or 0.03; (3) w under 5 %;
+    (4) the injections recover every term within 2 sandwich errors (pull mean ~0, sd ~1), with ℓ_s off its bounds.
+    Go: v4's star-fit replaces v3 in the noise table (one line in ``dr4_inputs``), and K_sat goes into the stage's
+    kernel and the stream's simulation. Read, no bar: (5) star-fit-r0: whether an r₀ alone brings 0.3–3 d to
+    1 ± 0.1 (then the onset, not a kernel, was the miss); the colour stage's verdict on the weeks term (κ_W, ℓ_W flat
+    across thirds within their errors → the instrument; rising with BP − RP → the stars); the margin stage's (its
+    terms within 2σ of the main sample's and flat in colour → the bright bins can take those stars); and the CCD
+    sample's periodic stars' F* against v3's threshold (read on the laptop before planning: the label or the test?).
+    Else, by what fails: var z still high at 0.3–3 d with ℓ_s at a bound → the excess is not f-shaped (another
+    day-scale cause, ~3/4 of it by the CCD sample's read); κ_s at its floor and r₀ fixes it → adopt the onset; the
+    injections confuse κ_s with κ_W → fix ℓ_s from the CCD sample's saturated share (1–3 d)."""
+    from gaia_asteroseismology.tasks import Run, Stage
+    v3 = {st.name: st for st in noise_v5_star_v3_run(local).stages}
+    fit, inj = v3["star-fit"], v3["star-inject"]
+    runs = f"{NOISE_V5_STAR_V3},{NOISE_V5_STAR_V3_R1}"
+    common = {"periods_run": ",".join(f"{r}/periods" for r in runs.split(",")),
+              "start_run": ",".join(f"{r}/star-fit" for r in runs.split(","))}
+    base = {**fit.config, **common}
+    own = f"{NOISE_V5_STAR_V4}/star-fit"
+    res = fit.resources if local else {**fit.resources, "time": V4_FIT_TIME}
+    res_colour = fit.resources if local else {**fit.resources, "time": V4_COLOUR_TIME}
+    res_margin = fit.resources if local else {**fit.resources, "time": V4_MARGIN_TIME}
+    after = ("star-fit",)
+    n_r0 = len(V4_R0.split(",")) * len(V4_R0_BINS.split(","))
+    return Run(NOISE_V5_STAR_V4, (
+        Stage("star-fit", "noise-v5-star-fit", {**base, "sat_kernel": True}, fit.count, res),
+        Stage("star-fit-r0", "noise-v5-star-fit", {**base, "r0": V4_R0, "bins": V4_R0_BINS}, n_r0, res),
+        Stage("star-inject", "noise-v5-star-fit", {**inj.config, **common, "sat_kernel": True, "start_run": own},
+              inj.count, res, after),
+        Stage("star-fit-colour", "noise-v5-star-fit",
+              {**base, "sat_kernel": True, "colour_thirds": True, "start_run": own}, 3 * fit.count, res_colour, after),
+        Stage("star-fit-margin", "noise-v5-star-fit",
+              {**base, "sat_kernel": True, "margin_band": V4_MARGIN_BAND, "bins": V4_MARGIN_BINS, "start_run": own},
+              len(V4_MARGIN_BINS.split(",")), res_margin, after)),
+        description="Study 124: v4 of the per-star fit: a day-scale saturation term beside the column, the onset r0, "
+                    "the weeks term in colour thirds, and the stars 0.5-1 mag above the main sequence")
 
 
 V3_ATTRIBUTION = support.DATA / "runs" / "noise-v3-attribution-local"   # the steps' held-out reads (laptop, seconds)

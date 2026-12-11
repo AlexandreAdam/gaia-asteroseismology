@@ -876,3 +876,99 @@ def test_star_fit_files_are_named_by_bin(tmp_path, monkeypatch):
     task.noise_v5_star_fit(TaskContext("r", "star-fit", 0, 1, out), **opts, bins="1", start_run=str(v0 / "star-fit"))
     res = json.loads((out / "star-fit" / "star_fit_0001.json").read_text())
     assert res["bin"] == 1 and res["start_run"].endswith("star-fit")
+
+
+def test_evolved_band_is_between_the_two_margins():
+    """v4's margin band: MS − HI ≤ M_G < MS − LO, with the parallax cut; the band and ``evolved(HI)`` split
+    ``evolved(LO)``."""
+    colour = np.full(5, 1.0)
+    ms = task.main_sequence(1.0)
+    mg = ms - np.array([0.2, 0.6, 0.9, 1.2, 0.7])
+    plx = 100 * 10 ** ((mg - 10.0) / 5)                 # G = 10 throughout
+    err = plx / 10
+    err[4] = plx[4]                                    # ϖ/σ = 1: out
+    band = task.evolved_band(np.full(5, 10.0), colour, plx, err, (0.5, 1.0))
+    assert band.tolist() == [False, True, True, False, False]
+    lo, hi = (task.evolved(np.full(5, 10.0), colour, plx, err, m) for m in (0.5, 1.0))
+    assert np.array_equal(lo, band | hi) and not np.any(band & hi)
+
+
+def test_v5_star_fit_task_v4_kernel_r0_colour_thirds_and_margin(tmp_path, monkeypatch):
+    """v4: ``--sat-kernel`` fits κ_s, ℓ_s; ``--r0 a,b`` gives index i bin i // 2 and r₀ i mod 2 (its own file);
+    ``--colour-thirds`` index i the bin's colour third i mod 3, κ_W and ℓ_W refitted and the rest held at the start
+    run's fit, found as the last of a comma list that has the bin; ``--margin-band`` fits in full and then the thirds."""
+    opts = _v5_small_bin(tmp_path, monkeypatch, n_star=90, n_ep=60)
+    with np.load(opts["epochs"]) as z:
+        arrays = dict(z)
+    rng = np.random.default_rng(8)
+    big = rng.random(arrays["y"].shape) < 0.25
+    arrays["sigma"] = np.where(big, arrays["sigma"] * rng.uniform(1.6, 2.3, arrays["y"].shape), arrays["sigma"])
+    arrays["bp_rp"] = rng.uniform(0.9, 1.6, arrays["y"].shape[0])
+    np.savez(opts["epochs"], **arrays)
+    sat = {**opts, "saturation_column": True}
+    v4 = tmp_path / "v4"
+    task.noise_v5_star_fit(TaskContext("v4", "star-fit", 0, 1, v4), **sat, sat_kernel=True)
+    fit = json.loads((v4 / "star-fit" / "star_fit_0000.json").read_text())
+    assert fit["sat_kernel"] and {"kappa_s", "ell_s"} <= set(fit["fit"]["theta"])
+    assert 0.1 <= fit["fit"]["theta"]["ell_s"] <= 10 and fit["fit"]["errors"]["kappa_s"] is not None
+    assert fit["r0"] == pytest.approx(1.465)
+
+    r0 = tmp_path / "r0"
+    task.noise_v5_star_fit(TaskContext("r0", "star-fit-r0", 1, 2, r0), **sat, r0="1.2,2.4")
+    res = json.loads((r0 / "star-fit-r0" / "star_fit_0000_r0240.json").read_text())
+    assert res["r0"] == 2.4 and not res["sat_kernel"] and "kappa_s" not in res["fit"]["theta"]
+    assert min(fit["saturation_stars"]) > 0 and res["saturation_stars"] == [0, 0]   # r < 2.3: none rise past 2.4
+
+    col = tmp_path / "col"
+    start = f"{tmp_path / 'nowhere'},{v4 / 'star-fit'}"
+    task.noise_v5_star_fit(TaskContext("c", "star-fit-colour", 2, 3, col), **sat, sat_kernel=True,
+                           colour_thirds=True, start_run=start)
+    res = json.loads((col / "star-fit-colour" / "star_fit_0000_colour2.json").read_text())
+    assert res["colour_third"] == 2 and res["start_file"].endswith("v4/star-fit/star_fit_0000.json")
+    edges = res["colour_edges"]
+    assert sum(res["stars"]) == int(np.sum(arrays["bp_rp"] >= edges[1]))
+    th, th0 = res["fit"]["theta"], fit["fit"]["theta"]
+    for k in ("s", "j", "tau_o", "kappa_s", "ell_s"):
+        assert th[k] == pytest.approx(th0[k], rel=1e-9), k
+    assert res["fit"]["nu"] == pytest.approx(fit["fit"]["nu"]) and set(res["fit"]["held"]) >= {"s", "nu", "kappa_s"}
+    assert "kappa_w" not in res["fit"]["held"] and res["fit"]["errors"]["kappa_w"] is not None
+
+    mar = tmp_path / "mar"
+    task.noise_v5_star_fit(TaskContext("m", "star-fit-margin", 0, 1, mar), **sat, sat_kernel=True,
+                           margin_band="0.5,1.0", start_run=str(v4 / "star-fit"))
+    res = json.loads((mar / "star-fit-margin" / "star_fit_0000.json").read_text())
+    assert res["margin_band"] == [0.5, 1.0] and len(res["colour_third_fits"]) == 3
+    assert all(set(t["fit"]["held"]) >= {"s", "nu"} for t in res["colour_third_fits"])
+    with pytest.raises(ValueError):
+        task.noise_v5_star_fit(TaskContext("x", "x", 0, 3, tmp_path / "x"), **sat, colour_thirds=True)
+
+
+def test_v5_star_v4_run(monkeypatch):
+    """v4: 5 genx jobs of 1 core: star-fit (K_sat) and star-fit-r0 (15: three r₀ at bins 1–5) from v3's fits, bins 6
+    and 9 from v3's rerun; star-inject, star-fit-colour (30) and star-fit-margin (5, bins 0–4) after star-fit, from it."""
+    from gaia_asteroseismology.tasks import validate_run
+    run = _s124(monkeypatch, "noise-v5-star-v4").run()
+    st = {s.name: s for s in run.stages}
+    assert run.name == "dr4-noise-v5-star-v4" and len(run.stages) == 5
+    assert {k: s.count for k, s in st.items()} == {"star-fit": 10, "star-fit-r0": 15, "star-inject": 10,
+                                                    "star-fit-colour": 30, "star-fit-margin": 5}
+    v3 = "dr4-noise-v5-star-v3/star-fit,dr4-noise-v5-star-v3-r1/star-fit"
+    for s in run.stages:
+        c = s.config
+        assert s.task == "noise-v5-star-fit" and s.resources["partition"] == "genx"
+        assert s.resources["cpus_per_task"] == 1 and s.resources["mem"] == "6G"
+        assert c["periods_run"] == "dr4-noise-v5-star-v3/periods,dr4-noise-v5-star-v3-r1/periods"
+        assert c["saturation_column"] is True and c["max_ratio"] == 3.0 and c["window_column"]
+        assert c["epochs"] == "dr4-quiet-window-v1/quiet-epochs/epochs.npz" and c["max_teff"] == 6200.0
+    assert st["star-fit"].config["sat_kernel"] and st["star-fit"].config["start_run"] == v3
+    assert st["star-fit"].depends_on == () and st["star-fit-r0"].depends_on == ()
+    r0 = st["star-fit-r0"].config
+    assert r0["r0"] == "1.2,1.8,2.4" and r0["bins"] == "1,2,3,4,5" and not r0.get("sat_kernel")
+    assert r0["start_run"] == v3
+    for k in ("star-inject", "star-fit-colour", "star-fit-margin"):
+        assert st[k].depends_on == ("star-fit",) and st[k].config["sat_kernel"]
+        assert st[k].config["start_run"] == "dr4-noise-v5-star-v4/star-fit"
+    assert st["star-inject"].config["inject"] is True and st["star-fit-colour"].config["colour_thirds"] is True
+    assert st["star-fit-margin"].config["margin_band"] == "0.5,1.0"
+    assert st["star-fit-margin"].config["bins"] == "0,1,2,3,4"
+    validate_run(run)

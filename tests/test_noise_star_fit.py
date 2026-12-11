@@ -313,3 +313,102 @@ def test_a_column_that_adds_nothing_is_left_out():
     assert ch.p[0] == 2.0 and ch.unused[0].tolist() == [False, False, True]
     (_, Pi, beta, m, d), = nsf.projections([s], THETA, 6.0)
     assert np.isfinite(Pi).all() and np.isfinite(m) and d == n - 2
+
+
+def _saturated(rng, k=8):
+    """Stars with a window and a saturation shape, drawn under v4's θ (K_sat on)."""
+    ss = stars(rng, k)
+    for s in ss:
+        s["sigma"] = s["sigma"] * np.where(rng.random(len(s["t"])) < 0.3, rng.uniform(1.5, 3.0, len(s["t"])), 1.0)
+        s["saturation"] = nsf.saturation_shape(np.zeros(len(s["t"])), s["sigma"])[0]
+    return _with_window(rng, nsf.simulate(ss, THETA_V4, 6.0, 0.1, 100.0, rng))
+
+
+THETA_V4 = {**THETA, "kappa_s": 1.5e-3, "ell_s": 1.2}
+
+
+def test_the_saturation_kernel_is_kappa_s_f_f_exp():
+    """v4: S gains κ_s² f_i f_j e^{−|t_i − t_j|/ℓ_s} over v3's, and nothing with κ_s = 0."""
+    rng = np.random.default_rng(21)
+    s = _saturated(rng, 1)[0]
+    ch = nsf.Chunk([s], [0])
+    n = len(s["t"])
+    v3 = nsf._cov(THETA, ch, False)[0][0, :n, :n]
+    v4 = nsf._cov(THETA_V4, ch, False)[0][0, :n, :n]
+    f, t = s["saturation"], s["t"]
+    want = THETA_V4["kappa_s"] ** 2 * np.outer(f, f) * np.exp(-np.abs(t[:, None] - t[None, :]) / THETA_V4["ell_s"])
+    assert np.abs(want).max() > 0 and v4 - v3 == pytest.approx(want, abs=1e-15)
+    assert nsf._cov({**THETA_V4, "kappa_s": 0.0}, ch, False)[0] == pytest.approx(nsf._cov(THETA, ch, False)[0],
+                                                                                 abs=0)
+
+
+def test_v4_with_kappa_s_zero_is_v3():
+    """κ_s = 0: every star's log p and v3's gradient are v3's, held-out reads too."""
+    rng = np.random.default_rng(22)
+    ss = _saturated(rng)
+    names4 = nsf.FREE + nsf.FREE_S
+    x3 = nsf._x_of(THETA, nsf.FREE, 6.0, 0.1, 100.0)
+    x4 = nsf._x_of({**THETA, "kappa_s": 1e-300, "ell_s": 1.0}, names4, 6.0, 0.1, 100.0)
+    f3, g3 = nsf._pass(x3, nsf.FREE, nsf.chunks(ss), False)
+    f4, g4 = nsf._pass(x4, names4, nsf.chunks(ss), False)
+    assert f4 == pytest.approx(f3, rel=1e-12)
+    p = len(nsf.FREE)
+    assert g4[:p] == pytest.approx(g3[:p], rel=1e-9) and g4[-3:] == pytest.approx(g3[-3:], rel=1e-6, abs=1e-8)
+    e3 = nsf.evaluate(ss, THETA, 6.0, 0.1, 100.0, np.random.default_rng(1))
+    e4 = nsf.evaluate(ss, {**THETA, "kappa_s": 0.0, "ell_s": 1.0}, 6.0, 0.1, 100.0, np.random.default_rng(1))
+    assert e4["loglike"] == pytest.approx(e3["loglike"]) and e4["by_lag"] == e3["by_lag"]
+
+
+def test_gradient_with_the_saturation_kernel_matches_differences():
+    rng = np.random.default_rng(23)
+    ss = _saturated(rng)
+    names = nsf.FREE + nsf.FREE_S
+    chs = nsf.chunks(ss, size=4)
+    x = nsf._x_of(THETA_V4, names, 6.0, 0.1, 100.0) + rng.normal(0, 0.05, len(names) + 3)
+    f, g = nsf._pass(x, names, chs, False)
+    assert g[len(nsf.FREE)] != 0 and g[len(nsf.FREE) + 1] != 0
+    for i in range(x.size):
+        h = 1e-4
+        xp, xm = x.copy(), x.copy()
+        xp[i] += h
+        xm[i] -= h
+        num = (nsf._pass(xp, names, chs, False)[0] - nsf._pass(xm, names, chs, False)[0]) / (2 * h)
+        assert g[i] == pytest.approx(num, rel=1e-3, abs=1e-3), (i, g[i], num)
+
+
+def test_the_saturation_pairs_variance_is_the_kernels():
+    """The held-out pairs' K_sat part reads back each pair's epochs exactly (two epochs at one time included): it is
+    K_ii + K_jj − 2 K_ij of S's K_sat, against the epochs found by brute force."""
+    rng = np.random.default_rng(24)
+    s = _saturated(rng, 1)[0]
+    s["t"][5] = s["t"][4]
+    V = nsf._saturation_pairs(s, THETA_V4, np.random.default_rng(3), 40)
+    f, t, k = s["saturation"], s["t"], THETA_V4
+    K = k["kappa_s"] ** 2 * np.outer(f, f) * np.exp(-np.abs(t[:, None] - t[None, :]) / k["ell_s"])
+    want = [K[i, i] + K[j, j] - 2 * K[i, j] for i, j in _pair_epochs(s, 3)]
+    assert np.max(V) > 0 and V == pytest.approx(want, abs=1e-15)
+
+
+def _pair_epochs(s, seed):
+    """The epochs of the pairs ``star_pairs_v3`` draws from ``seed``, by brute force (y a one-hot of each epoch)."""
+    from gaia_asteroseismology.star_inference import noise_parts as npt
+    n = len(s["t"])
+    D = np.array([npt.star_pairs_v3(s["t"], np.eye(n)[e], s["sigma"], np.random.default_rng(seed), per_bin=40,
+                                    fov=s["fov"])["d"] for e in range(n)])
+    return [(int(np.flatnonzero(c == -1)[0]), int(np.flatnonzero(c == 1)[0])) for c in D.T]
+
+
+def test_held_quantities_stay_at_their_start():
+    """``held``: every quantity but κ_W and ℓ_W kept at the start (no errors); those two move."""
+    rng = np.random.default_rng(25)
+    ss = _saturated(rng, 30)
+    start = {**THETA_V4, "kappa_w": 2e-4, "ell_w": 8.0}
+    labels = list(nsf.FREE + nsf.FREE_S) + ["nu", "w", "c_out"]
+    held = tuple(k for k in labels if k not in ("kappa_w", "ell_w"))
+    out = nsf.fit(ss, start, nu0=6.0, w0=0.1, c0=100.0, sat_kernel=True, held=held, maxiter=50)
+    for k in nsf.FREE + nsf.FREE_S:
+        if k not in ("kappa_w", "ell_w"):
+            assert out["theta"][k] == pytest.approx(start[k], rel=1e-9), k
+    assert out["nu"] == pytest.approx(6.0) and out["w"] == pytest.approx(0.1) and out["c_out"] == pytest.approx(100.0)
+    assert out["theta"]["kappa_w"] != pytest.approx(2e-4, rel=1e-3) and out["errors"]["s"] is None
+    assert out["errors"]["kappa_w"] is not None and out["held"] == list(held)

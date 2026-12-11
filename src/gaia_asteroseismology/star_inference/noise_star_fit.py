@@ -90,6 +90,22 @@ be 0.06 ppt, and some stars have two epochs at one time) and the Cholesky factor
 which differs from it by a constant (log p unchanged, exactly) and is positive semidefinite on [0, T_k] (to first
 order in τ/ℓ_D it is κ_D² (T_k − τ)/ℓ_D, the covariance of min(t, t′) + min(T_k − t, T_k − t′)).
 
+**v4: the saturation offset wanders over days** (2026-12-11; PLAN T1.35, "v4 of the per-star fit"). v3's column
+carries each star's mean saturation offset, yet at G 10.8–12 held-out var z stayed 1.06–1.21 at 0.3–3 d: with v2's θ
+the column alone brought those lags to 0.93–1.01, and the refit brought the excess back, an excess that covaries over
+about a day. So, beside the column (``sat_kernel``), a term scaled by the same shape f:
+
+    S_k(θ) = C_noise(θ) + 2τ_o² f_k f_kᵀ + K_sat,k,     K_sat,k(i, j) = κ_s² f_i f_j exp(−|t_i − t_j| / ℓ_s),
+
+ℓ_s in 0.1–10 d (``BOUNDS``), f_i the epochs' saturation shape (``saturation_shape``; here f_i of every epoch, also
+where the column is left out). It is an exponential kernel scaled by a diagonal, so quasiseparable: the stage's cost
+stays linear. With κ_s = 0 it is v3 exactly. Its gradient keeps the form above:
+
+    ∂ log p/∂ ln κ_s = 2 κ_s² Σ_ij A_ij f_i f_j e^{−τ_ij/ℓ_s},     ∂ log p/∂ ln ℓ_s = κ_s² Σ_ij A_ij f_i f_j e^{−τ_ij/ℓ_s} τ_ij/ℓ_s.
+
+The held-out pairs' variance gains κ_s² (f_i² + f_j² − 2 f_i f_j e^{−τ/ℓ_s}) (``_saturation_pairs``). Any of θ, ν, w,
+c_o may be **held** at the start (``held``: fixed bounds), as the colour thirds do (κ_W, ℓ_W refitted, the rest held).
+
 Symbols
 -------
 ==================  ==========  ===============================================================
@@ -110,6 +126,9 @@ code                math        meaning
 ``r_out``           r_k         the star's probability of the outlier class
 ``lam_post``        λ̄_k         the star's posterior mean scale (core class)
 ``pit``             u_k         the star's probability integral transform
+``kappa_s``         κ_s         the day-scale saturation term's amplitude (v4)
+``ell_s``           ℓ_s         its memory [d] (v4)
+``held``            —           the fitted quantities held at their start values
 ``tau_w``           τ_W         the spread of ln ω between stars (v1)
 ``omega``           ω_k         the star's white level (v1); ω̄_k its posterior mean
 ``rho``             ρ_km        node m's posterior share for star k
@@ -118,6 +137,8 @@ code                math        meaning
 Reference: the DR4 book (notes/dr4_book), "The refit v5"; design noise_pipeline.md, "The per-star fit".
 """
 from __future__ import annotations
+
+import copy
 
 import numpy as np
 from scipy.special import gammaln
@@ -130,9 +151,12 @@ CHUNK = 128               # stars per batch at most (sorted by epochs, padded to
 CHUNK_CELLS = 128 * 120 ** 2   # B N² at most per batch: ~15 MB an array
 FREE = ("s", "j", "kappa_w", "ell_w", "drift", "tau_o", "white_big", "kappa_e1", "kappa_e2", "ell_e")
 FREE_R = ("kappa_r", "ell_r")
+FREE_S = ("kappa_s", "ell_s")             # v4: the day-scale saturation term
+SAT_START = {"kappa_s": 5e-4, "ell_s": 1.0}   # where v4 starts when the start run has no κ_s (v3's fits)
 BOUNDS = {"s": (0.05, 50.0), "j": (1e-6, 0.05), "kappa_w": (1e-6, 0.05), "ell_w": npt.ELL_W_RANGE,
           "drift": (1e-15, 1e-6), "tau_o": (1e-6, 0.05), "white_big": (1e-6, 0.05), "kappa_e1": (1e-6, 0.05),
-          "kappa_e2": (1e-6, 0.05), "ell_e": npt.ELL_E_RANGE, "kappa_r": (1e-6, 0.05), "ell_r": npt.ELL_R_RANGE}
+          "kappa_e2": (1e-6, 0.05), "ell_e": npt.ELL_E_RANGE, "kappa_r": (1e-6, 0.05), "ell_r": npt.ELL_R_RANGE,
+          "kappa_s": (1e-6, 0.05), "ell_s": (0.1, 10.0)}
 EXTRA_BOUNDS = ((np.log(0.5), np.log(200.0)), (-12.0, 0.0), (np.log(1.5), np.log(1e7)))   # ln(ν − 2), logit w, ln c_o
 TAU_BOUNDS = (np.log(0.01), np.log(2.0))   # ln τ_W
 WHITE = ("s", "j", "white_big")            # the terms ω scales
@@ -161,6 +185,7 @@ class Chunk:
         self.v = np.zeros((B, N))
         self.y, self.sig2 = np.zeros((B, N)), np.ones((B, N))
         self.e1, self.e2, self.b1, self.b2, self.f2 = (np.zeros((B, N)) for _ in range(5))
+        self.fs = np.zeros((B, N))                     # every epoch's saturation shape, for K_sat (v4)
         cols = np.zeros((B, N, 2))                     # the columns beside the mean: window (v2), saturation (v3)
         self.tau = np.zeros((B, N, N))
         for a, i in enumerate(index):
@@ -183,6 +208,7 @@ class Chunk:
             sat = s.get("saturation")
             if sat is not None:                       # the saturation shape f(r), where it varies (v3)
                 fs = np.asarray(sat, float)
+                self.fs[a, :k] = fs
                 if (fs > 0).any() and (fs == 0).any():
                     cols[a, :k, 1] = fs
             for c in range(cols.shape[2]):            # a column that adds nothing (e.g. f ∝ g: one epoch with both) out
@@ -251,10 +277,14 @@ def _cov_corr(th: dict, ch: Chunk, with_r: bool):
     if with_r:
         Kr = np.exp(-ch.tau / th["ell_r"])
         S = S + th["kappa_r"] ** 2 * (_outer(ch.b1) + _outer(ch.b2)) * Kr
+    Ks = None
+    if "ell_s" in th:                                  # v4: K_sat
+        Ks = np.exp(-ch.tau / th["ell_s"])
+        S = S + th["kappa_s"] ** 2 * _outer(ch.fs) * Ks
     S = S * ch.vv
     wd = th["s"] * ch.sig2 + th["j"] ** 2 + th["white_big"] ** 2 * (ch.b1 + ch.b2)
     S[:, ch.diag, ch.diag] += 1.0 - ch.v
-    return S, {"w": Kw, "e": Ke, "r": Kr, "e_amp": e, "wd": wd}
+    return S, {"w": Kw, "e": Ke, "r": Kr, "s": Ks, "e_amp": e, "wd": wd}
 
 
 def _dS_dot(name: str, A, th: dict, ch: Chunk, K: dict):
@@ -283,6 +313,10 @@ def _dS_dot(name: str, A, th: dict, ch: Chunk, K: dict):
         f = 2 * th["kappa_r"] ** 2 if name == "kappa_r" else th["kappa_r"] ** 2
         AK = A * K["r"] * (1.0 if name == "kappa_r" else ch.tau / th["ell_r"])
         return f * (np.einsum("bij,bi,bj->b", AK, ch.b1, ch.b1) + np.einsum("bij,bi,bj->b", AK, ch.b2, ch.b2))
+    if name in ("kappa_s", "ell_s"):
+        f = 2 * th["kappa_s"] ** 2 if name == "kappa_s" else th["kappa_s"] ** 2
+        AK = A * K["s"] * (1.0 if name == "kappa_s" else ch.tau / th["ell_s"])
+        return f * np.einsum("bij,bi,bj->b", AK, ch.fs, ch.fs)
     raise KeyError(name)
 
 
@@ -316,8 +350,16 @@ def _complete(th: dict, with_r: bool, nu: float) -> dict:
     out["nu"] = nu
     if not with_r:
         out["kappa_r"], out["ell_r"] = 0.0, 1.0
+    for k in FREE_S:                                   # v4's term, where it was fitted
+        if k in th:
+            out[k] = th[k]
     out["model"] = "v5"
     return out
+
+
+def names_for(theta: dict, with_r: bool) -> tuple:
+    """The θ names a fit or an evaluation uses: ``FREE``, ``FREE_R`` with κ_r, ``FREE_S`` where θ has κ_s > 0."""
+    return FREE + (FREE_R if with_r else ()) + (FREE_S if theta.get("kappa_s", 0.0) > 0 else ())
 
 
 def _logsumexp(a, axis=0):
@@ -401,37 +443,54 @@ def _pass(x, names, chs, with_r, per_star=False):
     return (f, g, rows) if per_star else (f, g)
 
 
-def _start(theta0: dict, names, nu0: float, w0: float, c0: float, tau0: float | None):
+def _start(theta0: dict, names, nu0: float, w0: float, c0: float, tau0: float | None, held=()):
+    """The start and bounds in x; a ``held`` quantity (a θ name, ``nu``, ``w``, ``c_out``, ``tau_w``) gets its start
+    value, inside its bounds, as both bounds."""
     x, lo, hi = [], [], []
     for k in names:
         b = BOUNDS[k]
-        v = float(np.clip(theta0.get(k, 0.0) or 0.0, b[0] * 10, b[1] / 2))
+        v = theta0.get(k, 0.0) or 0.0
+        v = float(np.clip(v, *b) if k in held else np.clip(v, b[0] * 10, b[1] / 2))
         x.append(np.log(v))
         lo.append(np.log(b[0]))
         hi.append(np.log(b[1]))
-    x += [np.log(max(nu0 - 2, 0.6)), np.log(w0 / (1 - w0)), np.log(c0)]
+    extra = [np.log(max(nu0 - 2, 0.6)), np.log(w0 / (1 - w0)), np.log(c0)]
     bounds = list(EXTRA_BOUNDS)
+    labels = list(names) + ["nu", "w", "c_out"]
     if tau0 is not None:
-        x.append(np.log(tau0))
+        extra.append(np.log(tau0))
         bounds.append(TAU_BOUNDS)
+        labels.append("tau_w")
+    x += extra
     lo += [b[0] for b in bounds]
     hi += [b[1] for b in bounds]
+    unknown = set(held) - set(labels)
+    if unknown:
+        raise ValueError(f"held {sorted(unknown)}: not among {labels}")
+    for i, k in enumerate(labels):
+        if k in held:
+            x[i] = float(np.clip(x[i], lo[i], hi[i]))
+            lo[i] = hi[i] = x[i]
     return np.array(x), list(zip(lo, hi, strict=True))
 
 
 def fit(stars: list, theta0: dict, with_r: bool | None = None, nu0: float = 10.0, w0: float = 0.01,
         c0: float = 100.0, maxiter: int = 500, errors: bool = True, white_spread: bool = False,
-        tau0: float = 0.3) -> dict:
+        tau0: float = 0.3, sat_kernel: bool = False, held=()) -> dict:
     """The per-star fit (module docstring) of ``stars`` (dicts of sorted ``t``, ``y``, ``sigma``, ``fov``), started at
     ``theta0`` (the pair fit's); κ_r, ℓ_r free if ``with_r`` (default: ``theta0`` has κ_r > 0); each star's own white
     level ω_k (spread τ_W, started at ``tau0``) if ``white_spread``. Returns θ, ν, w, c_o, τ_W, their sandwich and
-    Hessian errors (with ``errors``), the fit's state and each star's r_k and posterior mean ω_k."""
+    Hessian errors (with ``errors``), the fit's state and each star's r_k and posterior mean ω_k. With ``sat_kernel``
+    (v4), κ_s and ℓ_s free too (started at ``theta0``'s or ``SAT_START``); ``held`` names the quantities kept at their
+    start (no errors for them)."""
     from scipy.optimize import minimize
     if with_r is None:
         with_r = bool(theta0.get("kappa_r", 0.0))
-    names = FREE + (FREE_R if with_r else ())
+    if sat_kernel:
+        theta0 = {**theta0, **{k: v for k, v in SAT_START.items() if not theta0.get("kappa_s", 0.0) > 0}}
+    names = FREE + (FREE_R if with_r else ()) + (FREE_S if sat_kernel else ())
     chs = chunks(stars)
-    x0, bounds = _start(theta0, names, nu0, w0, c0, tau0 if white_spread else None)
+    x0, bounds = _start(theta0, names, nu0, w0, c0, tau0 if white_spread else None, held)
     res = minimize(lambda x: _pass(x, names, chs, with_r), x0, jac=True, method="L-BFGS-B", bounds=bounds,
                    options={"maxiter": maxiter})
     th, nu, w, c_out, tau = _unpack(res.x, names)
@@ -439,7 +498,7 @@ def fit(stars: list, theta0: dict, with_r: bool | None = None, nu0: float = 10.0
     out = {"theta": _complete(th, with_r, nu), "nu": nu, "w": w, "c_out": c_out, "tau_w": tau,
            "white_spread": white_spread, "nll": float(res.fun), "converged": bool(res.success),
            "iterations": int(res.nit), "evaluations": int(res.nfev), "stars": len(stars), "with_r": with_r,
-           "free": labels}
+           "free": labels, "held": list(held), "sat_kernel": sat_kernel}
     at_bound = [bool(min(abs(v - lo), abs(v - hi)) < 1e-3) for v, (lo, hi) in zip(res.x, bounds, strict=True)]
     out["at_bound"] = {k: a for k, a in zip(labels, at_bound, strict=True)}
     _, _, rows = _pass(res.x, names, chs, with_r, per_star=True)
@@ -535,7 +594,7 @@ def evaluate(stars: list, theta: dict, nu: float, w: float, c_out: float, rng, p
     from scipy.stats import f as fdist
     if with_r is None:
         with_r = bool(theta.get("kappa_r", 0.0))
-    names = FREE + (FREE_R if with_r else ())
+    names = names_for(theta, with_r)
     chs = chunks(stars)
     _, _, rows = _pass(_x_of(theta, names, nu, w, c_out, tau_w), names, chs, with_r, per_star=True)
     K = len(stars)
@@ -556,16 +615,19 @@ def evaluate(stars: list, theta: dict, nu: float, w: float, c_out: float, rng, p
     edges = np.asarray(npt.LAG_EDGES)
     zs = {"one": [], "lam_post": []}
     lags = []
+    sat = full.get("kappa_s", 0.0) > 0
     for k, s in enumerate(stars):
         if r[k] >= 0.5:
             continue
+        before = copy.deepcopy(rng) if sat else None         # the same pairs again, for K_sat's part (v4)
         P = npt.star_pairs_v3(np.asarray(s["t"]), _columns_corrected(s), np.asarray(s["sigma"]), rng,
                               per_bin=per_bin, fov=np.asarray(s["fov"]))
-        V = npt.pair_variance(full, P)
+        V_sat = _saturation_pairs(s, full, before, per_bin) if sat else 0.0
+        V = npt.pair_variance(full, P) + V_sat
         zs["one"].append(P["d"] / np.sqrt(V))
         if tau_w > 0:
             V = npt.pair_variance({**full, "s": full["s"] * om[k], "j": full["j"] * np.sqrt(om[k]),
-                                   "white_big": full["white_big"] * np.sqrt(om[k])}, P)
+                                   "white_big": full["white_big"] * np.sqrt(om[k])}, P) + V_sat
         zs["lam_post"].append(P["d"] / np.sqrt(lam[k] * V))
         lags.append(P["lag"])
     lb = np.digitize(np.concatenate(lags), edges) - 1 if lags else np.array([], int)
@@ -585,6 +647,23 @@ def evaluate(stars: list, theta: dict, nu: float, w: float, c_out: float, rng, p
             "by_lag": by_lag, "star_lp": lp.tolist(), "star_r": r.tolist(), "star_m": m.tolist(),
             "star_n": n.astype(int).tolist(), "star_lam_post": lam.tolist(), "star_omega": om.tolist(),
             "star_pit": pit.tolist()}
+
+
+def _saturation_pairs(star: dict, theta: dict, rng, per_bin: int) -> np.ndarray:
+    """K_sat's part of the variance of the pairs ``noise_parts.star_pairs_v3`` draws for ``star`` from a generator in
+    ``rng``'s state (module docstring, v4): κ_s² (f_a² + f_b² − 2 f_a f_b e^{−τ/ℓ_s}). The pairs' epochs a, b are read
+    back exactly by drawing the same pairs of the epochs' indices i and of i² (b − a and b² − a² give a + b)."""
+    t, sig, fov = np.asarray(star["t"], float), np.asarray(star["sigma"], float), np.asarray(star["fov"])
+    i = np.arange(t.size, dtype=float)
+    f = np.asarray(star.get("saturation", np.zeros(t.size)), float)
+    r2 = copy.deepcopy(rng)
+    d1 = npt.star_pairs_v3(t, i, sig, rng, per_bin=per_bin, fov=fov)["d"]
+    P2 = npt.star_pairs_v3(t, i ** 2, sig, r2, per_bin=per_bin, fov=fov)
+    total = P2["d"] / d1
+    a = np.rint((total - d1) / 2).astype(int)
+    b = np.rint((total + d1) / 2).astype(int)
+    fa, fb = f[a], f[b]
+    return theta["kappa_s"] ** 2 * (fa ** 2 + fb ** 2 - 2 * fa * fb * np.exp(-P2["lag"] / theta["ell_s"]))
 
 
 def projections(stars: list, theta: dict, nu: float, with_r: bool | None = None):
