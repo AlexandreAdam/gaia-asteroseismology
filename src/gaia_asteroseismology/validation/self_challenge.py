@@ -72,6 +72,10 @@ code                   math        meaning
                                    ``blend_fraction``, ``blend_separation`` and ``blend_flux_ratio``
 ``scan_floor``         τ           if set, every star's instrumental scan-angle harmonics, τ from its scale mixture
                                    (``simulation.blend_prior.ScanFloor``; the v3 stream)
+``noise_table``        θ(G)        if set, the one noise model planted (a ``star_inference.noise_table.NoiseTable``;
+                                   G only): each star's noise drawn from its G bin's θ at its rows' errors and fields
+                                   (``instrument_kernel.draw_noise``, λ from its prior), in place of the error model,
+                                   the jitter, the field offsets and the drift (all inside θ); the v5 stream
 ``signal_prior``       —           if set, every star's signal is drawn from it instead of the
                                    population's classes (e.g. ``simulation.template_prior.TemplatePrior``,
                                    the training sets of M10); the star's context, epochs, noise and
@@ -165,10 +169,13 @@ class ChallengeConfig:
     bad_epoch_windows: tuple | None = None    # ((start, end), ...) [d]: the bad epochs at DR4's windows
     bad_epoch_hit: float = 0.05           # the share of rows inside a window that are hit
     bad_epoch_shift: float = -0.01        # their shift [relative flux]: a dimming of 10 ppt
+    noise_table: object = None            # a star_inference.noise_table.NoiseTable: the one noise model planted
 
     def __post_init__(self):
         if self.mode_prior not in ("broad", "jeffreys"):
             raise ValueError("mode_prior must be 'broad' or 'jeffreys'")
+        if self.noise_table is not None and tuple(self.bands) != (0,):
+            raise ValueError("the one noise model is G's: noise_table needs bands=(0,)")
 
     @classmethod
     def matching_inference(cls, **kw) -> ChallengeConfig:
@@ -223,6 +230,16 @@ class ChallengeConfig:
         return cls.calibrated_v3(**{"jitter_range": None, "error_factor_range": None,
                                     "jitter_lognormal": (8e-4, 0.9), "error_factor_lognormal": (0.30, 0.35), **kw})
 
+    @classmethod
+    def calibrated_v5(cls, **kw) -> ChallengeConfig:
+        """The v5 stream (PLAN T1.35 (2) (f), 2026-12-11; "One noise model everywhere"): ``calibrated_v4``'s reported
+        errors, outliers, blends and ψ floor, G only, with the one noise model planted (``noise_table``, required: the
+        per-star fit's θ by G bin) in place of the jitter, the field offsets and the drift's residual."""
+        if kw.get("noise_table") is None:
+            raise ValueError("calibrated_v5 plants the one noise model: give noise_table")
+        return cls.calibrated_v4(**{"bands": (0,), "jitter_lognormal": None, "drift_residual": None,
+                                    "drift_rms": 0.0, "drift_step_rms": 0.0, "fov_offset_rms": 0.0, **kw})
+
 
 def truncated_lognormal(rng, median: float, sigma_ln: float, lo: float, hi: float) -> float:
     """One draw of a log-normal (median, σ_ln) truncated to [lo, hi], by the inverse CDF: ln x = ln m + σ_ln Φ⁻¹(u),
@@ -245,6 +262,7 @@ class Challenge:
     systematics: dict      # population-level tables: drift, bad epochs
     attrs: dict            # hyperparameters for the truth header
     signals: tuple = ()    # each star's signal object, in source order (its kernel: the simulated covariance)
+    noise_table: object = None    # the one noise model planted (``ChallengeConfig.noise_table``), or None
 
 
 def _table(records: list[dict]) -> dict:
@@ -308,7 +326,7 @@ def draw_challenge(config: ChallengeConfig, rng) -> Challenge:
                                    L=10 ** star["L_obs"], Teff=10 ** (star["T_obs"]) * 5777.0)
         epochs = library.epochs(int(where[j]), rng) if library is not None else sampler.epochs(src, rng, scan_angle=True)
         components = []
-        if config.fov_offset_rms:
+        if config.fov_offset_rms and config.noise_table is None:     # with the one noise model, τ_o is θ's
             components.append(FieldOfViewOffset.draw(rng, config.fov_offset_rms))
         if config.blend_prior is not None:                  # v2: the star's own blend, from its physical prior
             from ..simulation.blend_prior import galactic_latitude
@@ -327,7 +345,7 @@ def draw_challenge(config: ChallengeConfig, rng) -> Challenge:
             floor = config.scan_floor.draw(rng)
             if floor is not None:
                 components.append(floor)
-        if drift is not None:
+        if drift is not None and config.noise_table is None:         # with the one noise model, the drift is θ's
             components.append(drift)
         jitter = config.sky_jitter(src.u) if config.sky_jitter is not None else config.error_jitter
         extra = {}
@@ -356,11 +374,15 @@ def draw_challenge(config: ChallengeConfig, rng) -> Challenge:
             signal = jeffreys_mode(signal, src, epochs, sigma_g, pop, config.bands, rng)
         if config.band_ratio_scatter is not None and hasattr(signal, "band_ratio"):
             signal = dataclasses.replace(signal, band_ratio=draw_ratio(src.Teff, rng, config.band_ratio_scatter))
+        if config.noise_table is not None:
+            error_model = SILENT
         data = draw_star_data(src.source_id, epochs, signal, sigma_g=sigma_g,
                               rng=rng, bands=config.bands, systematics=components,
                               error_model=error_model, outliers=star_outliers,
                               error_row_scatter=config.error_row_scatter)
         rows = dict(data.rows)
+        if config.noise_table is not None:                  # the one noise model, at the rows' errors and fields
+            extra.update(plant_one_noise_model(rows, config.noise_table, g_mag[j], rng))
         band = rows["band"].astype(np.int64)
         f_ref = 10 ** (-0.4 * (g_mag[j] + np.asarray(offsets)[band]
                                - GAIA_DR3.zero_point(band)))
@@ -412,7 +434,34 @@ def draw_challenge(config: ChallengeConfig, rng) -> Challenge:
     for k in [k for k in truth if _in_frequency_units(k)]:
         truth[k] = per_day_to_microhertz(truth[k])          # human-facing files use µHz (M3 D5)
     return Challenge(src_cols, rows, truth,
-                     dict(row=out_rows[order], outlier_type=out_types[order]), systematics, attrs, tuple(signals))
+                     dict(row=out_rows[order], outlier_type=out_types[order]), systematics, attrs, tuple(signals),
+                     config.noise_table)
+
+
+class _Silent:
+    """An error model that draws no noise (the one noise model is drawn afterwards, ``plant_one_noise_model``)."""
+
+    def draw_noise(self, sigma_reported, rng) -> np.ndarray:
+        return np.zeros(np.shape(sigma_reported))
+
+    def truth(self) -> dict:
+        return {}
+
+
+SILENT = _Silent()
+
+
+def plant_one_noise_model(rows: dict, table, G: float, rng) -> dict:
+    """Add one star's noise from the one noise model to its rows (relative flux, G only; in place): θ of its G bin
+    (``table.for_star``) at the rows' times, errors and fields (``instrument_kernel.draw_noise``). Returns the truth's
+    columns: λ and the bin."""
+    from ..star_inference.instrument_kernel import draw_noise
+    if np.any(np.asarray(rows["band"]) != 0):
+        raise ValueError("the one noise model is G's: rows of another band")
+    b, _ = table.bin_of(float(G))
+    noise, lam = draw_noise(table.theta[b], rows["time"], rows["error"], rows["fov"], rng)
+    rows["value"] = np.asarray(rows["value"], float) + noise
+    return {"noise_lambda": lam, "noise_bin": b}
 
 
 def _in_frequency_units(key: str) -> bool:

@@ -150,6 +150,7 @@ G_ONLY = {"bands": (0,)}            # the simulator's override for G-band-only s
 
 PRESETS = {"calibrated": ChallengeConfig.calibrated, "calibrated_v2": ChallengeConfig.calibrated_v2,
            "calibrated_v3": ChallengeConfig.calibrated_v3, "calibrated_v4": ChallengeConfig.calibrated_v4,
+           "calibrated_v5": ChallengeConfig.calibrated_v5,
            "default": ChallengeConfig,
            "matching_inference": ChallengeConfig.matching_inference}
 
@@ -176,12 +177,15 @@ def draw_stars(n: int, rng, *, library=None, split: str = "train", prior=None, p
 
 
 def draw_tokens(challenge, with_file: bool = False):
-    """A drawn challenge's stars as ``StarTokens`` (cleaned first; the fitted jitter folded in, the v2 stream), and,
-    with ``with_file``, the cleaned light-curve file."""
+    """A drawn challenge's stars as ``StarTokens`` (cleaned first; the fitted jitter folded in, the v2 stream; with the
+    one noise model planted, σ_k its white part at the star's G bin, as the stage gives it), and, with ``with_file``,
+    the cleaned light-curve file."""
     lcf = lightcurves_from_exchange(challenge.sources, challenge.rows, exchange_attrs())
     theta = theta_by_source(challenge.truth)
     jitter = jitter_by_source(challenge.truth)
-    stars = [tokens(lc, src, theta[int(src.source_id)], jitter.get(int(src.source_id), 0.0))
+    table = getattr(challenge, "noise_table", None)
+    stars = [tokens(lc, src, theta[int(src.source_id)], jitter.get(int(src.source_id), 0.0),
+                    instrument=None if table is None else InstrumentModel(noise_theta=table.for_star(src.G)))
              for lc, src in zip(lcf.lightcurves, lcf.sources, strict=True)]
     return (stars, lcf) if with_file else stars
 

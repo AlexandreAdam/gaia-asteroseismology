@@ -200,3 +200,72 @@ def test_the_stage_s_star_carries_the_saturation_column_and_the_cut():
                                 np.r_[np.zeros(t.size, np.uint8), 1], fov=np.r_[fov, 1], psi=np.zeros(t.size + 1))
     with pytest.raises(ValueError, match="G's"):
         stage_star(bp, instrument=InstrumentModel(noise_theta=THETA))
+
+
+def test_the_noise_drawn_is_the_stage_s_covariance():
+    """``instrument_kernel.draw_noise``: the draws, less each star's mean, have the covariance the stage's likelihood
+    takes (λ = 1), and λ has mean 1 under its prior."""
+    rng = np.random.default_rng(13)
+    t, sigma, fov = star(rng, 24)
+    draws = np.array([ik.draw_noise(THETA, t, sigma, fov, rng, scale=False)[0] for _ in range(3000)])
+    P = np.eye(t.size) - 1.0 / t.size
+    S = P @ ik.dense_noise(THETA, ik.epoch_inputs(t, sigma, fov), sigma, fov) @ P
+    got = np.cov((draws @ P).T)
+    assert np.diag(got) / np.diag(S) == pytest.approx(np.ones(t.size), rel=0.15)
+    lam = [ik.draw_noise(dict(THETA, nu=10.0), t, sigma, fov, rng)[1] for _ in range(3000)]
+    assert np.mean(lam) == pytest.approx(1.0, abs=0.03)
+    shuffled = rng.permutation(t.size)                                  # epochs in any order
+    a = ik.draw_noise(THETA, t, sigma, fov, np.random.default_rng(1))[0]
+    b = ik.draw_noise(THETA, t[shuffled], sigma[shuffled], fov[shuffled], np.random.default_rng(1))[0]
+    assert b == pytest.approx(a[shuffled])
+
+
+def _table():
+    from gaia_asteroseismology.star_inference.noise_table import NoiseTable
+    return NoiseTable((9.5, 12.0), (12.0, 13.5), (THETA, dict(THETA, s=2.5)), ("a", "b"), "")
+
+
+def test_the_v5_stream_plants_the_table_s_noise_and_its_tokens_read_it():
+    """``ChallengeConfig.calibrated_v5``: G only, no jitter, field offset or drift of its own; each star's λ and bin in
+    the truth; the tokens' σ the white part at the star's bin (as the stage's)."""
+    from gaia_asteroseismology.amortized.stream import draw_tokens
+    from gaia_asteroseismology.star_inference.instrument_model import v5_white
+    from gaia_asteroseismology.validation.self_challenge import ChallengeConfig, draw_challenge
+    with pytest.raises(ValueError, match="noise_table"):
+        ChallengeConfig.calibrated_v5(n_stars=2)
+    with pytest.raises(ValueError, match="bands"):
+        ChallengeConfig(n_stars=2, noise_table=_table())
+    from gaia_asteroseismology.simulation.template_prior import TemplatePrior
+    cfg = ChallengeConfig.calibrated_v5(n_stars=3, noise_table=_table(), signal_prior=TemplatePrior(), g_range=(10, 13))
+    ch = draw_challenge(cfg, np.random.default_rng(3))
+    assert set(np.unique(ch.rows["band"])) == {0}
+    assert np.all(np.isfinite(ch.truth["noise_lambda"])) and set(ch.truth["noise_bin"]) <= {0, 1}
+    assert "fov_offset_G" not in ch.truth and "truth_drift" not in ch.systematics
+    stars, lcf = draw_tokens(ch, with_file=True)
+    for s, lc, src in zip(stars, lcf.lightcurves, lcf.sources, strict=True):
+        sigma = np.asarray(lc.to("relative_flux").error, float)
+        theta = _table().for_star(src.G)
+        assert s.values[:, 1] == pytest.approx(np.sqrt(v5_white(theta, sigma)).astype(np.float32), rel=1e-5)
+
+
+def test_a_training_stream_with_the_table_needs_the_v5_preset_and_g_only(tmp_path):
+    from types import SimpleNamespace
+
+    from gaia_asteroseismology.tasks.posterior_training import stream_overrides
+    ctx = SimpleNamespace(output_root=str(tmp_path / "run" / "x"))
+    assert stream_overrides(ctx, True, "calibrated_v4", "") == {"bands": (0,)}
+    with pytest.raises(ValueError, match="calibrated_v5"):
+        stream_overrides(ctx, True, "calibrated_v4", "t")
+    with pytest.raises(ValueError, match="g-only"):
+        stream_overrides(ctx, False, "calibrated_v5", "t")
+
+
+def test_the_stage_takes_no_drift_on_a_survey_simulated_under_the_table(tmp_path):
+    import json
+
+    from gaia_asteroseismology.tasks import star_stage as task
+    d = tmp_path / "v3" / "star-fit"
+    d.mkdir(parents=True)
+    (d / "star_fit_0000.json").write_text(json.dumps({"bin": 0, "g_range": [9.5, 13.5], "fit": {"theta": THETA}}))
+    table, curve = task.one_noise_model(None, str(d), "none")
+    assert curve is None and table.for_star(11.0) == THETA

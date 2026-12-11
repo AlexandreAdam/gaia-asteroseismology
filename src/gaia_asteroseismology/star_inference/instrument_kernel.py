@@ -30,6 +30,10 @@ midpoints, used before, had mean 0.86–0.96 at the fitted ν = 4–9, the varia
 averaged over them. With ``nu`` None, λ = 1: the population's mean covariance. The per-star fit of the same terms,
 with the scale's prior fitted and an outlier class, is ``noise_star_fit``.
 
+**Drawing it** (``draw_noise``; 2026-12-11, PLAN T1.35 (2) (f)): the simulators plant the same noise, λ from its
+prior and then N(0, λ C_noise) with the second field's offset, the drift as its random walk from the star's first
+epoch (the exponential less its constant, which the star's mean takes).
+
 **Switches** (``TERMS``, the ablation's ladder, PLAN T1.31 (a)): "white" (s σ² + j² + a² b; off: σ² alone), "fov",
 "weeks", "drift", "early", "large".
 
@@ -214,6 +218,34 @@ def dense_noise(theta: dict, X: EpochInputs, sigma, fov, terms=TERMS, drift_memo
     """λ = 1's C_noise + XΛXᵀ as a dense matrix (numpy; for tests and small checks)."""
     C, cols, prior = dense_parts(theta, X, sigma, fov, terms, drift_memory)
     return C + cols @ np.diag(prior) @ cols.T
+
+
+def draw_noise(theta: dict, t, sigma, fov, rng, terms=TERMS, scale: bool = True) -> tuple[np.ndarray, float]:
+    """One star's noise drawn from the one noise model, as the stage's likelihood takes it (module docstring): λ from
+    its prior c Inv-Gamma(ν/2, ν/2) (λ = 1 without ν or with ``scale`` off), then λ C_noise plus the second field's
+    offset of variance 2τ_o² (the star's mean left out: a constant the stage marginalises). The drift is drawn as the
+    random walk from the star's first epoch, covariance 2D min(t_i − t₀, t_j − t₀): the exponential of long memory
+    less its constant part, which the mean takes (every difference of two epochs the same). Epochs in any order;
+    returns (the noise at them, λ)."""
+    t, sigma, fov = np.asarray(t, float), np.asarray(sigma, float), np.asarray(fov)
+    o = np.argsort(t, kind="stable")
+    nu = theta.get("nu") if scale else None
+    lam = 1.0
+    if nu is not None:
+        nu = float(nu)
+        lam = float((nu - 2) / nu * (nu / 2) / rng.gamma(nu / 2))      # c Inv-Gamma(ν/2, ν/2)
+    ts = t[o]
+    X = epoch_inputs(ts, sigma[o], fov[o])
+    C, cols, prior = dense_parts(theta, X, sigma[o], fov[o], tuple(k for k in terms if k != "drift"))
+    if "drift" in terms:
+        C = C + 2 * theta["drift"] * (np.minimum(ts[:, None], ts[None, :]) - ts[0])
+    prior = np.asarray(prior, float)
+    L = np.linalg.cholesky(lam * C)
+    keep = np.arange(len(prior)) > 0                                    # column 0 is the star's mean
+    noise = L @ rng.standard_normal(t.size) + cols[:, keep] @ (np.sqrt(prior[keep]) * rng.standard_normal(keep.sum()))
+    out = np.empty(t.size)
+    out[o] = noise
+    return out, lam
 
 
 LAMBDA_GRID = np.exp(np.linspace(np.log(0.1), np.log(20.0), 41))   # λ̂'s grid (0.13 in ln λ)

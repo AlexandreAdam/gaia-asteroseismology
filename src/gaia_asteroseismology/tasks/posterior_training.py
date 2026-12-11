@@ -55,6 +55,7 @@ from __future__ import annotations
 import dataclasses
 import json
 import time
+from pathlib import Path
 
 from .registry import task
 
@@ -127,6 +128,20 @@ def template_prior(template: bool, lsp: bool, prior: str):
     return TemplatePrior.from_seismic(sp, lsp) if template else TemplatePrior.from_seismic(sp, shape_range=(0.0, 0.0))
 
 
+def stream_overrides(ctx, g_only: bool, preset: str, noise_table: str) -> dict | None:
+    """The simulator's overrides of a training stream: the G band alone with ``g_only``; with ``noise_table``, the one
+    noise model's table, which needs the v5 stream's preset and the G band alone."""
+    from ..amortized.stream import G_ONLY
+    if not noise_table:
+        return G_ONLY if g_only else None
+    if preset != "calibrated_v5" or not g_only:
+        raise ValueError("--noise-table plants the one noise model (G's): it needs --preset calibrated_v5 and --g-only")
+    from ..star_inference.noise_table import NoiseTable
+    root = Path(ctx.output_root).parent
+    return {**G_ONLY, "noise_table": NoiseTable.from_runs(
+        [Path(d) if Path(d).is_absolute() else root / d for d in noise_table.split(",") if d.strip()])}
+
+
 @task("train-posterior")
 def train_posterior(ctx, source_run: str = "", library_stage: str = "library",
                     validation_stage: str = "validation-one-mode", template: bool = False, steps: int = 500_000,
@@ -141,8 +156,10 @@ def train_posterior(ctx, source_run: str = "", library_stage: str = "library",
                     init_from: str = "", init_checkpoint: int = 0, parameters: str = "", population: bool = False,
                     periodogram: int = 0, time_sampling: str = "", context: str = "star",
                     no_band_flags: bool = False, prior: str = "", periodogram_max: float = 0.0,
-                    periodogram_n: int = 0, population_null: float = 0.0):
-    """Train posterior model i on the stream (module docstring). ``snapshot_every``: steps between the post-hoc
+                    periodogram_n: int = 0, population_null: float = 0.0, noise_table: str = ""):
+    """Train posterior model i on the stream (module docstring). ``noise_table`` (the per-star fit's runs, comma
+    separated; with ``--preset calibrated_v5`` and ``--g-only``): the one noise model planted in every training star
+    (``ChallengeConfig.noise_table``); the validation stage must be drawn the same way. ``snapshot_every``: steps between the post-hoc
     averages' snapshots (0: a fortieth of the training). A long training as consecutive stages of one run:
     ``model_stage`` trains (and resumes) the model in that stage's directory rather than this one's, and exports there;
     ``partial_ok`` ends a stage whose time budget ran out successfully, its checkpoint saved, so that the next stage
@@ -175,7 +192,6 @@ def train_posterior(ctx, source_run: str = "", library_stage: str = "library",
     from ..amortized.parameters import ONE_MODE, TEMPLATE, TEMPLATE_G_LSP, TEMPLATE_LSP
     from ..amortized.posterior import build_posterior
     from ..amortized.score import HeadConfig
-    from ..amortized.stream import G_ONLY
     from ..amortized.trainer import Training, fit
 
     root = ctx.output_root.parent / source_run if source_run else ctx.output_root
@@ -249,6 +265,7 @@ def train_posterior(ctx, source_run: str = "", library_stage: str = "library",
     script_params = script_parameters(training, n_workers=n_workers, seed=seed, source_run=source_run,
                                       template=template, lsp=lsp, g_only=g_only, sigma_zero=sigma_zero, preset=preset,
                                       encoder_inputs=encoder_inputs, skip=skip, domain=domain,
+                                      **({"noise_table": noise_table} if noise_table else {}),
                                       **({"parameters": parameters} if parameters else {}),
                                       **({"population": True} if population else {}),
                                       **({"periodogram": periodogram} if periodogram else {}),
@@ -265,7 +282,7 @@ def train_posterior(ctx, source_run: str = "", library_stage: str = "library",
         selection = DOMAINS[domain]
     with TrainingLoader(library if library.exists() else None, seed=seed + 7 * ctx.index, batch_size=batch,
                         n_workers=n_workers, prior=prior, preset=preset, domain=selection,
-                        overrides=G_ONLY if g_only else None,
+                        overrides=stream_overrides(ctx, g_only, preset, noise_table),
                         periodogram=model.encoder.config.periodogram,
                         periodogram_grid=(model.encoder.config.periodogram_max,
                                           model.encoder.config.periodogram_n)) as loader:

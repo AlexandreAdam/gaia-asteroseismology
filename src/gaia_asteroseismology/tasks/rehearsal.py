@@ -32,7 +32,10 @@ lab notebook A49; PLAN T1.14f).
   η, daily drift and giants' floor) on the giants and the quiet stars, with DR4's reported errors (σ_G(G) × a
   log-normal factor), the giants' ε log-uniform over ``DR4_OUTLIER_RATES``, bad epochs at DR4's common dimming windows
   (``dr4_bad_epoch_windows``), blends from their physical prior and the instrumental ψ floor, and the epoch library's
-  transit loss ``DR4_TRANSIT_LOSS``; ``--t1-table dr4`` draws T1's population from DR4's candidates
+  transit loss ``DR4_TRANSIT_LOSS``; ``--noise-table D`` (PLAN T1.35 (2) (f)) plants the one noise model on the
+  giants instead of the instrument's jitter and drift (``ChallengeConfig.noise_table``: each giant's noise from its G
+  bin's θ in the per-star fit's runs D; the quiet stars keep the instrument's), and the stage reads it back with
+  ``star-stage --noise-table D --noise-drift none``; ``--t1-table dr4`` draws T1's population from DR4's candidates
   (``population_inference.t1_dr4_table``); ``--lsp-prior t1-dr4`` draws every LSP period within that prior's support.
 * ``population-predictive --stars S --fit F``: the held-out predictive check (``population_inference.predictive``) of
   ``population-fit --hold-out``'s fit on the stars it left out; with or without a truth, the calibration on the data
@@ -268,14 +271,15 @@ def rehearsal_survey(ctx, n_stars: int = 400, seed: int = 66, jitter: float = 1e
                      spectra: str = "", lsp_donors: str = "", shares: str = "0.2,0.6,0.2", ogle_share: float = 0.75,
                      dr4_files: bool = False, n_quiet: int = 30_000, per_file: int = 1000,
                      held_out_share: float = 0.1, amplitude: str = "kepler", instrument: str = "",
-                     lsp_prior: str = "", t1_table: str = "dr3"):
+                     lsp_prior: str = "", t1_table: str = "dr3", noise_table: str = ""):
     """The survey of the module docstring."""
     if dr4_files:
         return _dr4_survey(ctx, n_stars, seed, lsp_fraction, n_positions, large_amplitude_slope, spectra, lsp_donors,
-                           shares, ogle_share, n_quiet, per_file, held_out_share, amplitude, instrument, lsp_prior, t1_table)
-    if amplitude != "kepler" or instrument or lsp_prior or t1_table != "dr3":
-        raise ValueError("--amplitude other than kepler, --instrument, --lsp-prior and --t1-table are for the DR4-like "
-                         "survey (--dr4-files)")
+                           shares, ogle_share, n_quiet, per_file, held_out_share, amplitude, instrument, lsp_prior, t1_table,
+                           noise_table)
+    if amplitude != "kepler" or instrument or lsp_prior or t1_table != "dr3" or noise_table:
+        raise ValueError("--amplitude other than kepler, --instrument, --lsp-prior, --t1-table and --noise-table are for "
+                         "the DR4-like survey (--dr4-files)")
     from ..observations.hdf5_files import gather_stars, read_lightcurves, write_clean
     from ..population_inference import exponent_fit as ef
     from ..population_inference.scaling_relations import LOG_TEFF_SUN
@@ -340,7 +344,7 @@ def rehearsal_survey(ctx, n_stars: int = 400, seed: int = 66, jitter: float = 1e
 
 def _dr4_survey(ctx, n_stars, seed, lsp_fraction, n_positions, large_amplitude_slope, spectra, lsp_donors, shares,
                 ogle_share, n_quiet, per_file, held_out_share, amplitude="kepler", instrument="",
-                lsp_prior="", t1_table="dr3") -> dict:
+                lsp_prior="", t1_table="dr3", noise_table="") -> dict:
     """``rehearsal-survey --dr4-files`` (module docstring): T1's survey as DR4 will serve it."""
     from ..observations.scan_law import ScanLaw
     from ..population_inference import exponent_fit as ef
@@ -368,10 +372,17 @@ def _dr4_survey(ctx, n_stars, seed, lsp_fraction, n_positions, large_amplitude_s
         config = ChallengeConfig.calibrated(n_stars=n_stars, population=pop, epoch_library=library, bands=(0,),
                                             drift_rms=0.0, drift_step_rms=0.0, error_jitter=0.0,
                                             drop_bad_epoch_rows=False, library_split=split)
+    if noise_table:                                  # the one noise model on the giants, in place of j and d(t)
+        from ..star_inference.noise_table import NoiseTable
+        config = replace(config, noise_table=NoiseTable.from_runs(
+            [_path(ctx, d) for d in noise_table.split(",") if d.strip()]))
     ch = draw_challenge(config, np.random.default_rng(seed + 1))
     rng = np.random.default_rng(seed + 2)
     sources, chrows, t = gaia_like_ids(ch.sources, ch.rows, ch.truth)
-    rows, j_true = planted_noise(chrows, sources, planted, rng)
+    if noise_table:
+        rows, j_true = chrows, np.full(len(sources["source_id"]), np.nan)
+    else:
+        rows, j_true = planted_noise(chrows, sources, planted, rng)
     out = ctx.output_dir
     out.mkdir(parents=True, exist_ok=True)
     src = {k: np.asarray(v) for k, v in sources.items()}
@@ -418,6 +429,7 @@ def _dr4_survey(ctx, n_stars, seed, lsp_fraction, n_positions, large_amplitude_s
     summary = {"truth": ef.truth_theta(pop.hyper, population=pop), "n_stars": n_stars, "seed": seed,
                "lsp_fraction": lsp_fraction, "large_amplitude_slope": large_amplitude_slope, "t1": True,
                "amplitude": amplitude, "instrument_file": instrument, "lsp_prior": lsp_prior, "t1_table": t1_table,
+               "noise_table": noise_table,
                "dr4_files": True, "spectra": spectra, "lsp_donors": lsp_donors, "shares": shares,
                "ogle_share": ogle_share, "n_quiet": int(q_gaia["source_id"].size),
                "batches": {"list": n_list, "quiet": n_quiet_batches},

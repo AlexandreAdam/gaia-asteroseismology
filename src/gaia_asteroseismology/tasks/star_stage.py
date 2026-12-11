@@ -18,7 +18,8 @@
 * ``--noise-table D --noise-drift R`` (2026-12-11; PLAN T1.35 (2) (c)): **the one noise model** in every star's
   likelihood, both methods: θ of the star's G bin from the per-star fit's stage directories D (comma separated, later
   bins replacing earlier: ``star_inference.noise_table``), around the drift of R, refused unless it is the one θ was
-  fitted around. Without it, the stage's noise is I's alone.
+  fitted around; ``--noise-drift none`` on a survey simulated under the table (the drift is θ's own, no curve to
+  remove). Without it, the stage's noise is I's alone.
 * ``star-stage --method npe-is --head H`` (audit F5, PLAN T1.19 (d)): NPE-IS, the NPE route, on the same slice and
   instrument. H is the one model's G-band head (template plus LSP, a portable ``model.eqx``: study 62's), loaded once a
   task. Stars go in batches of ``--batch``: each star's tokens are its G rows as the likelihood sees them
@@ -138,7 +139,7 @@ K_HAT_MAX = 0.7                                     # PSIS's threshold: above it
 
 def one_noise_model(ctx, noise_table: str, noise_drift: str):
     """(the table, the drift curve) of the one noise model for ``star-stage --noise-table --noise-drift``, or None
-    without a table; the drift must be the one the table's θ was fitted around."""
+    without a table; the drift must be the one the table's θ was fitted around, or ``none`` (a simulated survey)."""
     if not noise_table:
         if noise_drift:
             raise ValueError("--noise-drift without --noise-table")
@@ -146,8 +147,10 @@ def one_noise_model(ctx, noise_table: str, noise_drift: str):
     from ..star_inference.instrument_fit import InstrumentFit
     from ..star_inference.noise_table import NoiseTable
     if not noise_drift:
-        raise ValueError("--noise-table needs --noise-drift: the drift curve its θ was fitted around")
+        raise ValueError("--noise-table needs --noise-drift: the drift curve its θ was fitted around (or none)")
     table = NoiseTable.from_runs([_path(ctx, d) for d in noise_table.split(",") if d.strip()])
+    if noise_drift == "none":                  # a survey simulated under the table: its drift is θ's, none to remove
+        return table, None
     table.check_drift(noise_drift)
     curve = InstrumentFit.from_npz(_path(ctx, noise_drift)).drift_curve()
     if curve is None:

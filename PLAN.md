@@ -1783,9 +1783,16 @@ design document. Every remedy counts only if its rows of study 07 return to the 
           over `instrument_kernel.scale_nodes` (prior c Inv-Gamma(ν/2, ν/2), mean 1), so a giant noisier than its cell
           does not read its excess as signal. Checks: equal to `instrument_kernel.loglike` on a quiet star and to a
           dense covariance with a signal; the three paths agree on one star.
-        - [ ] (f) **The stream and the ladder plant v5**: the stream (v4) plants diagonal noise only, the ladder
+        - [x] (f) **The stream and the ladder plant v5**: the stream (v4) plants diagonal noise only, the ladder
           (`quiet_stars.py`) the stage's own form, so neither can show v5's bias; both draw from v5's covariance
-          (`noise_parts.simulate_v3` takes v5 θ), and network v2 trains on that stream.
+          (`noise_parts.simulate_v3` takes v5 θ), and network v2 trains on that stream. **Done 2026-12-11** (your
+          words: "Yes, start (f)"): `instrument_kernel.draw_noise` (the stage's own covariance, λ from its prior, the
+          drift as its random walk); `ChallengeConfig.noise_table` plants it in `draw_challenge` (G only; no jitter,
+          field offset or drift of the simulator's own), preset `calibrated_v5`, tokens' σ the white part at the bin;
+          `rehearsal-survey --noise-table` (the giants; the quiet stars keep the instrument's), read back by
+          `star-stage --noise-table D --noise-drift none`; `train-posterior --noise-table` (with `calibrated_v5`,
+          `--g-only`). Network v2's validation stage must be drawn the same way (its plan). Not planted: saturation
+          offsets (no generative model; v4's K_sat would give one).
         - [x] (c) **θ to a star**: a cell's θ to each giant, step-aware in G (θ is not smooth: ℓ_E ~100 d, 4 d at G
           12–12.9; κ_W doubles at G 13; ℓ_r at its 300 d bound), with the table's format fixed by (e). **Done
           2026-12-11** (your words: "Adopt v3, plan v4"): `star_inference.noise_table` (θ of the star's G bin from the
@@ -2429,6 +2436,7 @@ The *Forward constraints* section of [design/M1_core_objects.md](design/M1_core_
 | 2026-12-11 | T1.35: **one row per transit in the reader** (your words: "keep the one with the smaller error, since it means the CCD agreed"): DR4 gives some transits two rows (the same star, band and time, two transit ids; 20–38 % of giants at G 8–12, mostly before 2015-06-03; values within their errors), which v5 refused and the old noise counted twice; `cleaning.same_time` (reason 6) in `hdf5_files.read_lightcurves` for both layouts, so no clean file is rerun; `numax_profile`'s own copy removed; model book B1, docs/data_format.md. `numax-profile-v0` submitted (job 7665264, on fc61081). |
 | 2026-12-11 | T1.35 (2) (g): **the per-star fit v3 read** (`dr4-noise-v5-star-v3`, bins 6 and 9 from `-r1`; your words: "make a section in the book, detailing these improvements and what was responsible for them, compare with the previous version, and I want to see G vs lag, the held out variance"): DR4 book § sec:drb_v3_star (vtr01–02, table, numbers `vtr`; study 124 `noise-v5-star-v3-figures`, `noise_v3_attribution`). Better than v2 held out in every bin and right from 3 d on at every G; a no-go as written on (0)'s CCD check (2 of 19), the PIT (6 of 10 bins) and w (7 of 10); G 10.8–12 at 0.3–3 d still 1.06–1.21. Attribution at v2's θ: the periodic stars nothing there, the r > 3 cut half, the saturation column the rest and more (v2's terms had carried it); the refit brings back part of the day-scale excess: a covariance over a day the per-epoch f(r) cannot hold. |
 | 2026-12-11 | T1.35 (2) (c), (e′): **v3 adopted as the one noise model in the stage** (your words: "Adopt v3, plan v4"): `star_inference.noise_table` (θ by G bin from the per-star fit's runs, the drift checked), `star-stage --noise-table --noise-drift`, `numax-profile` on the table; the saturation column and the r > 3 cut in `evidence_pipeline.star_data` (`object_nuisance`); `dr4_inputs.NOISE["star-v3"]` CURRENT; model book B3. v4 (`dr4-noise-v5-star-v4`, 6f8b4d0) submitted, jobs 7665977–81. |
+| 2026-12-11 | T1.35 (2) (f): **the stream and the ladder plant the one noise model** (your words: "Yes, start (f)"): `instrument_kernel.draw_noise`, `ChallengeConfig.noise_table` and preset `calibrated_v5`, `rehearsal-survey --noise-table`, `train-posterior --noise-table`, `star-stage --noise-drift none`; model book B9. |
 
 ## Parking lot
 Ideas not yet scheduled:
