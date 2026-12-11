@@ -288,6 +288,17 @@ about 2\,mmag at $G\le13$; to be replaced by the empirical DR3/DR4 errors.
 \paragraph{S1, field-of-view offsets.} $o_{n,f}\sim\N(0,\sigma_o^2)$ for $f\in\{1,2\}$, per band: the two
 telescopes disagree by a constant.
 
+\paragraph{The fainter AF window's offset.} On the astrometric-field CCDs Gaia reads a window of pixels whose type
+and size are chosen on board from the star's estimated brightness; across $G\approx12.7$--$13.1$ the class switches
+from transit to transit, and transits read in the fainter class (DR4's \texttt{transit\_acq\_flags} bit~4) come out
+1.0--1.7\,ppt fainter. A star with rows in both classes gets, per band, the column
+\begin{equation}
+x_{j}=\mathbb{1}[w_j\ \text{fainter},\ b_j=b],\qquad \beta\sim\N(0,\sigma_w^2),\quad \sigma_w=10\,\text{ppt},
+\end{equation}
+broad against the step, so that it is in effect integrated flat (as in the calibration stars' fit); rows of unknown
+window are in neither class. Its size varies from star to star, so it is an object column although its cause is the
+instrument. Files without the window field (cleaned before 2026-12-10) are refused by the stage unless allowed.
+
 \paragraph{S2, blends.} A companion at separation $\rho$, position angle $\theta$ and flux ratio $q$
 enters the primary's window by a fraction that depends on the scan direction. For a Gaussian image of
 width $s=0.06''$ in a window of half sizes $(w_{\rm AL},w_{\rm AC})=(0.354'',1.062'')$,

@@ -28,6 +28,12 @@ Columns, evaluated at the rows (t_j, band b_j, field of view f_j, scan angle ψ_
   with A_IPD the DR3 ``ipd_gof_harmonic_amplitude``; τ₀ and κ are population hyperparameters (M5b).
 * **field-of-view offsets** (S1): 1[f_j = 2, b_j = b] for each band, a constant difference between
   the two telescopes, with a prior of a few mmag.
+* **the fainter AF window's offset** (2026-12-10, PLAN T1.35 (2)): 1[w_j fainter, b_j = b] for each band whose rows
+  are read in both AF window classes. Below G ≈ 13 a transit read in DR4's fainter AF window class (``transit_acq_flags``
+  bit 4, ``Epochs.window``) reads 1.0–1.7 ppt fainter; the class switches from transit to transit near G 13, so a
+  star's light curve steps between two levels. An instrument effect whose size varies from star to star, so a column
+  per star with a broad prior (``WINDOW_SCALE``, 10 ppt: flat against the step), as the quiet stars' fit integrates
+  it flat (``noise_star_fit`` v2). Rows of unknown window (−1) are in neither class.
 * **drift basis** (diagnostic only, off by default; the drift is an instrument-level input): a cosine
   series over the star's baseline, per band,
 
@@ -61,6 +67,8 @@ code                math        meaning
 ``blend_scale``     τ           prior standard deviation of a harmonic coefficient
 ``ipd_amplitude``   A_IPD       DR3 ipd_gof_harmonic_amplitude of the star
 ``fov_scale``       —           prior standard deviation of a FoV offset [relative flux]
+``window``          w_j         row j's AF window field (``transit_acq_flags`` bits 4–6; −1 unknown)
+``WINDOW_SCALE``    —           prior standard deviation of the fainter window's offset [relative flux]
 ``n_drift``         M           cosine terms of the drift basis, per band
 ``drift_scale``     —           prior rms of the drift [relative flux]
 ``chi2``            Δχ²         the harmonic columns' generalized least-squares gain (``scan_dependence``)
@@ -152,6 +160,32 @@ def fov_offsets(band, fov, fov_scale: float = 2e-3) -> Columns:
     if not cols:
         return Columns.empty(band.size)
     return Columns(np.column_stack(cols), np.full(len(cols), fov_scale**2), tuple(names))
+
+
+WINDOW_SCALE = 1e-2          # the fainter AF window's offset prior: 10 ppt, broad against its 1.0–1.7 ppt step
+
+
+def fainter_window(window) -> np.ndarray:
+    """Whether each row was read in the fainter AF window class: bit 4 of ``transit_acq_flags``, the lowest bit of the
+    window field (−1, unknown, is not)."""
+    w = np.asarray(window, np.int64)
+    return (w >= 0) & ((w & 1) == 1)
+
+
+def window_offsets(band, window, window_scale: float = WINDOW_SCALE) -> Columns:
+    """1[w_j fainter, b_j = b] per band whose known rows are in both classes: the fainter AF window's offset."""
+    band = np.asarray(band, np.int64)
+    w = np.asarray(window, np.int64)
+    faint, known = fainter_window(w), w >= 0
+    cols, names = [], []
+    for b in np.unique(band):
+        sel = faint & (band == b)
+        if sel.any() and (known & ~faint & (band == b)).any():
+            cols.append(sel.astype(float))
+            names.append(f"window_band{b}")
+    if not cols:
+        return Columns.empty(band.size)
+    return Columns(np.column_stack(cols), np.full(len(cols), window_scale**2), tuple(names))
 
 
 def drift_basis(t, band, n_drift: int = 8, drift_scale: float = 1e-3) -> Columns:

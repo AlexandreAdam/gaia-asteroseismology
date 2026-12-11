@@ -191,6 +191,30 @@ A100-s and 20 × 5 min of setup, rung 1 on a fraction). On ceph: ~1.5 GB of clea
 draw stored (~4 096 × 7 floats a star, ~0.2 GB in all), ``stars.h5`` twice. Thermometer v2's summary must exist when
 the pilot starts.
 
+**Run ``dr4-clean-window-v0``: the list cleaned again with the AF window field** (2026-12-10, Alexandre: "Add the
+window column to the giants' likelihood", then "Yes, plan it"; register A10; DR4 book ``sec:drb_g13``). Near G ≈ 13 DR4
+reads a star in two AF window classes, and transits in the fainter one (``transit_acq_flags`` bit 4) read 1.0–1.7 ppt
+fainter. The giants' likelihood now integrates that offset as a flat column, from each row's ``af_window``; the clean
+files made before 2026-12-10 (``dr4-npe-pilot-v0``'s, every pilot since) lack it, and ``star-stage`` refuses them. This
+run makes the list's clean files again with the reader that keeps it, as ``dr4-quiet-window-v1`` did for the quiet stars
+(passed: ``with_window`` equal to ``stars``). The pilot is not redrawn here: which pilot a next per-star run reads from
+these files is its own decision.
+
+   ==========  ===============  ===================================================================================
+   stage       task             what it does
+   ==========  ===============  ===================================================================================
+   clean-list  epochs-to-clean  the list's 256 raw batches (``dr4-mirror-v0/extract/list``), 6 a task, as clean files
+                                with ``af_window``: 43 genx tasks, 1 core, 8 GB, 1 h (the campaign's split and
+                                resources, done in each earlier clean-list at these settings)
+   ==========  ===============  ===================================================================================
+
+1 job, 43 tasks; worst 43 CPU-hours, expected ~15 (the earlier clean-lists took 15–40 min a task); all 43 at once,
+~1 h of wall time. On ceph: 512 files in one directory (a clean file and a summary per batch, ~1.5 GB, as
+``dr4-npe-pilot-v0``'s). **Read** (fixed before the data): each fetched clean file carries ``af_window`` on every row
+(``tasks.pipeline.refuse_no_window`` passes) and its summary's stars match ``dr4-npe-pilot-v0``'s for the same batch; the common windows' version is the current one;
+on a few clean files, bit 4's share by G rises from ~0 at G 12.7 to ~0.9 at G 13.1. Then ``dr4_inputs.CURRENT["clean"]``
+moves to ``CLEAN["window-v0"]`` (the runs on the old files frozen first).
+
 **On ceph** (under the project folder): the raw batches ~45 MB each (study 82: 1000 for 10⁶ stars, ~45 GB; 300
 quiet, ~14 GB); clean-list ~2000 files (a clean file of ~6 MB and a summary per batch, one directory: under 10⁴),
 clean-quiet ~600; the quiet stars' input ~2 GB; the dust priors 17 files; the pilot ~15 MB; 100 stage shards and
@@ -214,6 +238,8 @@ Usage (Alexandre; ``GAIA_SEISMO_ROOT`` the project folder on ceph, as for study 
     gaia-seismo-jobs submit dr4-bright-grid-v1 --context --resources          # after dr4-thermometer-v2's summary
     DR4_CAMPAIGN_STEP=npe-pilot gaia-seismo-jobs plan studies/83_dr4_campaign.py --machine rusty  # the network's pilot
     gaia-seismo-jobs submit dr4-npe-pilot-v0 --context --resources            # after the widened windows are on rusty
+    DR4_CAMPAIGN_STEP=clean-window gaia-seismo-jobs plan studies/83_dr4_campaign.py --machine rusty  # af_window
+    gaia-seismo-jobs submit dr4-clean-window-v0 --context --resources
     DR4_CAMPAIGN_STEP=rvsxp-cut gaia-seismo-jobs plan studies/83_dr4_campaign.py --machine rusty  # RVS/XP labels
     gaia-seismo-jobs submit dr4-rvsxp-labels-v0 --context --resources
     DR4_CAMPAIGN_STEP=bright gaia-seismo-jobs plan studies/83_dr4_campaign.py --machine rusty  # after instrument and
@@ -289,6 +315,7 @@ BRIGHT_V1 = "dr4-bright-grid-v1"
 # arm on the same stars once built
 NPE_PILOT = "dr4-npe-pilot-v0"
 NPE_PILOT_TASKS = 20          # ≤ 900 stars, 45 a task: ~5 min of setup and compilation, ~10 A100-s a star (study 87)
+CLEAN_WINDOW = "dr4-clean-window-v0"   # the list cleaned again with each row's AF window field (2026-12-10, A10)
 # the instrument fitted again (2026-12-03, Alexandre): r1 ran without the star-excess model, so a few hundred stars
 # that are not quiet set 176 pixels' jitter (study 108's catalogue), and its G bin 10.5–11.5 mixed the window-and-gating
 # feature at G 10.8–11.6 into one colour bin's jitter. The refit is the bright run's first stage, so that Slurm starts
@@ -460,6 +487,20 @@ def npe_pilot(local: bool = False) -> Run:
               resources=res("merge"), depends_on=("rung1",)),
     ), description="Study 83, the network's pilot: the list cleaned with the widened windows, the pilot, unguided "
                    "NPE-IS on every pilot star and rung 1")
+
+
+def clean_window(local: bool = False, counts: dict | None = None) -> Run:
+    """The list cleaned again with each row's AF window field (``CLEAN_WINDOW``; DR4_CAMPAIGN_STEP=clean-window;
+    2026-12-10; register A10): the campaign's ``clean-list`` stage alone, on the reader that keeps ``af_window``."""
+    src = INPUTS[SOURCE]
+    k = counts or batch_counts()
+    per_task = 1 if local else src["per_task"]
+    return Run(CLEAN_WINDOW, (
+        Stage("clean-list", "epochs-to-clean", {"batches": f"{src['epochs']}/list", "sources": src["precut"],
+                                                "scan_law": src["scan_law"], "per_task": per_task,
+                                                "n_batches": k["list"]},
+              count=math.ceil(k["list"] / per_task), resources={} if local else RES["clean"]),
+    ), description="Study 83: the list cleaned again with DR4's AF window field on every epoch (register A10)")
 
 
 def thermometer_stage(precut: str, src: dict, res, metallicity: str = f"{NAME}/metallicity/summary.json") -> Stage:
@@ -673,6 +714,8 @@ def run(local: bool = False, root: str = "", counts: dict | None = None, source:
         return thermometer_v3()
     if step == "thermometer":
         return thermometer_run()
+    if step == "clean-window":
+        return clean_window()
     if step == "rvsxp-cut":
         return rvsxp_cut()
     source = source or ("archive" if local else SOURCE)

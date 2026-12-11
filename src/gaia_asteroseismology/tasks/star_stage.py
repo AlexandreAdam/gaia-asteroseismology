@@ -100,7 +100,7 @@ from pathlib import Path
 
 import numpy as np
 
-from .pipeline import refuse_neutral_on_real_data, star_slice
+from .pipeline import refuse_neutral_on_real_data, refuse_no_window, star_slice
 from .registry import task
 
 
@@ -373,11 +373,13 @@ def star_stage(ctx, lightcurves: str = "", instrument: str = "", method: str = "
                splits: int = 0, head: str = "", thermometer: str = "", batch: int = 64, head_draws: int = 512,
                head_steps: int = 32, is_draws: int = 4096, k_hat_max: float = K_HAT_MAX, seed: int = 0,
                fallback_from: str = "", blend_prior: str = "fixed", population: str = "", prior: str = "",
-               star_minutes: float = 0.0, null_population: bool = False):
+               star_minutes: float = 0.0, null_population: bool = False, allow_no_window: bool = False):
     """The stage of the module docstring for this index's slice of stars. ``prior``: the interim prior's version, required
     (``stars.seismic_prior``: its x, u and Q supports and its LSP prior, the edge tied to ν_c included), which a
     network's NPE-IS must share with its training (``train-posterior --prior``). ``star_minutes`` > 0: the grid's
-    budget for a whole star (``star_stage.analyse``'s ``star_seconds``), beside ``max_minutes``' per grid."""
+    budget for a whole star (``star_stage.analyse``'s ``star_seconds``), beside ``max_minutes``' per grid. DR4 files
+    must carry each row's AF window field (the fainter window's offset is a likelihood column), unless
+    ``allow_no_window`` (``pipeline.refuse_no_window``)."""
     from ..observations.hdf5_files import read_lightcurves
     from ..star_inference import star_stage as ss
     from ..star_inference.evidence_pipeline import star_data
@@ -417,6 +419,8 @@ def star_stage(ctx, lightcurves: str = "", instrument: str = "", method: str = "
     else:
         stars = star_slice(ctx.index, ctx.count, n_stars_in(path))
         files = [path]
+    for f in files:
+        refuse_no_window(f, allow_no_window)
     if instrument:
         fitted = InstrumentFit.from_npz(_path(ctx, instrument))
     else:

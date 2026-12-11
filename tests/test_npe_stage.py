@@ -121,8 +121,10 @@ def test_npe_is_refuses_what_it_cannot_run(survey, tmp_path, monkeypatch):
     real.write_bytes(path.read_bytes())
     with h5py.File(real, "a") as f:
         f.attrs["gaia_release"] = "DR4"
-    with pytest.raises(ValueError, match="--thermometer"):
+    with pytest.raises(ValueError, match="AF window"):                 # A10: DR4 epochs without af_window
         _run((real, survey[1]), tmp_path, monkeypatch, allow_neutral_instrument=True)
+    with pytest.raises(ValueError, match="--thermometer"):
+        _run((real, survey[1]), tmp_path, monkeypatch, allow_neutral_instrument=True, allow_no_window=True)
 
 
 def test_a_shard_begun_before_the_draws_takes_new_stars(tmp_path):

@@ -448,6 +448,7 @@ def _quiet_stars(ctx, epochs, flags, sources, instrument, lo, hi, max_colour, mi
     fainter AF window class, ``transit_acq_flags`` bit 4; the epochs file must carry ``window``)."""
     from ..observations.common_dimming import KEPT, in_common_windows
     from ..star_inference.instrument_fit import InstrumentFit
+    from ..star_inference.object_nuisance import fainter_window
     with np.load(_path(ctx, epochs), allow_pickle=False) as f:
         rows = quiet_rows(f, _path(ctx, flags), _path(ctx, sources), lo, hi, max_colour, min_colour, evolved_margin,
                           hold_out_sky)
@@ -477,7 +478,7 @@ def _quiet_stars(ctx, epochs, flags, sources, instrument, lo, hi, max_colour, mi
             yy = y[k][mk][o] - (drift(tt, np.zeros(tt.size, int)) if drift is not None else 0.0)
             rec = {"t": tt, "y": yy, "sigma": ss, "fov": ff, "source_id": int(sid[k])}
             if window_column:
-                rec["window"] = ((np.asarray(win[k])[mk][o].astype(int) & 1) > 0).astype(np.int8)   # bit 4
+                rec["window"] = fainter_window(np.asarray(win[k])[mk][o]).astype(np.int8)   # bit 4; −1 neither
             stars.append(rec)
         out[h] = stars
     return out

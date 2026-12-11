@@ -12,7 +12,8 @@ p(θ | k, s_i) given by ``priors(s_i)``, the step computes for each class k the 
 
 with D the instrument's noise (an input, ``InstrumentModel``) and X the star's object-level columns
 (``object_nuisance.standard_nuisance``: band offsets, FoV offsets, blend harmonics when the scan angle
-is known). Before the columns, each band is centred on its reference flux (the error-weighted median),
+is known; and, where a DR4 star's epochs carry the AF window field and it has both classes, the fainter window's
+offset, ``object_nuisance.window_offsets``). Before the columns, each band is centred on its reference flux (the error-weighted median),
 which the band-offset columns then marginalise.
 
 The priors are an input (design D6): ``priors`` maps a ``Source`` to (``SolarLikePrior``,
@@ -58,7 +59,7 @@ from .class_priors import one_mode_cells, solar_like_cells
 from .instrument_model import InstrumentModel
 from .likelihood_grid import LikelihoodGrid
 from .noise_models import StarNoise
-from .object_nuisance import band_offsets, fov_offsets, standard_nuisance
+from .object_nuisance import band_offsets, fov_offsets, standard_nuisance, window_offsets
 from .star_likelihood import BlendMixture, StarData
 
 
@@ -115,6 +116,8 @@ def star_data(lc: LightCurve, source: Source | None = None, instrument: Instrume
         cols = band_offsets(band) + fov_offsets(band, np.asarray(fov), fov_scale)
     else:
         cols = band_offsets(band)
+    if lc.epochs.window is not None:            # the fainter AF window's offset (G ≈ 13; ``object_nuisance``)
+        cols = cols + window_offsets(band, lc.epochs.window)
     return StarData(t, band, y, sigma, cols.X, cols.prior_var,
                     noise=StarNoise() if noise is None else noise,
                     instrument=InstrumentModel() if instrument is None else instrument, blend=mixture, epochs=epochs)

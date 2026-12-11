@@ -12,7 +12,8 @@ For one star, the epochs are the ordered field-of-view (FoV) transit times
 
 each with the FoV that observed it (preceding = 1, following = 2) and, optionally, the scan
 position angle ψ_i of the scan direction at the source. ψ is needed for scan-angle systematics,
-which scale as cos 2ψ and sin 2ψ. The baseline is T = t_n − t₁.
+which scale as cos 2ψ and sin 2ψ. The baseline is T = t_n − t₁. Real DR4 epochs may also carry the
+AF window field w_i, whose fainter class (bit 4) reads ~1–2 ppt fainter near G 13 (``object_nuisance``).
 
 Randomness
 ----------
@@ -28,6 +29,7 @@ code          math      meaning
 ``t``         t_i       transit time [TCB days since 2010.0]
 ``fov``       —         field of view of each transit: 1 or 2, −1 if unknown
 ``psi``       ψ_i       scan position angle [rad], east of ecliptic north
+``window``    w_i       the AF window field (DR4 ``transit_acq_flags`` bits 4–6), −1 if unknown; optional
 ``n``         n         number of epochs
 ``T``         T         baseline t_n − t₁ [d]
 ``position``  û         a ``Source``, or the ecliptic unit vector of the star
@@ -62,6 +64,7 @@ class Epochs:
     t: np.ndarray
     fov: np.ndarray | None = None
     psi: np.ndarray | None = None
+    window: np.ndarray | None = None
 
     def __post_init__(self):
         t = _read_only(self.t, np.float64)
@@ -84,6 +87,11 @@ class Epochs:
             if psi.shape != t.shape:
                 raise ValueError(f"psi has shape {psi.shape}, expected {t.shape}")
             object.__setattr__(self, "psi", psi)
+        if self.window is not None:
+            window = _read_only(self.window, np.int8)
+            if window.shape != t.shape:
+                raise ValueError(f"window has shape {window.shape}, expected {t.shape}")
+            object.__setattr__(self, "window", window)
 
     @property
     def n(self) -> int:

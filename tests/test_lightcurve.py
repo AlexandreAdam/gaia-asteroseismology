@@ -147,3 +147,21 @@ def test_without_flags():
     assert lc.without_flags(0b01).n == lc.n - 2
     # flagged rows are still in the original: nothing is deleted
     assert np.count_nonzero(lc.flag) == 3
+
+
+def test_the_af_window_follows_the_rows():
+    """``Epochs.window`` (DR4's AF window field per row) survives sorting, band selection and the unit change, and a
+    set of light curves keeps it."""
+    from dataclasses import replace
+
+    from gaia_asteroseismology.observations.lightcurve import LightCurve
+    from gaia_asteroseismology.observations.lightcurve_set import LightCurveSet
+    lc = LightCurve.from_arrays(5, [3.0, 1.0, 2.0, 4.0], [100.0, 101.0, 99.0, 100.0], [1.0] * 4, band=[0, 1, 0, 0],
+                                window=[1, 0, 0, -1], transit_id=[0, 1, 2, 3])
+    assert lc.epochs.window.tolist() == [0, 0, 1, -1]
+    assert lc.in_band("G").epochs.window.tolist() == [0, 1, -1]
+    assert lc.to("relative_flux").epochs.window.tolist() == [0, 0, 1, -1]
+    s = LightCurveSet.from_lightcurves([lc, replace(lc.in_band("G"), source_id=7)])
+    assert s[1].epochs.window.tolist() == [0, 1, -1] and s.take([1, 0])[1].epochs.window.tolist() == [0, 0, 1, -1]
+    plain = LightCurve.from_arrays(6, [1.0, 2.0], [1.0, 1.0], [0.1, 0.1])
+    assert plain.epochs.window is None and LightCurveSet.from_lightcurves([lc, plain]).window is None

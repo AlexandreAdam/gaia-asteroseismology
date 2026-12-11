@@ -143,6 +143,18 @@ def test_dr4_rows_keep_the_af_window_class_and_dr3_rows_have_none(tmp_path):
     path = ge.write_exchange_file(tmp_path / "x.h5", src, rows, release="DR4", allow_no_scan_angle=True)
     lcf = read_lightcurves(path)
     assert sorted(np.asarray(lcf.extra_columns["af_window"]).tolist()) == sorted(rows["af_window"].tolist())
+    lcs = lcf.lightcurves                                                 # each star's epochs carry it, row by row
+    for k in range(len(lcs)):
+        assert np.array_equal(lcs[k].epochs.window, np.asarray(lcf.extra_columns["af_window"])[lcs.rows(k)])
+    assert lcs.take([1, 0]).window is not None and lcs.to("relative_flux")[0].epochs.window is not None
+    from gaia_asteroseismology.observations.hdf5_files import gather_stars, write_clean
+    picked = gather_stars([(path, [3, 1])])                               # the pilot's copy keeps each row's window
+    aw = np.asarray(picked.extra_columns["af_window"])
+    for k, j in enumerate((3, 1)):
+        assert np.array_equal(aw[picked.lightcurves.rows(k)], lcs[j].epochs.window)
+    write_clean(tmp_path / "p.h5", picked, producer="test")
+    from gaia_asteroseismology.tasks.pipeline import refuse_no_window
+    refuse_no_window(tmp_path / "p.h5")                                   # the stage takes it
     n = 3
     dr3 = {"source_id": np.arange(n), "transit_id": np.zeros(n, np.int64), "g_transit_time": np.arange(n, dtype=float),
            "g_transit_flux": np.full(n, 100.0), "g_transit_flux_error": np.full(n, 1.0)}
@@ -150,3 +162,18 @@ def test_dr4_rows_keep_the_af_window_class_and_dr3_rows_have_none(tmp_path):
         dr3[f"{b}_obs_time"], dr3[f"{b}_flux"], dr3[f"{b}_flux_error"] = (np.arange(n, dtype=float),
                                                                        np.full(n, 100.0), np.full(n, 1.0))
     assert "af_window" not in ge.epoch_rows(dr3, "DR3")
+
+
+def test_the_stage_refuses_dr4_files_without_the_af_window(tmp_path):
+    """``pipeline.refuse_no_window``: DR4 epochs without each row's AF window field (cleaned before 2026-12-10) are
+    refused unless allowed; with it, or for DR3 or simulated files, nothing is raised."""
+    from gaia_asteroseismology.tasks.pipeline import refuse_no_window
+    rows = ge.epoch_rows(dr4_cols(), "DR4")
+    src = {"source_id": np.arange(4), "ra": np.zeros(4), "dec": np.zeros(4)}
+    good = ge.write_exchange_file(tmp_path / "w.h5", src, rows, release="DR4", allow_no_scan_angle=True)
+    old = ge.write_exchange_file(tmp_path / "o.h5", src, {k: v for k, v in rows.items() if k != "af_window"},
+                                 release="DR4", allow_no_scan_angle=True)
+    refuse_no_window(good)
+    with pytest.raises(ValueError, match="AF window"):
+        refuse_no_window(old)
+    refuse_no_window(old, allow=True)

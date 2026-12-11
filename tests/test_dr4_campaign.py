@@ -303,3 +303,21 @@ def test_the_thermometer_runs_again_without_gspphot_as_its_own_run(monkeypatch):
     monkeypatch.delenv("DR4_CAMPAIGN_STEP")
     campaign = s83.run()
     assert campaign.stage("thermometer").config == {**th.config, "metallicity": "dr4-campaign-v0/metallicity/summary.json"} and campaign.stage("thermometer").depends_on == ("metallicity",)
+
+
+def test_the_window_reclean_repeats_the_campaigns_clean_list(monkeypatch):
+    """DR4_CAMPAIGN_STEP=clean-window (2026-12-10, register A10): the list's clean files made again with the reader that
+    keeps af_window, as the network pilot's clean-list (same batches, sources, scan law, split, resources), alone."""
+    s83 = study("83_dr4_campaign")
+    monkeypatch.setenv("DR4_CAMPAIGN_STEP", "clean-window")
+    run = s83.run()
+    assert run.name == s83.CLEAN_WINDOW == "dr4-clean-window-v0" and [s.name for s in run.stages] == ["clean-list"]
+    old = s83.npe_pilot().stage("clean-list")
+    new = run.stage("clean-list")
+    assert new.config == old.config and new.count == old.count == 43 and new.resources == old.resources
+    assert new.resources["partition"] == "genx" and new.resources["cpus_per_task"] == 1
+    import dr4_inputs
+    assert dr4_inputs.CLEAN["window-v0"] == f"{s83.CLEAN_WINDOW}/clean-list"
+    assert dr4_inputs.CURRENT["clean"] == dr4_inputs.CLEAN["npe-pilot-v0"]     # moves only once the read passes
+    from gaia_asteroseismology.tasks import validate_run
+    validate_run(run)

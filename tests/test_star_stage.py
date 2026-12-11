@@ -99,6 +99,9 @@ def test_real_epochs_need_a_fitted_instrument(files, tmp_path):
     with h5py.File(real, "a") as h5:
         h5.attrs["gaia_release"] = "DR4"                              # the schema's value (file_schema)
     run = Run("t", (Stage("stars", "star-stage", {"lightcurves": str(real), **TINY}),))
+    with pytest.raises(ValueError, match="A10"):                       # DR4 without the AF window field: refused
+        run_index(run, "stars", 0, tmp_path, force=True)
+    run = Run("t", (Stage("stars", "star-stage", {"lightcurves": str(real), "allow_no_window": True, **TINY}),))
     with pytest.raises(ValueError, match="F1"):
         run_index(run, "stars", 0, tmp_path, force=True)
 

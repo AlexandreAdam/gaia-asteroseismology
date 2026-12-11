@@ -121,7 +121,7 @@ class LightCurve:
     # ------------------------------------------------------------ construction
     @classmethod
     def from_arrays(cls, source_id, t, value, error, band=Band.G, unit=Unit.gaia_flux, *,
-                    fov=None, psi=None, transit_id=None, flag=None, system=GAIA_DR3, f_ref=None):
+                    fov=None, psi=None, transit_id=None, flag=None, system=GAIA_DR3, f_ref=None, window=None):
         """Build from plain arrays; ``band`` may be one band for all rows. Rows are sorted by t."""
         t = np.asarray(t, dtype=float)
         n = t.size
@@ -131,7 +131,7 @@ class LightCurve:
         def take(a):
             return None if a is None else np.asarray(a)[order]
 
-        return cls(source_id, Epochs(t[order], take(fov), take(psi)), take(value), take(error),
+        return cls(source_id, Epochs(t[order], take(fov), take(psi), take(window)), take(value), take(error),
                    take(band), unit, system, f_ref or {}, take(transit_id), take(flag))
 
     # ------------------------------------------------------------ queries
@@ -159,7 +159,8 @@ class LightCurve:
     # ------------------------------------------------------------ selections
     def _rows(self, keep: np.ndarray) -> LightCurve:
         ep = self.epochs
-        epochs = Epochs(ep.t[keep], ep.fov[keep], None if ep.psi is None else ep.psi[keep])
+        epochs = Epochs(ep.t[keep], ep.fov[keep], None if ep.psi is None else ep.psi[keep],
+                        None if ep.window is None else ep.window[keep])
         return replace(self, epochs=epochs, value=self.value[keep], error=self.error[keep],
                        band=self.band[keep], transit_id=self.transit_id[keep],
                        flag=self.flag[keep], f_ref=dict(self.f_ref))

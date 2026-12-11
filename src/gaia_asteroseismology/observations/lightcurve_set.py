@@ -75,7 +75,7 @@ class LightCurveSet:
 
     def __init__(self, source_id, start, count, columns: dict, unit, *,
                  system: PhotometricSystem = GAIA_DR3, f_ref=None, original_index=None,
-                 has_scan_angle: bool = False):
+                 has_scan_angle: bool = False, window=None):
         self.unit = Unit(unit)
         self.system = system
         self.has_scan_angle = bool(has_scan_angle)
@@ -112,6 +112,9 @@ class LightCurveSet:
         self.original_index = _read_only(
             np.arange(n_src) if original_index is None else original_index, np.int64)
         self._row_of_id = {int(s): j for j, s in enumerate(self.source_id)}
+        self.window = None if window is None else _read_only(window, np.int8)   # the AF window field per row (DR4)
+        if self.window is not None and self.window.shape != (n_obs,):
+            raise ValueError(f"window has shape {self.window.shape}, expected ({n_obs},)")
 
     # ------------------------------------------------------------ construction
     @classmethod
@@ -128,6 +131,7 @@ class LightCurveSet:
         count = np.array([lc.n for lc in lcs])
         start = np.concatenate([[0], np.cumsum(count)[:-1]])
         has_psi = all(lc.epochs.has_scan_angle for lc in lcs)
+        has_window = all(lc.epochs.window is not None for lc in lcs)
         cols = dict(
             time=np.concatenate([lc.t for lc in lcs]),
             value=np.concatenate([lc.value for lc in lcs]),
@@ -143,7 +147,8 @@ class LightCurveSet:
             for b, v in lc.f_ref.items():
                 f_ref[j, int(b)] = v
         return cls([lc.source_id for lc in lcs], start, count, cols, unit, system=system,
-                   f_ref=f_ref, has_scan_angle=has_psi)
+                   f_ref=f_ref, has_scan_angle=has_psi,
+                   window=np.concatenate([lc.epochs.window for lc in lcs]) if has_window else None)
 
     # ------------------------------------------------------------ access
     def __len__(self) -> int:
@@ -164,7 +169,8 @@ class LightCurveSet:
         j = j % len(self)
         r = self.rows(j)
         f_ref = {Band(b): v for b, v in enumerate(self.f_ref[j]) if np.isfinite(v)}
-        epochs = Epochs(self.time[r], self.fov[r], self.psi[r] if self.has_scan_angle else None)
+        epochs = Epochs(self.time[r], self.fov[r], self.psi[r] if self.has_scan_angle else None,
+                        None if self.window is None else self.window[r])
         return LightCurve(int(self.source_id[j]), epochs, self.value[r], self.error[r],
                           self.band[r], self.unit, self.system, f_ref, self.transit_id[r],
                           self.flag[r])
@@ -190,7 +196,8 @@ class LightCurveSet:
                              {c: getattr(self, c)[rows] for c in COLUMNS}, self.unit,
                              system=self.system, f_ref=self.f_ref[order],
                              original_index=self.original_index[order],
-                             has_scan_angle=self.has_scan_angle)
+                             has_scan_angle=self.has_scan_angle,
+                             window=None if self.window is None else self.window[rows])
 
     def sorted_by_length(self) -> LightCurveSet:
         """Stars ordered by number of rows (stable), so batches are tight."""
@@ -220,7 +227,7 @@ class LightCurveSet:
         return LightCurveSet(self.source_id, self.start, self.count, cols, unit,
                              system=self.system, f_ref=f_ref,
                              original_index=self.original_index,
-                             has_scan_angle=self.has_scan_angle)
+                             has_scan_angle=self.has_scan_angle, window=self.window)
 
     # ------------------------------------------------------------ batches
     def batch(self, j0: int, j1: int, multiple: int = PAD_MULTIPLE) -> Batch:

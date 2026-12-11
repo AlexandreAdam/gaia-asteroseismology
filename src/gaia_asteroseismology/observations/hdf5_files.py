@@ -215,10 +215,10 @@ def read_lightcurves(path, *, stars: slice | None = None, unit=None) -> LightCur
 def _build(src: Mapping, rows: Mapping, start, count, attrs, cleaning, has_psi) -> LightCurveFile:
     n = len(src["source_id"])
     columns = {c: rows[c] for c in _ROW_COLUMNS if c != "source_id"}
+    extra = {k: v for k, v in rows.items() if k not in _ROW_COLUMNS and k != "raw_row"}
     lcs = LightCurveSet(src["source_id"], start, count, columns, attrs["unit"],
                         system=_system(attrs["photometric_system"]), f_ref=_f_ref(src, n),
-                        has_scan_angle=has_psi)
-    extra = {k: v for k, v in rows.items() if k not in _ROW_COLUMNS and k != "raw_row"}
+                        has_scan_angle=has_psi, window=extra.get("af_window"))   # DR4: each row's AF window
     return LightCurveFile(lcs, _sources_from_columns(src), cleaning, attrs, extra)
 
 
@@ -344,8 +344,11 @@ def common_windows_of(path) -> str:
 def gather_stars(picks: Sequence[tuple]) -> LightCurveFile:
     """Stars from several clean-layout files as one ``LightCurveFile``: ``picks`` is a sequence of (path, star indices
     in that file). The files' release and photometric system must agree; the clean-up record keeps each row's
-    ``raw_row`` and names the files (``source_file``; ``source_sha256`` empty: there is no single source)."""
+    ``raw_row`` and names the files (``source_file``; ``source_sha256`` empty: there is no single source). The rows'
+    extra columns (DR4's ``af_window``, …) follow their rows when every file has them (register A10: a pilot drawn
+    without its rows' window would be refused by the stage)."""
     lcs, sources, raw, names, release = [], [], [], [], None
+    extra, keys = {}, None
     for path, indices in picks:
         indices = [int(j) for j in indices]
         if not indices:
@@ -357,16 +360,21 @@ def gather_stars(picks: Sequence[tuple]) -> LightCurveFile:
             raise ValueError(f"{path}: gaia_release {rel!r}, the others {release!r}")
         release = rel
         names.append(Path(path).name)
+        keys = set(lcf.extra_columns) if keys is None else keys & set(lcf.extra_columns)
         for j in indices:
+            rows = lcf.lightcurves.rows(j)
             lcs.append(lcf.lightcurves[j])
             sources.append(lcf.sources[j])
-            raw.append(np.asarray(lcf.cleaning.raw_row)[lcf.lightcurves.rows(j)])
+            raw.append(np.asarray(lcf.cleaning.raw_row)[rows])
+            for k, v in lcf.extra_columns.items():
+                extra.setdefault(k, []).append(np.asarray(v)[rows])
     if not lcs:
         raise ValueError("no star picked")
+    extra = {k: np.concatenate(extra[k]) for k in sorted(keys or ())}
     record = CleaningRecord(",".join(names), "", np.concatenate(raw).astype(np.int64), np.zeros(0, np.int64),
                             np.zeros(0, np.uint8), np.zeros(0, np.int64))
     attrs = {} if release is None else {"gaia_release": release}
-    return LightCurveFile(LightCurveSet.from_lightcurves(lcs), tuple(sources), record, attrs, {})
+    return LightCurveFile(LightCurveSet.from_lightcurves(lcs), tuple(sources), record, attrs, extra)
 
 
 # ---------------------------------------------------------------- truth and estimates

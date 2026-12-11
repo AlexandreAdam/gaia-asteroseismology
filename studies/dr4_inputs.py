@@ -46,6 +46,8 @@ HEADS = {                              # the networks
 }
 CLEAN = {                              # the cleaned light curves
     "npe-pilot-v0": ref("dr4-npe-pilot-v0", "clean-list"),   # the widened common windows (register C7)
+    "window-v0": ref("dr4-clean-window-v0", "clean-list"),   # + each row's AF window field (A10; 2026-12-10;
+                                                             # CURRENT once its read passes)
 }
 QUALITY = {                            # the per-star quality flags (stars.quality_flags; study 129)
     "t1-v0": ref("dr4-quality-flags-v0", "flags/quality.npz"),   # no colour, A0 unconstrained, blends (2026-12-06);

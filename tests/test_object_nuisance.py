@@ -136,3 +136,20 @@ def test_scan_dependence_is_chi2_without_a_blend_and_finds_one():
     assert 0.02 < np.mean(p < 0.05) < 0.09 and abs(np.mean(p) - 0.5) < 0.05
     out = scan_dependence(L @ rng.standard_normal(n) + 1e-3 * np.cos(2 * (psi - 0.7)), S, psi, fov)
     assert out["p"] < 1e-6 and out["dof"] == 8 and 0.5e-3 < out["amplitude"][0] < 2e-3
+
+
+def test_window_offsets_need_both_classes_per_band():
+    """The fainter AF window's column (bit 4 of the window field) per band with rows in both classes; unknown (−1)
+    rows are in neither; its prior is ``WINDOW_SCALE``."""
+    from gaia_asteroseismology.star_inference.object_nuisance import (
+        WINDOW_SCALE,
+        fainter_window,
+        window_offsets,
+    )
+    band = np.array([0, 0, 0, 0, 1, 1, 1])
+    window = np.array([0, 1, 3, -1, 1, 1, -1])          # band 1: fainter or unknown only, so no column
+    assert fainter_window(window).tolist() == [False, True, True, False, True, True, False]
+    cols = window_offsets(band, window)
+    assert cols.names == ("window_band0",) and cols.X[:, 0].tolist() == [0, 1, 1, 0, 0, 0, 0]
+    assert cols.prior_var.tolist() == [WINDOW_SCALE ** 2]
+    assert window_offsets(band, np.zeros(7, int)).X.shape == (7, 0)

@@ -100,3 +100,21 @@ def test_worker_processes_give_the_same_evidences():
     two = evidence_table(analyse_set(lcs, srcs, PopulationPriors(), grid=COARSE, workers=2))
     for k in ("log_z_constant", "log_z_mode", "log_z_solar_like"):
         assert np.allclose(one[k], two[k])
+
+
+def test_the_fainter_window_s_offset_is_a_column():
+    """A DR4 star whose epochs carry the AF window field gets the fainter window's offset as a column where it has
+    both classes (``object_nuisance.window_offsets``); its step, planted, is taken by the column."""
+    from dataclasses import replace
+
+    from gaia_asteroseismology.observations.epochs import Epochs
+    rng = np.random.default_rng(4)
+    lc, src = make(psi=False, n=120)
+    win = np.repeat((rng.random(lc.n // 3) < 0.3).astype(np.int8), 3)          # one class per transit
+    step = replace(lc, value=lc.value * (1 - 4e-3 * win))                        # the fainter window reads 4 ppt low
+    with_w = replace(step, epochs=Epochs(lc.t, lc.epochs.fov, None, win))
+    plain, star = star_data(step, src, bands=("G",)), star_data(with_w, src, bands=("G",))
+    assert star.X.shape[1] == plain.X.shape[1] + 1
+    assert star.constant_loglike() - plain.constant_loglike() > 20.0
+    one = replace(lc, epochs=Epochs(lc.t, lc.epochs.fov, None, np.zeros(lc.n, np.int8)))
+    assert star_data(one, src, bands=("G",)).X.shape[1] == plain.X.shape[1]

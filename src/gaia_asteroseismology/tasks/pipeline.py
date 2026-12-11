@@ -113,6 +113,21 @@ def refuse_neutral_on_real_data(path, allow: bool = False):
                          f"--allow-neutral-instrument (design/dr4_assumptions.md F1)")
 
 
+def refuse_no_window(path, allow: bool = False):
+    """Raise if ``path`` holds real DR4 epochs without each row's AF window field (``af_window``: files cleaned before
+    2026-12-10), unless ``allow``: the likelihood would then miss the fainter window's offset, the G ≈ 13 step
+    (``object_nuisance.window_offsets``; design/dr4_assumptions.md A10). DR3 and simulated files have no such field."""
+    import h5py
+    with h5py.File(path, "r") as f:
+        release = f.attrs.get("gaia_release")
+        has = "lightcurves" in f and "af_window" in f["lightcurves"]
+    release = release.decode() if isinstance(release, bytes) else release
+    if release == "DR4" and not has and not allow:
+        raise ValueError(f"{path} holds DR4 epochs without the AF window field (cleaned before 2026-12-10): the "
+                         f"likelihood would miss the G ≈ 13 window step; clean the epochs again, or pass "
+                         f"--allow-no-window (design/dr4_assumptions.md A10)")
+
+
 @task("pipeline-shard")
 def pipeline_shard(ctx, lightcurves_stage: str = "", lightcurves: str = "", batch: int = 0,
                    solar_width: float | None = None, solar_ln_step: float | None = None,
