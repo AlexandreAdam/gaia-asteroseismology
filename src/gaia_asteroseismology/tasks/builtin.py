@@ -57,6 +57,8 @@
   pre-cut giants' raw batches, by G, colour and luminosity: the slow term from the low-luminosity giants (study 124).
 * ``noise-v3-quiet``, ``noise-v3-giant-pairs``, ``noise-v3-giants`` (``noise_v3``): the noise model's v3 parts (a
   weeks term, a drift, the G ≈ 11 term) from evolved quiet stars and from giants below 120 L☉ (study 124's refit v3).
+* ``numax-profile`` (``numax_profile``): one star's likelihood along ν_max under two noises, with and without an
+  LSP, and its twin's at the catalogue's ν_max (study 132).
 
 Symbols
 -------
@@ -135,6 +137,7 @@ from . import (  # noqa: E402,F401  (registers their tasks)
     new_sources,
     noise_scale,
     noise_v3,
+    numax_profile,
     pipeline,
     posterior_check,
     posterior_training,

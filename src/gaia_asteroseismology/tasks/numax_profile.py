@@ -1,0 +1,165 @@
+"""One star's likelihood along ν_max under two noises, with and without an LSP, and its twin's (study 132; PLAN T1.35
+(4); ``star_inference.numax_profile``).
+
+* ``numax-profile``: this index's slice of ``source_ids`` (``per_task`` stars) from ``lightcurves`` (G only, one row
+  per transit). Each star's profile (``numax_profile.profile``) on ``n_x`` points of ν_c from ``nu_lo`` to ``nu_hi``
+  [µHz] and ``n_u`` of u over the prior's support, in five arms:
+
+      old        the stage's noise of the calibration run (``instrument``: giants-v1's floor and drift), no LSP;
+      old_lsp    the same, the LSP held at φ̄ (the run's LSP posterior mean, from ``stage_file``'s draws);
+      v5         the one noise model, θ of the star's G bin from ``theta_run`` (the per-star fit's ``fit.theta``),
+                 around the drift of ``drift`` (the curve v5 was fitted around), the giants' outlier rate kept;
+      v5_lsp     the same with φ̄;
+      twin       the star's twin at its catalogue ν_max (``truths``, µHz), under v5, no LSP (module docstring there).
+
+  A star brighter or fainter than ``theta_run``'s bins takes the nearest bin's θ (recorded). Writes
+  ``profile_<index>.npz``: per star and arm the profile, L₀ and the lattice's log L and Â.
+
+Symbols
+-------
+==============  ==========  ===============================================================
+symbol          code        meaning
+==============  ==========  ===============================================================
+x, u            ``x``, ``u``  the lattice: log₁₀ ν_c [d⁻¹], log₁₀ (ν_c / Δν)
+L(x)            ``profile``   the cell likelihood averaged over u [nat]
+L₀              ``log_l0``    the likelihood without oscillation [nat]
+φ̄               ``lsp``       the LSP held fixed: (σ_L, ν_L, Q_L)
+==============  ==========  ===============================================================
+
+Reference: the model and the code (notes/model), Chapter B11, "The adaptive grid"; PLAN T1.35 (4).
+"""
+from __future__ import annotations
+
+import json
+import time
+from dataclasses import replace
+from pathlib import Path
+
+import numpy as np
+
+from .registry import task
+
+ARMS = ("old", "old_lsp", "v5", "v5_lsp", "twin")
+
+
+def _path(ctx, p: str) -> Path:
+    return Path(p) if Path(p).is_absolute() else Path(ctx.output_root).parent / p
+
+
+def _floats(s: str) -> list:
+    return [float(v) for v in s.split(",") if v.strip()]
+
+
+def lsp_means(stage_path, source_ids) -> dict:
+    """φ̄ for each star of a merged stage file: its LSP draws' weighted mean of (σ_L, ν_L, Q_L), or None without."""
+    import h5py
+    out = {}
+    with h5py.File(stage_path, "r") as f:
+        sid = f["stars/source_id"][:]
+        start, count = f["stars/lsp_start"][:], f["stars/lsp_count"][:]
+        for s in source_ids:
+            i = np.flatnonzero(sid == s)
+            if i.size == 0 or count[i[0]] == 0:
+                out[int(s)] = None
+                continue
+            sl = slice(int(start[i[0]]), int(start[i[0]] + count[i[0]]))
+            z, lw = f["lsp/z"][sl], f["lsp/log_weights"][sl]
+            w = np.exp(lw - lw.max())
+            out[int(s)] = (w[:, None] * 10.0 ** z).sum(0) / w.sum()
+    return out
+
+
+def theta_for(theta_run: Path, G: float) -> tuple[dict, int, list]:
+    """The per-star fit's θ of the bin holding G (the nearest bin beyond them): (θ, bin, its G range)."""
+    fits = [json.loads(p.read_text()) for p in sorted(theta_run.glob("star_fit_*.json"))]
+    if not fits:
+        raise FileNotFoundError(f"{theta_run}: no star_fit_*.json")
+    lo = np.array([f["g_range"][0] for f in fits])
+    hi = np.array([f["g_range"][1] for f in fits])
+    inside = np.flatnonzero((G >= lo) & (G < hi))
+    k = int(inside[0]) if inside.size else int(np.argmin(np.minimum(np.abs(G - lo), np.abs(G - hi))))
+    return fits[k]["fit"]["theta"], int(fits[k]["bin"]), [float(lo[k]), float(hi[k])]
+
+
+@task("numax-profile")
+def numax_profile(ctx, lightcurves: str = "", source_ids: str = "", truths: str = "", instrument: str = "",
+                  drift: str = "", theta_run: str = "", stage_file: str = "", prior: str = "t1-dr4", per_task: int = 7,
+                  nu_lo: float = 0.05, nu_hi: float = 40.0, n_x: int = 120, n_u: int = 8, seed: int = 132):
+    """This index's stars, five arms each (module docstring)."""
+    import jax
+    jax.config.update("jax_enable_x64", True)
+    from ..conventions import microhertz_to_per_day
+    from ..observations.hdf5_files import read_lightcurves
+    from ..star_inference import numax_profile as npf
+    from ..star_inference.evidence_pipeline import centred_rows, star_data
+    from ..star_inference.grid_evaluator import GridPriors
+    from ..star_inference.instrument_fit import InstrumentFit
+    from ..star_inference.instrument_model import likelihood_instrument
+    from ..stars.seismic_prior import seismic_prior
+    if not (lightcurves and source_ids and truths and instrument and drift and theta_run and stage_file):
+        raise ValueError("numax-profile needs --lightcurves, --source-ids, --truths, --instrument, --drift, "
+                         "--theta-run and --stage-file")
+    ids = [int(v) for v in source_ids.split(",")]
+    nu_true = _floats(truths)
+    if len(ids) != len(nu_true):
+        raise ValueError(f"{len(ids)} source ids, {len(nu_true)} truths")
+    mine = list(range(ctx.index * per_task, min((ctx.index + 1) * per_task, len(ids))))
+    if not mine:
+        raise ValueError(f"index {ctx.index} takes no star: {len(ids)} stars, {per_task} a task")
+    t_start = time.time()
+    sp = seismic_prior(prior)
+    priors = GridPriors.from_seismic(sp)
+    x, u = npf.lattice(microhertz_to_per_day(nu_lo), microhertz_to_per_day(nu_hi), n_x, sp.stage_u, n_u)
+    fitted = InstrumentFit.from_npz(_path(ctx, instrument))
+    drift_curve = InstrumentFit.from_npz(_path(ctx, drift)).drift_curve()
+    if drift_curve is None:
+        raise ValueError(f"{drift} has no drift")
+    lsp = lsp_means(_path(ctx, stage_file), [ids[i] for i in mine])
+    lcf = read_lightcurves(_path(ctx, lightcurves))
+    where = {int(s.source_id): k for k, s in enumerate(lcf.sources)}
+    base = likelihood_instrument()
+    rng = np.random.default_rng(seed + ctx.index)
+    rows = []
+    for i in mine:
+        sid, truth = ids[i], microhertz_to_per_day(nu_true[i])
+        if sid not in where:
+            raise ValueError(f"star {sid} is not in {lightcurves}")
+        t0 = time.time()
+        lc, src = lcf.lightcurves[where[sid]].in_bands(("G",)), lcf.sources[where[sid]]
+        lc, dropped = npf.one_row_per_transit(lc)
+        old = fitted.instrument_for(sid, src.G, src.bp_rp, base)
+        theta, b, g_range = theta_for(_path(ctx, theta_run), float(src.G))
+        v5 = replace(old, noise_theta=theta, drift=drift_curve)
+        stars = {"old": star_data(lc, src, instrument=old, bands=("G",)),
+                 "v5": star_data(lc, src, instrument=v5, bands=("G",))}
+        out = {}
+        for arm in ARMS[:4]:
+            phi = lsp[sid] if arm.endswith("_lsp") else None
+            if arm.endswith("_lsp") and phi is None:
+                continue
+            out[arm] = npf.profile(stars[arm.split("_")[0]], priors, x, u, lsp=phi)
+        a = npf.twin_amplitude(out["v5"], truth)
+        tw = npf.twin(stars["v5"], centred_rows(lc)[4], truth, a, priors.q_range, rng)
+        out["twin"] = npf.profile(tw, priors, x, u)
+        rows.append({"source_id": sid, "truth": truth, "G": float(src.G), "bp_rp": float(src.bp_rp),
+                     "dropped": dropped, "bin": b, "g_range": g_range, "twin_amplitude": a,
+                     "lsp": None if lsp[sid] is None else np.asarray(lsp[sid]).tolist(), "out": out,
+                     "seconds": time.time() - t0})
+        print(f"star {sid}: ν_cat {nu_true[i]:.2f} µHz, {time.time() - t0:.0f} s", flush=True)
+    ctx.output_dir.mkdir(parents=True, exist_ok=True)
+    arrays = {"x": x, "u": u, "source_id": np.array([r["source_id"] for r in rows], np.int64),
+              "truth": np.array([r["truth"] for r in rows]), "G": np.array([r["G"] for r in rows]),
+              "bp_rp": np.array([r["bp_rp"] for r in rows]), "dropped": np.array([r["dropped"] for r in rows]),
+              "bin": np.array([r["bin"] for r in rows]), "twin_amplitude": np.array([r["twin_amplitude"] for r in rows]),
+              "seconds": np.array([r["seconds"] for r in rows]),
+              "lsp": np.array([r["lsp"] if r["lsp"] is not None else [np.nan] * 3 for r in rows])}
+    for arm in ARMS:
+        have = np.array([arm in r["out"] for r in rows])
+        nan = np.full((n_x, n_u), np.nan)
+        arrays[f"{arm}_profile"] = np.array([r["out"][arm]["profile"] if arm in r["out"] else nan[:, 0] for r in rows])
+        arrays[f"{arm}_log_l0"] = np.array([r["out"][arm]["log_l0"] if arm in r["out"] else np.nan for r in rows])
+        arrays[f"{arm}_log_like"] = np.array([r["out"][arm]["log_like"] if arm in r["out"] else nan for r in rows])
+        arrays[f"{arm}_a_hat"] = np.array([r["out"][arm]["a_hat"] if arm in r["out"] else nan for r in rows])
+        arrays[f"{arm}_have"] = have
+    np.savez(ctx.output_dir / f"profile_{ctx.index:04d}.npz", **arrays)
+    return {"stars": len(rows), "seconds": time.time() - t_start}
