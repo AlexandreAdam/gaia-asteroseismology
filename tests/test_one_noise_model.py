@@ -150,3 +150,53 @@ def test_the_three_paths_agree():
         bev.shared_noise([stars[0], StarData(stars[1].t, stars[1].band, stars[1].y, stars[1].sigma,
                                              instrument=InstrumentModel(noise_theta=dict(THETA, s=2.0)),
                                              epochs=stars[1].epochs)])
+
+
+def test_saturation_rows_drop_r_above_3_and_shape_the_rest():
+    """The per-star fit v3's cut and shape (``object_nuisance.saturation_rows``): r against the star's median."""
+    from gaia_asteroseismology.star_inference.noise_star_fit import SATURATION_R0
+    from gaia_asteroseismology.star_inference.object_nuisance import (
+        saturation_offsets,
+        saturation_rows,
+    )
+    sigma = np.r_[np.full(10, 1e-3), 2e-3, 4e-3]
+    keep, f = saturation_rows(np.zeros(12), sigma)
+    assert keep.tolist() == [True] * 11 + [False]
+    assert f[:10] == pytest.approx(0.0) and f[10] == pytest.approx(1 - (SATURATION_R0 / 2) ** 2)
+    cols = saturation_offsets(np.zeros(11, np.int64), f)
+    assert cols.names == ("saturation_band0",) and cols.X[:, 0] == pytest.approx(f)
+    assert saturation_offsets(np.zeros(10, np.int64), np.zeros(10)).p == 0
+
+
+def test_the_stage_s_star_carries_the_saturation_column_and_the_cut():
+    """``evidence_pipeline.star_data`` with the one noise model: the r > 3 rows out, the saturation column in (prior
+    10 ppt), and the likelihood the dense Gaussian with that column; refused with BP rows."""
+    from gaia_asteroseismology.observations.lightcurve import LightCurve
+    from gaia_asteroseismology.star_inference.evidence_pipeline import centred_rows
+    from gaia_asteroseismology.star_inference.evidence_pipeline import star_data as stage_star
+    from gaia_asteroseismology.star_inference.object_nuisance import (
+        SATURATION_SCALE,
+        saturation_rows,
+    )
+    rng = np.random.default_rng(11)
+    t, _, fov = star(rng, 60)
+    sigma = np.full(t.size, 8e-4)
+    sigma[:4] *= np.array([1.6, 2.0, 2.6, 4.0])                            # three saturated rows, one cut
+    y = 1e-3 * rng.standard_normal(t.size)
+    lc = LightCurve.from_arrays(1, t, 1e5 * (1 + y), 1e5 * sigma, "G", fov=fov, psi=rng.uniform(0, np.pi, t.size))
+    s = stage_star(lc, instrument=InstrumentModel(noise_theta=THETA, noise_terms=("white", "fov"), noise_scale=False),
+                   bands=("G",))
+
+    _, _, yc, sc, _, _ = centred_rows(lc)
+    keep, f = saturation_rows(yc, sc)
+    assert s.y.size == t.size - 1 == keep.sum()
+    j = int(np.flatnonzero(np.isclose(s.prior_var, SATURATION_SCALE**2))[0])
+    assert s.X[:, j] == pytest.approx(f) and np.count_nonzero(f) == 3
+    fk = np.asarray(lc.epochs.fov)[keep]
+    C, _, _ = ik.dense_parts(THETA, ik.epoch_inputs(s.t, s.sigma, fk), s.sigma, fk, ("white", "fov"))
+    C = C + s.X @ np.diag(s.prior_var) @ s.X.T
+    assert s.constant_loglike() == pytest.approx(multivariate_normal(np.zeros(s.y.size), C).logpdf(s.y), abs=1e-6)
+    bp = LightCurve.from_arrays(1, np.r_[t, t[0] + 0.01], 1e5 * np.r_[1 + y, 1.0], 1e5 * np.r_[sigma, 1e-3],
+                                np.r_[np.zeros(t.size, np.uint8), 1], fov=np.r_[fov, 1], psi=np.zeros(t.size + 1))
+    with pytest.raises(ValueError, match="G's"):
+        stage_star(bp, instrument=InstrumentModel(noise_theta=THETA))

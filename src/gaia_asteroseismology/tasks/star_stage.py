@@ -15,6 +15,10 @@
   (2026-11-26: the rehearsal's stars took 23–45 minutes, not the 25 planned, and tasks were killed mid-star). The shard
   records the common windows its light curves' clean-up dropped and those its instrument's epochs had
   (``common_windows``, ``instrument_windows``; ``stage_windows``, T1.28 R5).
+* ``--noise-table D --noise-drift R`` (2026-12-11; PLAN T1.35 (2) (c)): **the one noise model** in every star's
+  likelihood, both methods: θ of the star's G bin from the per-star fit's stage directories D (comma separated, later
+  bins replacing earlier: ``star_inference.noise_table``), around the drift of R, refused unless it is the one θ was
+  fitted around. Without it, the stage's noise is I's alone.
 * ``star-stage --method npe-is --head H`` (audit F5, PLAN T1.19 (d)): NPE-IS, the NPE route, on the same slice and
   instrument. H is the one model's G-band head (template plus LSP, a portable ``model.eqx``: study 62's), loaded once a
   task. Stars go in batches of ``--batch``: each star's tokens are its G rows as the likelihood sees them
@@ -132,6 +136,34 @@ TASK_METHODS = ("grid", "npe-is")                  # the grid (``star_stage.anal
 K_HAT_MAX = 0.7                                     # PSIS's threshold: above it the weights are not trusted
 
 
+def one_noise_model(ctx, noise_table: str, noise_drift: str):
+    """(the table, the drift curve) of the one noise model for ``star-stage --noise-table --noise-drift``, or None
+    without a table; the drift must be the one the table's θ was fitted around."""
+    if not noise_table:
+        if noise_drift:
+            raise ValueError("--noise-drift without --noise-table")
+        return None
+    from ..star_inference.instrument_fit import InstrumentFit
+    from ..star_inference.noise_table import NoiseTable
+    if not noise_drift:
+        raise ValueError("--noise-table needs --noise-drift: the drift curve its θ was fitted around")
+    table = NoiseTable.from_runs([_path(ctx, d) for d in noise_table.split(",") if d.strip()])
+    table.check_drift(noise_drift)
+    curve = InstrumentFit.from_npz(_path(ctx, noise_drift)).drift_curve()
+    if curve is None:
+        raise ValueError(f"{noise_drift} has no drift")
+    return table, curve
+
+
+def with_noise(inst, G: float, noise):
+    """``inst`` with the one noise model at G's bin (``one_noise_model``'s pair), or unchanged without one."""
+    if noise is None:
+        return inst
+    import dataclasses
+    table, curve = noise
+    return dataclasses.replace(inst, noise_theta=table.for_star(G), drift=curve)
+
+
 def stage_tokens(lc, src, inst, thermometer: dict | None = None):
     """The head's tokens for one star (audit F5): its G rows as the likelihood sees them (``stream.tokens`` with the
     star's instrument: the drift removed, σ its whole noise), ψ from the reader's join (refused without it), the
@@ -215,13 +247,13 @@ def conditioned(model) -> bool:
 
 def npe_is_stars(model, unit, *, fitted, priors, box, key, is_draws: int, head_draws: int, head_steps: int,
                  k_hat_max: float, seed: int, chunk: int, thermometer=None, rungs=None,
-                 blend_prior: str = "fixed", population: dict | None = None) -> list:
+                 blend_prior: str = "fixed", population: dict | None = None, noise=None) -> list:
     """A batch of stars through NPE-IS (module docstring): each star's instrument, likelihood and tokens; the head's
     draws for all of them in one call; for each, ``is_draws`` draws of the proposal (``head_proposal``: the head's
     kernels mixed with the box's uniform density) weighted against the exact likelihood with the LSP, all kept.
     ``rungs`` (the ladder's rung of each star, 0 by default) enter each star's seed, so that a rung draws afresh.
     ``population`` (a population-conditioned head: source_id → (m_x, m_d, s_x, s_d), ``read_population``) is each
-    star's population in the head's context; a star without one fails alone.
+    star's population in the head's context; a star without one fails alone. ``noise``: ``one_noise_model``'s.
     Returns a ``StarResult`` per star of ``unit`` (pairs of light curve and source), in order."""
     from ..amortized import importance_terms as it
     from ..amortized.stream import pack
@@ -236,7 +268,8 @@ def npe_is_stars(model, unit, *, fitted, priors, box, key, is_draws: int, head_d
     for j, (lc, src) in enumerate(unit):
         sid, inst = int(src.source_id), None
         try:
-            inst = fitted.instrument_for(sid, src.G, src.bp_rp, base) if fitted is not None else base
+            inst = with_noise(fitted.instrument_for(sid, src.G, src.bp_rp, base) if fitted is not None else base,
+                              src.G, noise)
             star = star_data(lc, src, instrument=inst, bands=("G",), blend=star_blend(src, thermometer, blend_prior))
             if len(star.y) < ss.MIN_ROWS:
                 results[j] = ss.StarResult(sid, "short", {"seconds": 0.0})
@@ -373,13 +406,16 @@ def star_stage(ctx, lightcurves: str = "", instrument: str = "", method: str = "
                splits: int = 0, head: str = "", thermometer: str = "", batch: int = 64, head_draws: int = 512,
                head_steps: int = 32, is_draws: int = 4096, k_hat_max: float = K_HAT_MAX, seed: int = 0,
                fallback_from: str = "", blend_prior: str = "fixed", population: str = "", prior: str = "",
-               star_minutes: float = 0.0, null_population: bool = False, allow_no_window: bool = False):
+               star_minutes: float = 0.0, null_population: bool = False, allow_no_window: bool = False,
+               noise_table: str = "", noise_drift: str = ""):
     """The stage of the module docstring for this index's slice of stars. ``prior``: the interim prior's version, required
     (``stars.seismic_prior``: its x, u and Q supports and its LSP prior, the edge tied to ν_c included), which a
     network's NPE-IS must share with its training (``train-posterior --prior``). ``star_minutes`` > 0: the grid's
     budget for a whole star (``star_stage.analyse``'s ``star_seconds``), beside ``max_minutes``' per grid. DR4 files
     must carry each row's AF window field (the fainter window's offset is a likelihood column), unless
-    ``allow_no_window`` (``pipeline.refuse_no_window``)."""
+    ``allow_no_window`` (``pipeline.refuse_no_window``). ``noise_table`` (the per-star fit's stage directories, comma
+    separated, ``star_inference.noise_table``) gives each star the one noise model at its G bin's θ, around the drift
+    ``noise_drift`` (an ``instrument.npz``: the curve θ was fitted around, checked)."""
     from ..observations.hdf5_files import read_lightcurves
     from ..star_inference import star_stage as ss
     from ..star_inference.evidence_pipeline import star_data
@@ -427,6 +463,7 @@ def star_stage(ctx, lightcurves: str = "", instrument: str = "", method: str = "
         for f in files:
             refuse_neutral_on_real_data(f, allow_neutral_instrument)
         fitted = None
+    noise = one_noise_model(ctx, noise_table, noise_drift)
     thermo = None
     if thermometer:
         with np.load(_path(ctx, thermometer)) as f:
@@ -445,7 +482,8 @@ def star_stage(ctx, lightcurves: str = "", instrument: str = "", method: str = "
     have = ss.done(out)
     attrs = {"method": method, "lsp": not no_lsp, "lightcurves": str(lightcurves), "instrument": str(instrument),
              "first_star": stars.start, "lightcurve_file": path.name, "fallback_from": str(fallback_from),
-             "blend_prior": blend_prior, **stage_windows(files, fitted)}
+             "blend_prior": blend_prior, "noise_table": str(noise_table), "noise_drift": str(noise_drift),
+             **stage_windows(files, fitted)}
     from ..star_inference.instrument_model import likelihood_instrument
     from ..star_inference.lsp_marginal import LSPPrior
     from ..stars.seismic_prior import seismic_prior
@@ -496,12 +534,13 @@ def star_stage(ctx, lightcurves: str = "", instrument: str = "", method: str = "
                                    key=key, is_draws=is_draws, head_draws=head_draws, head_steps=head_steps,
                                    k_hat_max=k_hat_max, seed=seed, chunk=chunk, thermometer=thermo,
                                    rungs=[prov["rung"] for _, _, prov in unit], blend_prior=blend_prior,
-                                   population=pops)
+                                   population=pops, noise=noise)
         else:
             (lc, src, _), = unit
             sid, inst = int(src.source_id), None
             try:                                       # the instrument too: a star it cannot serve fails alone (D3)
-                inst = fitted.instrument_for(sid, src.G, src.bp_rp, base) if fitted is not None else base
+                inst = with_noise(fitted.instrument_for(sid, src.G, src.bp_rp, base) if fitted is not None else base,
+                                  src.G, noise)
                 star = star_data(lc, src, instrument=inst, bands=("G",), blend=star_blend(src, thermo, blend_prior))
                 results = [ss.analyse(star, sid, method=method, priors=priors, lsp=not no_lsp, lsp_points=lsp_points,
                                       lsp_bands=lsp_bands, lsp_merge=lsp_merge, max_cells=max_cells,

@@ -34,6 +34,15 @@ Columns, evaluated at the rows (t_j, band b_j, field of view f_j, scan angle ψ_
   star's light curve steps between two levels. An instrument effect whose size varies from star to star, so a column
   per star with a broad prior (``WINDOW_SCALE``, 10 ppt: flat against the step), as the quiet stars' fit integrates
   it flat (``noise_star_fit`` v2). Rows of unknown window (−1) are in neither class.
+* **saturation's offset** (2026-12-11, PLAN T1.35 (2) (e′); with the one noise model only): f_j 1[b_j = b], where
+  a transit with some AF CCDs corrected for saturation (G ≈ 10.8–12) reads high by up to a few ppt. Its share is not
+  in the epoch table; the error ratio stands in for it,
+
+      r_j = q_j / med q,   q_j = σ_j/(1 + y_j),   f_j = max(0, 1 − (r₀/r_j)²),   r₀ = 1.465,
+
+  and the rows of r_j > 3 (``MAX_RATIO``) are dropped first (``saturation_rows``), as the quiet stars' per-star fit v3
+  has it (``noise_star_fit``). Its amplitude differs between stars, so a column per star with a broad prior
+  (``SATURATION_SCALE``, 10 ppt), as the fit integrates it flat.
 * **drift basis** (diagnostic only, off by default; the drift is an instrument-level input): a cosine
   series over the star's baseline, per band,
 
@@ -69,6 +78,9 @@ code                math        meaning
 ``fov_scale``       —           prior standard deviation of a FoV offset [relative flux]
 ``window``          w_j         row j's AF window field (``transit_acq_flags`` bits 4–6; −1 unknown)
 ``WINDOW_SCALE``    —           prior standard deviation of the fainter window's offset [relative flux]
+``f``               f_j         row j's saturation shape; r_j its error ratio, r₀ the shape's onset
+``SATURATION_SCALE``  —         prior standard deviation of the saturation offset [relative flux]
+``MAX_RATIO``       —           the largest error ratio r_j kept (3)
 ``n_drift``         M           cosine terms of the drift basis, per band
 ``drift_scale``     —           prior rms of the drift [relative flux]
 ``chi2``            Δχ²         the harmonic columns' generalized least-squares gain (``scan_dependence``)
@@ -186,6 +198,33 @@ def window_offsets(band, window, window_scale: float = WINDOW_SCALE) -> Columns:
     if not cols:
         return Columns.empty(band.size)
     return Columns(np.column_stack(cols), np.full(len(cols), window_scale**2), tuple(names))
+
+
+SATURATION_SCALE = 1e-2      # the saturation column's prior: 10 ppt, broad against its offsets of a few ppt
+MAX_RATIO = 3.0              # rows of error ratio r above this are dropped (the per-star fit v3's cut)
+
+
+def saturation_offsets(band, f, saturation_scale: float = SATURATION_SCALE) -> Columns:
+    """f_j 1[b_j = b] per band with some f > 0: a transit's offset for saturation, its shape f (``saturation_rows``)."""
+    band, f = np.asarray(band, np.int64), np.asarray(f, float)
+    cols, names = [], []
+    for b in np.unique(band):
+        col = np.where(band == b, f, 0.0)
+        if np.any(col > 0):
+            cols.append(col)
+            names.append(f"saturation_band{b}")
+    if not cols:
+        return Columns.empty(band.size)
+    return Columns(np.column_stack(cols), np.full(len(cols), saturation_scale**2), tuple(names))
+
+
+def saturation_rows(y, sigma, max_ratio: float = MAX_RATIO) -> tuple[np.ndarray, np.ndarray]:
+    """(rows kept, their shape f): the per-star fit v3's error ratio r_j = q_j/med q, q = σ/(1 + y), and
+    f_j = max(0, 1 − (r₀/r_j)²) (``noise_star_fit.saturation_shape``), the rows of r > ``max_ratio`` dropped."""
+    from .noise_star_fit import saturation_shape
+    f, r = saturation_shape(y, sigma)
+    keep = r <= max_ratio
+    return keep, f[keep]
 
 
 def drift_basis(t, band, n_drift: int = 8, drift_scale: float = 1e-3) -> Columns:

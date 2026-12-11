@@ -308,6 +308,17 @@ broad against the step, so that it is in effect integrated flat (as in the calib
 window are in neither class. Its size varies from star to star, so it is an object column although its cause is the
 instrument. Files without the window field (cleaned before 2026-12-10) are refused by the stage unless allowed.
 
+\paragraph{Saturation's offset.} With the one noise model, a transit some of whose AF CCDs were corrected for
+saturation ($G\approx10.8$--12) reads high by up to a few ppt. Its share is not in the epoch table, but the
+transit's error ratio stands in for it:
+\begin{equation}
+r_j=\frac{q_j}{\operatorname{med}q},\quad q_j=\frac{\sigma_j}{1+y_j},\qquad
+x_j=f_j\,\mathbb{1}[b_j=b],\quad f_j=\max\!\big(0,\,1-(r_0/r_j)^2\big),\quad r_0=1.465,
+\end{equation}
+with $\beta\sim\N(0,\sigma_s^2)$, $\sigma_s=10$\,ppt, and the rows of $r_j>3$ dropped before any column, as in
+the calibration stars' per-star fit, whose $\theta$ the stage takes. For each giant, $\theta$ is the one of its $G$
+bin, with no interpolation across a bin's edges (\texttt{star\_inference.noise\_table}).
+
 \paragraph{S2, blends.} A companion at separation $\rho$, position angle $\theta$ and flux ratio $q$
 enters the primary's window by a fraction that depends on the scan direction. For a Gaussian image of
 width $s=0.06''$ in a window of half sizes $(w_{\rm AL},w_{\rm AC})=(0.354'',1.062'')$,

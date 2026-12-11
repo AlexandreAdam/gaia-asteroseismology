@@ -14,7 +14,9 @@ with D the instrument's noise (an input, ``InstrumentModel``) and X the star's o
 (``object_nuisance.standard_nuisance``: band offsets, FoV offsets, blend harmonics when the scan angle
 is known; and, where a DR4 star's epochs carry the AF window field and it has both classes, the fainter window's
 offset, ``object_nuisance.window_offsets``). Before the columns, each band is centred on its reference flux (the error-weighted median),
-which the band-offset columns then marginalise.
+which the band-offset columns then marginalise. With the one noise model (the per-star fit v3, 2026-12-11), the rows
+of error ratio r > 3 are dropped and each row's saturation shape f is a column of its own (``saturation_rows``,
+``saturation_offsets``; prior 10 ppt), as the quiet stars' fit has them.
 
 The priors are an input (design D6): ``priors`` maps a ``Source`` to (``SolarLikePrior``,
 ``OneModePrior``); ``population_inference.evidence_priors.PopulationPriors`` builds them from the
@@ -59,7 +61,14 @@ from .class_priors import one_mode_cells, solar_like_cells
 from .instrument_model import InstrumentModel
 from .likelihood_grid import LikelihoodGrid
 from .noise_models import StarNoise
-from .object_nuisance import band_offsets, fov_offsets, standard_nuisance, window_offsets
+from .object_nuisance import (
+    band_offsets,
+    fov_offsets,
+    saturation_offsets,
+    saturation_rows,
+    standard_nuisance,
+    window_offsets,
+)
 from .star_likelihood import BlendMixture, StarData
 
 
@@ -99,9 +108,17 @@ def star_data(lc: LightCurve, source: Source | None = None, instrument: Instrume
     if bands is not None:
         lc = lc.in_bands(bands)
     t, band, y, sigma, fov, psi = centred_rows(lc)
+    window = lc.epochs.window
     mixture = None
-    epochs, fov_scale = None, 2e-3
+    epochs, fov_scale, sat = None, 2e-3, None
     if instrument is not None and instrument.noise_theta is not None:     # the one noise model, v5 (G only)
+        if np.any(band != 0):
+            raise ValueError("the one noise model (v5) is G's: pass bands=('G',)")
+        keep, sat = saturation_rows(y, sigma)          # v3: the rows of r > 3 out, saturation a column
+        t, band, y, sigma = t[keep], band[keep], y[keep], sigma[keep]
+        fov = None if fov is None else np.asarray(fov)[keep]
+        psi = None if psi is None else np.asarray(psi)[keep]
+        window = None if window is None else np.asarray(window)[keep]
         epochs, fov_scale = _v5_epochs(t, band, sigma, fov, instrument)
     if fov is not None and psi is not None:
         ipd = None if source is None else source.extra.get("ipd_gof_harmonic_amplitude")
@@ -116,8 +133,10 @@ def star_data(lc: LightCurve, source: Source | None = None, instrument: Instrume
         cols = band_offsets(band) + fov_offsets(band, np.asarray(fov), fov_scale)
     else:
         cols = band_offsets(band)
-    if lc.epochs.window is not None:            # the fainter AF window's offset (G ≈ 13; ``object_nuisance``)
-        cols = cols + window_offsets(band, lc.epochs.window)
+    if window is not None:                      # the fainter AF window's offset (G ≈ 13; ``object_nuisance``)
+        cols = cols + window_offsets(band, window)
+    if sat is not None:                         # saturation's offset (G ≈ 10.8–12; the one noise model only)
+        cols = cols + saturation_offsets(band, sat)
     return StarData(t, band, y, sigma, cols.X, cols.prior_var,
                     noise=StarNoise() if noise is None else noise,
                     instrument=InstrumentModel() if instrument is None else instrument, blend=mixture, epochs=epochs)

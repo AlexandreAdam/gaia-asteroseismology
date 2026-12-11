@@ -87,7 +87,7 @@ LIGHTCURVES = f"{CALIBRATION}/pilot/pilot.h5"
 STAGE = f"{CALIBRATION}/merge/stars.h5"
 INSTRUMENT = calibration.INSTRUMENT
 DRIFT = "dr4-quiet-refit-v2/unflagged/instrument.npz"
-THETA_RUN = "dr4-noise-v5-star-v2/star-fit"
+NOISE_TABLE = "dr4-noise-v5-star-v2/star-fit"
 G_RANGE = (9.5, 12.6)
 BINS = (((0.3, 1.0), 2, 0), ((3.0, 6.0), 2, 2), ((6.0, 10.0), 2, 2), ((10.0, 20.0), 2, 2))   # (µHz, Kepler, TESS)
 SEED = 132
@@ -134,7 +134,7 @@ def run(local: bool = False, stars: dict | None = None):
     s = choose() if stars is None else stars
     n = len(s["source_id"])
     options = {"lightcurves": LIGHTCURVES, "stage_file": STAGE, "instrument": INSTRUMENT, "drift": DRIFT,
-               "theta_run": THETA_RUN, "prior": "t1-dr4", "per_task": PER_TASK, **LATTICE,
+               "noise_table": NOISE_TABLE, "prior": "t1-dr4", "per_task": PER_TASK, **LATTICE,
                "source_ids": ",".join(str(int(x)) for x in s["source_id"]),
                "truths": ",".join(f"{float(x):.4f}" for x in s["numax"])}
     count = -(-n // PER_TASK)

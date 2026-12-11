@@ -7,12 +7,13 @@
 
       old        the stage's noise of the calibration run (``instrument``: giants-v1's floor and drift), no LSP;
       old_lsp    the same, the LSP held at φ̄ (the run's LSP posterior mean, from ``stage_file``'s draws);
-      v5         the one noise model, θ of the star's G bin from ``theta_run`` (the per-star fit's ``fit.theta``),
+      v5         the one noise model, θ of the star's G bin from ``noise_table`` (the per-star fit's stage directories,
+                 ``star_inference.noise_table``),
                  around the drift of ``drift`` (the curve v5 was fitted around), the giants' outlier rate kept;
       v5_lsp     the same with φ̄;
       twin       the star's twin at its catalogue ν_max (``truths``, µHz), under v5, no LSP (module docstring there).
 
-  A star brighter or fainter than ``theta_run``'s bins takes the nearest bin's θ (recorded). Writes
+  A star brighter or fainter than the table's bins takes the nearest bin's θ (recorded). Writes
   ``profile_<index>.npz``: per star and arm the profile, L₀ and the lattice's log L and Â.
 
 Symbols
@@ -30,7 +31,6 @@ Reference: the model and the code (notes/model), Chapter B11, "The adaptive grid
 """
 from __future__ import annotations
 
-import json
 import time
 from dataclasses import replace
 from pathlib import Path
@@ -69,21 +69,9 @@ def lsp_means(stage_path, source_ids) -> dict:
     return out
 
 
-def theta_for(theta_run: Path, G: float) -> tuple[dict, int, list]:
-    """The per-star fit's θ of the bin holding G (the nearest bin beyond them): (θ, bin, its G range)."""
-    fits = [json.loads(p.read_text()) for p in sorted(theta_run.glob("star_fit_*.json"))]
-    if not fits:
-        raise FileNotFoundError(f"{theta_run}: no star_fit_*.json")
-    lo = np.array([f["g_range"][0] for f in fits])
-    hi = np.array([f["g_range"][1] for f in fits])
-    inside = np.flatnonzero((G >= lo) & (G < hi))
-    k = int(inside[0]) if inside.size else int(np.argmin(np.minimum(np.abs(G - lo), np.abs(G - hi))))
-    return fits[k]["fit"]["theta"], int(fits[k]["bin"]), [float(lo[k]), float(hi[k])]
-
-
 @task("numax-profile")
 def numax_profile(ctx, lightcurves: str = "", source_ids: str = "", truths: str = "", instrument: str = "",
-                  drift: str = "", theta_run: str = "", stage_file: str = "", prior: str = "t1-dr4", per_task: int = 7,
+                  drift: str = "", noise_table: str = "", stage_file: str = "", prior: str = "t1-dr4", per_task: int = 7,
                   nu_lo: float = 0.05, nu_hi: float = 40.0, n_x: int = 120, n_u: int = 8, seed: int = 132):
     """This index's stars, five arms each (module docstring)."""
     import jax
@@ -96,9 +84,9 @@ def numax_profile(ctx, lightcurves: str = "", source_ids: str = "", truths: str 
     from ..star_inference.instrument_fit import InstrumentFit
     from ..star_inference.instrument_model import likelihood_instrument
     from ..stars.seismic_prior import seismic_prior
-    if not (lightcurves and source_ids and truths and instrument and drift and theta_run and stage_file):
+    if not (lightcurves and source_ids and truths and instrument and drift and noise_table and stage_file):
         raise ValueError("numax-profile needs --lightcurves, --source-ids, --truths, --instrument, --drift, "
-                         "--theta-run and --stage-file")
+                         "--noise-table and --stage-file")
     ids = [int(v) for v in source_ids.split(",")]
     nu_true = _floats(truths)
     if len(ids) != len(nu_true):
@@ -111,6 +99,9 @@ def numax_profile(ctx, lightcurves: str = "", source_ids: str = "", truths: str 
     priors = GridPriors.from_seismic(sp)
     x, u = npf.lattice(microhertz_to_per_day(nu_lo), microhertz_to_per_day(nu_hi), n_x, sp.stage_u, n_u)
     fitted = InstrumentFit.from_npz(_path(ctx, instrument))
+    from ..star_inference.noise_table import NoiseTable
+    table = NoiseTable.from_runs([_path(ctx, d) for d in noise_table.split(",") if d.strip()])
+    table.check_drift(drift)
     drift_curve = InstrumentFit.from_npz(_path(ctx, drift)).drift_curve()
     if drift_curve is None:
         raise ValueError(f"{drift} has no drift")
@@ -127,8 +118,9 @@ def numax_profile(ctx, lightcurves: str = "", source_ids: str = "", truths: str 
         t0 = time.time()
         lc, src = lcf.lightcurves[where[sid]].in_bands(("G",)), lcf.sources[where[sid]]
         old = fitted.instrument_for(sid, src.G, src.bp_rp, base)
-        theta, b, g_range = theta_for(_path(ctx, theta_run), float(src.G))
-        v5 = replace(old, noise_theta=theta, drift=drift_curve)
+        b, outside = table.bin_of(float(src.G))
+        g_range = [float(table.lo[b]), float(table.hi[b])]
+        v5 = replace(old, noise_theta=table.theta[b], drift=drift_curve)
         stars = {"old": star_data(lc, src, instrument=old, bands=("G",)),
                  "v5": star_data(lc, src, instrument=v5, bands=("G",))}
         out = {}
@@ -141,7 +133,7 @@ def numax_profile(ctx, lightcurves: str = "", source_ids: str = "", truths: str 
         tw = npf.twin(stars["v5"], centred_rows(lc)[4], truth, a, priors.q_range, rng)
         out["twin"] = npf.profile(tw, priors, x, u)
         rows.append({"source_id": sid, "truth": truth, "G": float(src.G), "bp_rp": float(src.bp_rp),
-                     "bin": b, "g_range": g_range, "twin_amplitude": a,
+                     "bin": b, "g_range": g_range, "outside_bins": outside, "twin_amplitude": a,
                      "lsp": None if lsp[sid] is None else np.asarray(lsp[sid]).tolist(), "out": out,
                      "seconds": time.time() - t0})
         print(f"star {sid}: ν_cat {nu_true[i]:.2f} µHz, {time.time() - t0:.0f} s", flush=True)

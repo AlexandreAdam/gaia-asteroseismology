@@ -1,6 +1,5 @@
 """The profile along ν_max (``star_inference.numax_profile``, ``tasks.numax_profile``; study 132): the lattice, the twin's refusal, the θ of a star's G bin, the LSP's mean, the study's run."""
 import importlib.util
-import json
 from pathlib import Path
 
 import h5py
@@ -33,14 +32,6 @@ def test_twin_amplitude_is_the_best_u_at_the_nearest_x():
     prof = {"x": np.array([-1.0, 0.0, 1.0]), "log_like": np.array([[0, 1], [5, 2], [0, 0]], float),
             "a_hat": np.array([[1, 2], [3, 4], [5, 6]], float)}
     assert npf.twin_amplitude(prof, 1.2) == 3.0
-
-
-def test_a_star_takes_its_g_bin_s_theta_or_the_nearest(tmp_path):
-    for b, g in enumerate([(9.5, 10.8), (10.8, 11.0)]):
-        (tmp_path / f"star_fit_{b:04d}.json").write_text(json.dumps({"bin": b, "g_range": g, "fit": {"theta": {"s": b}}}))
-    assert task.theta_for(tmp_path, 10.9)[:2] == ({"s": 1}, 1)
-    assert task.theta_for(tmp_path, 8.2)[:2] == ({"s": 0}, 0)
-    assert task.theta_for(tmp_path, 12.0)[1:] == (1, [10.8, 11.0])
 
 
 def test_the_lsp_mean_is_the_weighted_mean_of_its_draws(tmp_path):

@@ -1,0 +1,102 @@
+"""The one noise model's θ for each star: the per-star fit's bins as a table (2026-12-11; PLAN T1.35 (2) (c)).
+
+The per-star fit (``noise_star_fit``, task ``noise-v5-star-fit``) gives θ per G bin, bin b covering [G_b, G_{b+1}),
+in one ``star_fit_<b>.json`` each. A star of magnitude G takes the θ of its bin,
+
+    θ(G) = θ_b   for G_b ≤ G < G_{b+1},
+
+with no interpolation: θ steps at the bins' edges (at 12.85 and 13.0 the AF window and the gate change, and κ_W
+doubles at 13), and a star beyond the outer edges takes the nearest bin's θ (``nearest`` records it). The table is
+read from one or more of the fit's stage directories, the later replacing the earlier bin by bin (a rerun of some
+bins, ``dr4-noise-v5-star-v3-r1``). θ was fitted around one drift curve (the stage's ``instrument`` option, from the
+run's ``run.json``): a star's likelihood must subtract the same curve, and ``check_drift`` refuses another.
+
+Symbols
+-------
+==============  ==========  ===============================================================
+symbol          code        meaning
+==============  ==========  ===============================================================
+G               ``G``       the star's mean G magnitude
+G_b             ``edges``   the bins' edges
+θ_b             ``theta``   bin b's fitted θ (v5's names, ``noise_parts.NAMES_V5``, with ν)
+==============  ==========  ===============================================================
+
+Reference: the model and the code (notes/model), Chapter B3, "The instrument level" (the one noise model).
+"""
+from __future__ import annotations
+
+import json
+from dataclasses import dataclass
+from pathlib import Path
+
+import numpy as np
+
+
+@dataclass(frozen=True)
+class NoiseTable:
+    """θ by G bin, from the per-star fit (module docstring)."""
+
+    lo: tuple
+    hi: tuple
+    theta: tuple
+    source: tuple            # each bin's file
+    drift: str               # the drift curve θ was fitted around ("" if no run.json says)
+
+    @classmethod
+    def from_runs(cls, dirs) -> NoiseTable:
+        """The bins of ``dirs`` (stage directories of ``star_fit_*.json``; a str is split at commas), later
+        directories replacing earlier ones bin by bin. Refuses overlapping bins of different ranges, and runs
+        fitted around different drifts."""
+        if isinstance(dirs, (str, Path)):
+            dirs = [d for d in str(dirs).split(",") if d.strip()]
+        bins, drifts = {}, set()
+        for d in map(Path, dirs):
+            files = sorted(d.glob("star_fit_*.json"))
+            if not files:
+                raise FileNotFoundError(f"{d}: no star_fit_*.json")
+            for p in files:
+                f = json.loads(p.read_text())
+                bins[int(f["bin"])] = (tuple(float(v) for v in f["g_range"]), dict(f["fit"]["theta"]), str(p))
+            drifts.add(_run_drift(d))
+        drifts.discard("")
+        if len(drifts) > 1:
+            raise ValueError(f"the runs were fitted around different drifts: {sorted(drifts)}")
+        order = sorted(bins, key=lambda b: bins[b][0][0])
+        lo = np.array([bins[b][0][0] for b in order])
+        hi = np.array([bins[b][0][1] for b in order])
+        if np.any(lo[1:] < hi[:-1]):
+            raise ValueError(f"overlapping G bins: {list(zip(lo, hi, strict=True))}")
+        return cls(tuple(lo), tuple(hi), tuple(bins[b][1] for b in order), tuple(bins[b][2] for b in order),
+                   drifts.pop() if drifts else "")
+
+    def bin_of(self, G: float) -> tuple[int, bool]:
+        """The index of G's bin, and whether G lies outside every bin (then the nearest)."""
+        lo, hi = np.asarray(self.lo), np.asarray(self.hi)
+        inside = np.flatnonzero((G >= lo) & (G < hi))
+        if inside.size:
+            return int(inside[0]), False
+        return int(np.argmin(np.minimum(np.abs(G - lo), np.abs(G - hi)))), True
+
+    def for_star(self, G: float) -> dict:
+        """θ of the bin holding G (the nearest beyond the bins)."""
+        return self.theta[self.bin_of(float(G))[0]]
+
+    def check_drift(self, drift: str):
+        """Refuse a drift other than the one θ was fitted around (compared as paths' trailing parts)."""
+        if not self.drift:
+            raise ValueError("the noise table does not say which drift it was fitted around (no run.json)")
+        a, b = Path(self.drift).parts, Path(drift).parts
+        n = min(len(a), len(b))
+        if n == 0 or a[-n:] != b[-n:]:
+            raise ValueError(f"the noise table was fitted around {self.drift}, not {drift}")
+
+
+def _run_drift(stage_dir: Path) -> str:
+    """The ``instrument`` option of the stage in its run's ``run.json`` ("" without one)."""
+    run = stage_dir.parent / "run.json"
+    if not run.exists():
+        return ""
+    for st in json.loads(run.read_text()).get("stages", []):
+        if st.get("name") == stage_dir.name:
+            return str(st.get("config", {}).get("instrument", ""))
+    return ""

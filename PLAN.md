@@ -1786,8 +1786,18 @@ design document. Every remedy counts only if its rows of study 07 return to the 
         - [ ] (f) **The stream and the ladder plant v5**: the stream (v4) plants diagonal noise only, the ladder
           (`quiet_stars.py`) the stage's own form, so neither can show v5's bias; both draw from v5's covariance
           (`noise_parts.simulate_v3` takes v5 θ), and network v2 trains on that stream.
-        - [ ] (c) **θ to a star**: a cell's θ to each giant, step-aware in G (θ is not smooth: ℓ_E ~100 d, 4 d at G
-          12–12.9; κ_W doubles at G 13; ℓ_r at its 300 d bound), with the table's format fixed by (e).
+        - [x] (c) **θ to a star**: a cell's θ to each giant, step-aware in G (θ is not smooth: ℓ_E ~100 d, 4 d at G
+          12–12.9; κ_W doubles at G 13; ℓ_r at its 300 d bound), with the table's format fixed by (e). **Done
+          2026-12-11** (your words: "Adopt v3, plan v4"): `star_inference.noise_table` (θ of the star's G bin from the
+          per-star fit's stage directories, later runs replacing bins; the drift checked), `star-stage --noise-table
+          --noise-drift` in the grid and NPE-IS paths, `numax-profile --noise-table` (its `theta_for` gone);
+          `dr4_inputs.NOISE["star-v3"]` (v3 with r1's bins 6, 9) CURRENT.
+        - [x] (e′) **v3's saturation column and r > 3 cut in the stage** (2026-12-11): `object_nuisance.saturation_rows`,
+          `saturation_offsets` (prior 10 ppt), in `evidence_pipeline.star_data` with the one noise model, so in all
+          three paths; the per-star white level ω and the stars' outlier class not adopted (+0.01 nat a star; the
+          giants keep their per-epoch outliers). On 200 pilot giants the cut drops 10 % of rows at G 10.8–12 (the
+          quiet stars' 9.5 %), 2–4 % elsewhere. NPE-IS not run on the laptop (no head here; its likelihood is
+          tested equal to the others).
         - [ ] (g) **The fit, by each star's GP likelihood, on cool stars** (rewritten 2026-12-10, your words: "make sure
           we marginalize over the star signal when we fit the instrument", then "Yes, cool stars only"; takes in (1)).
           Not pair fits: the quiet stars fitted with the same Gaussian likelihood the stage uses ((e)), the per-star fit
@@ -2418,6 +2428,7 @@ The *Forward constraints* section of [design/M1_core_objects.md](design/M1_core_
 | 2026-12-11 | T1.35 (4): **the likelihood along ν_max built** (your words: "Profile above 3 µHz"): study 132 (`numax-profile-v0`; `star_inference.numax_profile`, task `numax-profile`): on 14 of `kepler-tess-calibration-v1`'s stars (2 controls below 1 µHz, 12 at 3–20 µHz) the grid's cell likelihood on 120 ν_c from 0.05 to 40 µHz, averaged over u, against no oscillation, in five arms (giants-v1, v5, each with the LSP at φ̄, and a twin drawn under v5 at the catalogue's ν_max); go/no-go in the docstring; 1 GPU job, 2 tasks, worst 4 GPU-h, planned offline. 9 % of the cleaned giants carry a transit twice (one transit read twice; v5 refuses them): the profile keeps the smaller error, the cleaning's rule open. `dr4-noise-v5-star-v3-r1` submitted (jobs 7665037–7665041). |
 | 2026-12-11 | T1.35: **one row per transit in the reader** (your words: "keep the one with the smaller error, since it means the CCD agreed"): DR4 gives some transits two rows (the same star, band and time, two transit ids; 20–38 % of giants at G 8–12, mostly before 2015-06-03; values within their errors), which v5 refused and the old noise counted twice; `cleaning.same_time` (reason 6) in `hdf5_files.read_lightcurves` for both layouts, so no clean file is rerun; `numax_profile`'s own copy removed; model book B1, docs/data_format.md. `numax-profile-v0` submitted (job 7665264, on fc61081). |
 | 2026-12-11 | T1.35 (2) (g): **the per-star fit v3 read** (`dr4-noise-v5-star-v3`, bins 6 and 9 from `-r1`; your words: "make a section in the book, detailing these improvements and what was responsible for them, compare with the previous version, and I want to see G vs lag, the held out variance"): DR4 book § sec:drb_v3_star (vtr01–02, table, numbers `vtr`; study 124 `noise-v5-star-v3-figures`, `noise_v3_attribution`). Better than v2 held out in every bin and right from 3 d on at every G; a no-go as written on (0)'s CCD check (2 of 19), the PIT (6 of 10 bins) and w (7 of 10); G 10.8–12 at 0.3–3 d still 1.06–1.21. Attribution at v2's θ: the periodic stars nothing there, the r > 3 cut half, the saturation column the rest and more (v2's terms had carried it); the refit brings back part of the day-scale excess: a covariance over a day the per-epoch f(r) cannot hold. |
+| 2026-12-11 | T1.35 (2) (c), (e′): **v3 adopted as the one noise model in the stage** (your words: "Adopt v3, plan v4"): `star_inference.noise_table` (θ by G bin from the per-star fit's runs, the drift checked), `star-stage --noise-table --noise-drift`, `numax-profile` on the table; the saturation column and the r > 3 cut in `evidence_pipeline.star_data` (`object_nuisance`); `dr4_inputs.NOISE["star-v3"]` CURRENT; model book B3. v4 (`dr4-noise-v5-star-v4`, 6f8b4d0) submitted, jobs 7665977–81. |
 
 ## Parking lot
 Ideas not yet scheduled:

@@ -25,7 +25,7 @@ def test_a_run_reads_its_frozen_set_over_the_current_one():
 def test_every_input_is_one_of_the_named_versions():
     m = _inputs()
     named = {*m.THERMOMETERS.values(), *m.INSTRUMENTS.values(), *m.HEADS.values(), *m.CLEAN.values(), *m.PRIORS,
-             *m.QUALITY.values()}
+             *m.QUALITY.values(), *m.NOISE.values(), *m.NOISE_DRIFTS.values()}
     for name, frozen in {"CURRENT": m.CURRENT, **m.RUNS}.items():
         for key, value in frozen.items():
             if key != "stars":                                  # a run's own output, not a versioned input

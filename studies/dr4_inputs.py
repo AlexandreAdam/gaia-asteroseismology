@@ -55,6 +55,13 @@ QUALITY = {                            # the per-star quality flags (stars.quali
     "t1-v1": ref("dr4-quality-flags-v1", "flags/quality.npz"),   # v0 with DR4's resolved pairs (2026-12-06)
     "t1-v2": ref("dr4-quality-flags-v2", "flags/quality.npz"),   # v1 with DR4's RV method (2026-12-06)
 }
+NOISE = {                              # the one noise model's θ by G bin (star-stage --noise-table; noise_table)
+    "star-v3": ",".join([ref("dr4-noise-v5-star-v3", "star-fit"),       # the per-star fit v3 (2026-12-11),
+                         ref("dr4-noise-v5-star-v3-r1", "star-fit")]),  # bins 6 and 9 from its rerun
+}
+NOISE_DRIFTS = {                       # the drift each table's θ was fitted around (star-stage --noise-drift)
+    "star-v3": ref("dr4-quiet-refit-v2", "unflagged/instrument.npz"),
+}
 PRIORS = ("t1-v1", "t1-dr4")           # names in stars.seismic_prior
 
 CURRENT = {                            # what a new run reads (2026-12-05)
@@ -65,6 +72,8 @@ CURRENT = {                            # what a new run reads (2026-12-05)
     "head": HEADS["dr4-v0-unguided"],
     "prior": "t1-dr4",
     "quality": QUALITY["t1-v2"],                     # the law leaves out stars flagged for it (2026-12-06)
+    "noise_table": NOISE["star-v3"],                 # the one noise model, adopted 2026-12-11 ("Adopt v3")
+    "noise_drift": NOISE_DRIFTS["star-v3"],
 }
 
 RUNS = {                               # the sets frozen with runs already planned or made (never edited)
@@ -107,7 +116,8 @@ def inputs_of(name: str) -> dict:
 
 
 RECORDED = ("prior", "instrument", "thermometer", "head", "common_windows",
-            "instrument_windows")    # what stage files record in their attrs (the windows: T1.28 R5)
+            "instrument_windows", "noise_table", "noise_drift")    # what stage files record in their attrs (the
+                                                                  # windows: T1.28 R5; the noise: 2026-12-11)
 
 
 def check_same(a: dict, b: dict, keys=RECORDED, allow=(), what: str = "") -> list[str]:
