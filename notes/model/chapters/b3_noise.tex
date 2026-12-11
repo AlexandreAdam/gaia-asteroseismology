@@ -95,6 +95,15 @@ v_i=v_b(\sigma_i)+j_q^2-\big\langle j_q^2\big\rangle_b,\qquad j_q=j_0(G,{\rm col
 added rather than multiplied because $\eta$ scales the quiet stars' excess jitter, not the reported errors
 (\code{InstrumentModel.curve\_shift}; floored at $v_b/10$). It stays until the giants' own pairs rule it out, and where
 they disagree with it, it marks physics read as instrument.
+\paragraph{The calibrators.} The quiet stars are chosen from the catalogue (\code{quiet\_query\_mask}: $G$,
+parallax over its error, absolute magnitude, RUWE, colour, not flagged variable), then kept below $T_{\rm eff}=6200$\,K
+from the spectra (\code{cool\_stars}). The catalogue lets through variables it has not flagged, most with periods of
+days: each calibrator's light curve is tested for a sinusoid of 0.5--100\,d against the noise model itself (its largest
+$F$ under its own covariance, the threshold the 99th percentile of the same stars redrawn from the model; a
+white-noise periodogram would flag the instrument's correlated noise), and a periodic star leaves the calibrators
+(\code{star\_inference.periodic\_stars}, \code{noise-v5-periods}). Transits whose error is over three times the star's
+median (the fully saturation-corrected ones) are dropped, and the partly corrected ones carry a per-star column
+$\max(0,1-(r_0/r)^2)$, $r$ the error ratio, $r_0=1.465$, integrated flat (\code{noise\_star\_fit} v3).
 The quiet stars' epochs take the giants' path (Chapter~\ref{ch:b1_data}): fetched into raw batches, cleaned into clean
 files, and their $G$ rows put in relative flux exactly as a giant's are (\code{quiet-epochs}), so the jitter is fitted on
 the errors and rows the giants' likelihood will see.

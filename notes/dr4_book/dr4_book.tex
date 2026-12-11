@@ -4738,9 +4738,11 @@ Two lessons in method: fix what counts as a pass before the data, which caught v
 stars and injections, not by its agreement with another.
 
 \section{The gate and the saturation correction, read from the CCDs (study 124, 2026-12-09)}\label{sec:drb_ccd_gates}
-The first batch of the per-CCD sample (Section~\ref{sec:drb_ccd_pilot}): \ccsStars{} quiet stars at $G$ 10.5--12,
-\ccsTransits{} transits, each with its nine AF fluxes, their errors, the Sky Mapper's magnitude and the CCDs' flags
-(\texttt{observations.ccd\_photometry}, \texttt{ccd-sample-figures}). One batch of eight; the reading is first.
+The quiet stars of the per-CCD sample's first \ccsBatches{} batches (Section~\ref{sec:drb_ccd_pilot}; read again on
+2026-12-11): \ccsStars{} stars, \ccsTransits{} transits, each with its nine AF fluxes, their errors, the Sky Mapper's
+magnitude and the CCDs' flags (\texttt{observations.ccd\_photometry}, \texttt{ccd-sample-figures}). A batch is a random
+draw from the whole sample, quiet stars of every magnitude and about a fifth giants; the giants are left out here
+(Section~\ref{sec:drb_rotators}, last paragraph).
 
 \subsection*{One star at the gate}
 \begin{figure}[htbp]
@@ -4773,8 +4775,9 @@ A TDI gate cuts a CCD's integration from 4500 lines to fewer, to keep bright sta
 e$^-$\,s$^{-1}$, is the same; the photons counted are fewer, so at a given flux the relative error is larger. Where
 photon noise dominates, $\sigma_k/\sqrt{F_k}$ is flat in flux and set by the integration time alone, so it steps up
 wherever a gate switches on. The gate is chosen on board from the Sky Mapper's magnitude, and against it the median
-steps at \ccsStepA, \ccsStepB, \ccsStepC{} and \ccsStepD{} (Figure~\ref{fig:ccs01}, left; the Sky Mapper's magnitude
-is $G$ to 0.03); AF1 has its own thresholds. Near \ccsStepB{} the transits fall in two separate groups (right), the gated
+steps at \ccsStepList{} (Figure~\ref{fig:ccs01}, left; the Sky Mapper's magnitude is $G$ to 0.03); AF1 has its own
+thresholds. A weaker fall near 11.43 (7--12\,\% batch by batch, against 12--27\,\% for the others) sits at the
+finder's 12\,\% threshold: the first batch alone counted it as a fourth step. Near \ccsStepB{} the transits fall in two separate groups (right), the gated
 ones \ccsStepRatio{} times higher: an integration \ccsTimeRatio{} times shorter. DR4's photometry tables do not record
 the gate; only \texttt{epoch\_image.gates} does. Read this way, every transit has one.
 
@@ -4883,7 +4886,7 @@ b(G,r)=\langle\delta\rangle_{G,r} ,\qquad y' = y - b(G,r) ,
 and the corrected flux $y'$. The oracle it is judged against needs the CCDs: the mean of $\delta$ given the share $s$ of
 the transit's AF2--AF9 CCDs with saturation removed, $b_s(G,s)=\langle\delta\rangle_{G,s}$.
 
-\paragraph{How it is fitted.} On the per-CCD sample's quiet stars (\csrBatches{} batch so far: \csrStars{} stars,
+\paragraph{How it is fitted.} On the per-CCD sample's quiet stars (\csrBatches{} batches so far: \csrStars{} stars,
 \csrTransits{} transits), in three Sky Mapper ranges (the Sky Mapper's magnitude is $G$ to 0.03, so the relation is
 applied with $G$) and nine error-ratio bins. A cell with fewer than \csrMinCell{} transits gets 0. Transits more than
 \csrMaxRel\,ppt off their star's median, or with an error over 6 times its median (\csrLeftOut\,\%, failures of
@@ -5016,8 +5019,10 @@ the fit; it adds no parameter.
 
 \paragraph{What it does not do, yet.}
 \begin{itemize}
-\item \textbf{One batch.} The raw covariance is too uncertain (\csrBRaw\,$\pm$\,\csrBRawErr\,ppt$^2$ at \csrBG) to say
-what share of it saturation explains, and the table's cells are fitted on a few hundred transits ($A$ and $r_0$ on all of them).
+\item \textbf{Saturation is most of the day-scale covariance at the gates.} The raw covariance at \csrBG{} is
+\csrBRaw\,$\pm$\,\csrBRawErr\,ppt$^2$, and the CCD flags' correction removes \csrBOracle\,$\pm$\,\csrBOracleErr, about
+\csrBOracleShare\,\% of it; among the stars that do not vary, more (Section~\ref{sec:drb_rotators}). The table's cells
+are fitted on several hundred transits ($A$ and $r_0$ on all of them).
 \item \textbf{Only the mean.} Partly corrected transits also scatter more; the relation removes their mean offset, and
 their error already carries the scatter. An extra variance by error ratio, $v(r)$, is the next term if the noise model
 needs it.
@@ -5028,6 +5033,150 @@ reach them yet.
 \end{itemize}
 The full sample decides between this relation (extended to the error's scatter if needed) and a per-CCD download for the
 giants brighter than $G\approx12.4$.
+
+\section{Unflagged variables in the quiet sample, and what is left for the instrument (study 124, 2026-12-11)}\label{sec:drb_rotators}
+\paragraph{The question.} The quiet stars' transits a day or so apart covary, most at Sky Mapper 11--11.5
+(\rotBAll\,$\pm$\,\rotBAllErr\,ppt$^2$), and the noise model books that covariance as the instrument's and lays it on
+every giant. Dropping the flagged or the large-error transits does not remove it. If it is the instrument, booking it so
+is right; if some of it is the stars' own, the giants get noise they do not have. The tests below tell the two apart
+on the per-CCD sample's quiet stars (\rotStars{} stars at Sky Mapper 10.5--12 with at least 30 transits, from
+\ccsBatches{} batches; \texttt{rotation-figures}).
+
+\paragraph{How the quiet sample is chosen, and what it lets in.} The quiet sample is chosen from \texttt{gaia\_source}
+alone, before any light curve is read (\texttt{instrument\_fit.quiet\_query\_mask}): $G$ in range, $\varpi/\sigma_\varpi$
+and the absolute magnitude above their cuts, RUWE below its cut, a colour, and not flagged \texttt{VARIABLE}. DR4's
+variability flag misses variables of a few ppt, so the sample holds some.
+
+\paragraph{How they are found.} A star of the sample is an \emph{unflagged variable} when its own transits show a period:
+\begin{enumerate}
+\item each transit's flux is the inverse-variance mean of its AF2--AF9 CCDs, over the star's median, in ppt, with its
+error (\texttt{saturation\_offset.star\_relative}); stars with fewer than 30 usable transits are not tested;
+\item a Lomb--Scargle periodogram with the transits' errors, on 40\,000 frequencies from 0.01 to 2\,d$^{-1}$ (periods
+0.5--100\,d);
+\item the highest peak's false-alarm probability (Baluev's bound over that band) below \rotFap.
+\end{enumerate}
+\rotPeriodic{} of the \rotStars{} stars pass (\rotPeriodicShare\,\%; \rotAShare, \rotBShare{} and \rotCShare\,\% in the
+three Sky Mapper ranges; median period \rotPeriodMedian\,d). Figure~\ref{fig:rot03} shows the three most significant,
+folded. Spotted, rotating stars are the likeliest kind: \textit{Kepler} found periods in about a quarter of solar-type
+dwarfs, at amplitudes of a few ppt.
+
+\paragraph{Are they the stars, or the sampling?} A periodogram finds periods in noise that is merely correlated, and
+Gaia's sampling makes aliases. Two checks that do not depend on how much a star covaries:
+\begin{itemize}
+\item \textbf{Both telescopes see the same light.} A star's light is the same in the two fields of view; an error of
+one telescope's optics or calibration is not. A sine at the star's period fitted to each field's transits alone gives
+the same amplitude and phase (Figure~\ref{fig:rot04}, left; \rotFovStars{} stars; median phase difference
+\rotFovPhase$^\circ$; amplitudes along the one-to-one line, their differences \rotFovPullSd{} times the errors of a
+white-noise fit, which leave out the spots' own changes).
+\item \textbf{The periods are not the scanning law's.} \rotWindowHigh\,\% of the periods sit in the top 1\,\% of their
+sampling's own periodogram, and \rotNearPrecession\,\% within 3\,\% of the spin axis's precession, 63\,d, over 1 to 12,
+against \rotNearPrecessionAll\,\% for the stars with no period (Figure~\ref{fig:rot04}, right). Some long periods may be
+aliases (the variability real, its period less sure); the distribution spreads over 0.5--100\,d.
+\end{itemize}
+
+\begin{figure}[htbp]
+\centering
+\drbFigure{1}{rot03_rotators}
+\caption{rot03. The three quiet stars with the most significant periods, folded on the period; field of view 1
+(filled) and 2 (open).}\label{fig:rot03}
+\end{figure}
+
+\begin{figure}[htbp]
+\centering
+\drbFigure{1}{rot04_fields_and_sampling}
+\caption{rot04. Left: the periodic stars' amplitudes fitted in each field of view alone, against the one-to-one line.
+Right: their periods, and the precession's 63\,d over 1 to 12 (dotted).}\label{fig:rot04}
+\end{figure}
+
+\paragraph{One star, or shared? The transit, or one CCD?} An error of the instrument that depends on the time (a
+calibration, the background, the attitude) is shared by two stars observed on the same days; a star's own light is not.
+At Sky Mapper 11--12 two transits of one star 1--3\,d apart have a mean product of
+\rotSameDay\,$\pm$\,\rotSameDayErr\,ppt$^2$, two different stars' \rotOtherDay\,ppt$^2$ (Figure~\ref{fig:rot01}, left):
+nothing is shared in time. And the whole transit moves: each CCD's departure from its transit's mean covaries by
+\rotCcdDay\,$\pm$\,\rotCcdDayErr\,ppt$^2$ (right). Both hold for the instrument's saturation as well as for the stars
+(a star's saturation is its own and fills the transit), so these two tests place the covariance in the star's transits,
+not in what causes it.
+
+\begin{figure}[htbp]
+\centering
+\drbFigure{1}{rot01_who_carries_it}
+\caption{rot01. The mean product of two transits' fluxes (each over its star's median) at Sky Mapper 11--12, by the
+time between them. Left: two transits of one star (black; errors from resampling stars) and of two different stars
+(red). Right: the whole transit (black) and one CCD's departure from its transit's mean (blue). Plain means of the
+products: the stars that vary most weigh most.}\label{fig:rot01}
+\end{figure}
+
+\paragraph{How much they hold.} The largest tenth of the stars hold \rotTopTen\,\% of the day-scale covariance
+(Figure~\ref{fig:rot02}, left). The periodic stars covary by \rotPeriodicDay\,$\pm$\,\rotPeriodicDayErr\,ppt$^2$, the
+others by \rotQuietDay\,$\pm$\,\rotQuietDayErr{} (right). Beside them, the sample's \rotGiantStars{} giants in the same
+range covary by \rotGiantsDay\,$\pm$\,\rotGiantsDayErr: their own granulation and oscillations, the signal we fit.
+
+\begin{figure}[htbp]
+\centering
+\drbFigure{1}{rot02_few_stars}
+\caption{rot02. Left: the share of the quiet stars' day-scale covariance (the mean product at 0.3--3\,d, star by
+star) held by the stars with the largest, in order. Right: the covariance at 0.3--3\,d of the periodic quiet stars,
+the others, and the sample's giants, with the number of stars in each bar.}\label{fig:rot02}
+\end{figure}
+
+\paragraph{What is left for the instrument.} Without the periodic stars the day-scale covariance falls from
+\rotAAll\,$\pm$\,\rotAAllErr{} to \rotAQuiet\,$\pm$\,\rotAQuietErr\,ppt$^2$ at Sky Mapper \rotAG{} and from
+\rotCAll\,$\pm$\,\rotCAllErr{} to \rotCQuiet\,$\pm$\,\rotCQuietErr{} at \rotCG, but not at \rotBG{}
+(\rotBAll\,$\pm$\,\rotBAllErr{} to \rotBQuiet\,$\pm$\,\rotBQuietErr; Figure~\ref{fig:rot05}): at the gates the
+covariance is the instrument's. The CCD flags' saturation correction then leaves \rotBQuietSat\,$\pm$\,\rotBQuietSatErr{}
+at \rotBG, \rotCQuietSat\,$\pm$\,\rotCQuietSatErr{} at \rotCG{} and \rotAQuietSat\,$\pm$\,\rotAQuietSatErr{} at
+\rotAG: saturation is most of the instrument's day-scale part.
+
+\begin{figure}[htbp]
+\centering
+\drbFigure{0.62}{rot05_what_is_left}
+\caption{rot05. The quiet stars' covariance of transits 0.3--3\,d apart by Sky Mapper range: every star (black), the
+periodic stars out (blue), and then the saturation correction from the CCDs' flags (red). Errors from resampling
+stars.}\label{fig:rot05}
+\end{figure}
+
+\paragraph{What it means for the sample.} About a sixth of the quiet sample are unflagged variables. They add to the
+day-scale covariance away from the gates (at Sky Mapper 10.5--11 most of it), and fitting the instrument on them books
+their variability as the instrument's. At the gates the covariance is the instrument's, mostly saturation. Two ways to
+keep the stars' variability out of the instrument: leave out the stars whose own transits show a period (the test
+above, which needs no CCDs: the epoch table's fluxes and errors suffice), or give each quiet star its own variability
+term, so that the instrument keeps only what the stars of a magnitude share. The first is a cut that describes simply;
+the second keeps the sample whole and finds variables below the period search's reach. The noisier stars of the
+per-star fit (Section~\ref{sec:drb_g13}) are mostly these variables: of those in the CCD sample, 7 of 9 (v1) and 4 of 6
+(v2) are periodic here. We take the cut, on the whole calibrator set (below).
+
+\paragraph{A mistake in the first reading.} The sample's batches are random draws from all of it: quiet stars of every
+magnitude and, in each, about a fifth giants. The first reading of this section took every star at Sky Mapper 10.5--12
+as quiet, the giants among them; their own variability doubled the covariance at 11--12 and made the stars without
+spectra labels (the giants: the labels cover the quiet stars) look like the variables. The reader now keeps the groups
+apart (\texttt{ccd\_sample\_load}), and every number here and in the two sections before is of quiet stars.
+
+\paragraph{The cut on the whole calibrator set: a period test against the noise model.} The calibrators are the
+quiet stars the per-star fit uses (the catalogue cut, then the cool-star cut, $T_{\rm eff}<6200$\,K from the spectra),
+and the cut is made on their epoch light curves, which every star has. The periodogram above cannot be carried over as
+it is. It tests for a period against \emph{white} noise, and the instrument's noise is not white (weeks, the drift, the
+fields' offsets): light curves drawn from the noise model alone (the v2 fit, no star signal), at real stars' epochs,
+came out ``periodic'' (FAP\,$<10^{-3}$) in 14--19\,\% of stars in every $G$ bin, at every period from 0.5 to 100\,d,
+about as often as the real stars (17--32\,\%). On the CCD sample the test was saved by its checks (the two fields agree,
+the periods are not the sampling's); on the epochs alone a cut on it would take out the noisiest instrument draws and
+bias the calibrators low. So the sinusoid is tested against the noise model itself (\code{star\_inference.periodic\_stars}).
+For star $k$, with $S_k$ the fitted covariance at its epochs, $X_k$ the columns integrated flat (the mean, the window's
+offset, the saturation shape), $\Pi_k$ the restricted projection and $M_k=y_k^{\sf T}\Pi_k y_k$ on $d_k=n_k-p_k$
+contrasts, a sinusoid $A_f=[\cos 2\pi ft,\ \sin 2\pi ft]$ explains
+\begin{equation}
+\Delta\chi^2(f)=b_f^{\sf T}\big(A_f^{\sf T}\Pi_kA_f\big)^{-1}b_f,\quad b_f=A_f^{\sf T}\Pi_k y_k,\qquad
+F(f)=\frac{\Delta\chi^2(f)/2}{\big(M_k-\Delta\chi^2(f)\big)/(d_k-2)},
+\end{equation}
+an F statistic blind to the star's own noise scale. The star's statistic is its largest over 0.01--2\,d$^{-1}$
+(periods 0.5--100\,d, 20\,000 frequencies), $F^*_k$. Its distribution under the model has no closed form (the
+frequencies are not independent), so the threshold is drawn: the same stars redrawn from the model, and $F_{\rm cut}$
+the 99th percentile of their $F^*$, so that 1\,\% of stars with no signal of their own are lost. A star above it is
+periodic and leaves the calibrators, in the fit and in the injections alike (the draws are cut by the same threshold, so
+the injections measure what the cut costs). On the laptop, 1\,000 stars of each of two bins: $F^*$ of the model's own
+draws has its median near 10 and its 99th percentile at 15--18 in every bin; 4--6\,\% of the real stars are above it,
+with periods near 2\,d at $G\approx11$ (the CCD sample's: 3\,d) and longer, near 27\,d, at $G\approx13.3$. Run as
+\texttt{dr4-noise-v5-star-v3}'s first stage (\texttt{noise-v5-periods}, the stars' periods and flags in
+\texttt{periods\_<bin>.npz}), with the check that it finds most of the CCD sample's periodic stars.
 
 \section{What DR4 itself says of the stars that are not quiet (study 111)}\label{sec:drb_dr4_flags}
 Study 108 found \drbCatStars{} of the quiet stars not quiet; study 111 looked each of them up in DR4's own tables on the

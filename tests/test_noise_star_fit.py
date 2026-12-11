@@ -222,3 +222,59 @@ def test_gradient_with_the_window_column_matches_differences():
         xm[i] -= h
         num = (nsf._pass(xp, nsf.FREE, chs, False)[0] - nsf._pass(xm, nsf.FREE, chs, False)[0]) / (2 * h)
         assert g[i] == pytest.approx(num, rel=1e-3, abs=1e-3), (i, g[i], num)
+
+
+def test_saturation_shape_is_zero_below_r0_and_rises_to_one():
+    """v3: f = max(0, 1 − (r₀/r)²) with r the relative error over the star's median."""
+    sigma = np.array([1.0, 1.0, 1.0, 1.0, 1.0, 1.465, 2.93, 100.0]) * 1e-3
+    f, r = nsf.saturation_shape(np.zeros(8), sigma)
+    assert r[:5] == pytest.approx(1.0) and f[:6] == pytest.approx(0.0, abs=1e-12)
+    assert f[6] == pytest.approx(0.75) and 0.99 < f[7] < 1
+
+
+def test_the_saturation_column_is_integrated_flat_beside_the_window():
+    """v3: a star's log p is blind to any amplitude of its saturation shape, equals the dense restricted likelihood
+    with X = [1, g, f] (d = n − 3), and a star whose shape never rises has none."""
+    from scipy.linalg import null_space
+    rng = np.random.default_rng(12)
+    ss = _with_window(rng, nsf.simulate(stars(rng, 3), THETA, 6.0, 1e-9, 100.0, rng))
+    ss = [{**s, "saturation": nsf.saturation_shape(np.zeros(len(s["t"])), s["sigma"])[0] * (i > 0)}
+          for i, s in enumerate(ss)]
+    nu = 6.0
+    x = nsf._x_of(THETA, nsf.FREE, nu, 1e-6, 100.0)
+
+    def lp(stars_):
+        _, _, rows = nsf._pass(x, nsf.FREE, nsf.chunks(stars_), False, per_star=True)
+        out, p = np.empty(len(stars_)), np.empty(len(stars_))
+        for row in rows:
+            out[row["index"]], p[row["index"]] = row["lp"], row["p"]
+        return out, p
+    base, p = lp(ss)
+    assert p.tolist() == [1.0, 3.0, 3.0]
+    shifted = [{**s, "y": s["y"] + 5e-3 * s["saturation"]} for s in ss]
+    assert lp(shifted)[0] == pytest.approx(base, abs=1e-8)
+    s = ss[2]
+    n = len(s["t"])
+    S = nsf._cov(THETA, nsf.Chunk([s], [0]), False)[0][0]
+    X = np.column_stack([np.ones(n), (s["window"] > 0).astype(float), s["saturation"]])
+    K = null_space(X.T)
+    want = (multivariate_t(loc=np.zeros(n - 3), shape=(nu - 2) / nu * K.T @ S @ K, df=nu).logpdf(K.T @ s["y"])
+            - 0.5 * np.linalg.slogdet(X.T @ X)[1])
+    assert base[2] == pytest.approx(want, abs=1e-5)
+    assert nsf._columns_corrected(shifted[2]) == pytest.approx(nsf._columns_corrected(s), abs=1e-12)
+
+
+def test_gradient_with_the_saturation_column_matches_differences():
+    rng = np.random.default_rng(13)
+    ss = _with_window(rng, nsf.simulate(stars(rng, 8), THETA, 6.0, 0.1, 100.0, rng))
+    ss = [{**s, "saturation": nsf.saturation_shape(np.zeros(len(s["t"])), s["sigma"])[0]} for s in ss]
+    chs = nsf.chunks(ss, size=4)
+    x = nsf._x_of(THETA, nsf.FREE, 6.0, 0.1, 100.0) + rng.normal(0, 0.05, len(nsf.FREE) + 3)
+    f, g = nsf._pass(x, nsf.FREE, chs, False)
+    for i in range(x.size):
+        h = 1e-4
+        xp, xm = x.copy(), x.copy()
+        xp[i] += h
+        xm[i] -= h
+        num = (nsf._pass(xp, nsf.FREE, chs, False)[0] - nsf._pass(xm, nsf.FREE, chs, False)[0]) / (2 * h)
+        assert g[i] == pytest.approx(num, rel=1e-3, abs=1e-3), (i, g[i], num)

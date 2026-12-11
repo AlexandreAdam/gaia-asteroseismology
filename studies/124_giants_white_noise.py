@@ -73,6 +73,7 @@ Usage:
     STUDY124_RUN=noise-v5-star gaia-seismo-jobs plan studies/124_giants_white_noise.py --machine rusty  # per-star fit
     STUDY124_RUN=noise-v5-star-v1 gaia-seismo-jobs plan studies/124_giants_white_noise.py --machine rusty  # v1: white level
     STUDY124_RUN=noise-v5-star-v2 gaia-seismo-jobs plan studies/124_giants_white_noise.py --machine rusty  # v2: cool, window
+    STUDY124_RUN=noise-v5-star-v3 gaia-seismo-jobs plan studies/124_giants_white_noise.py --machine rusty  # v3: periods, saturation
     STUDY124_RUN=quiet-labels gaia-seismo-jobs plan studies/124_giants_white_noise.py --machine rusty  # spectra's log g, E(B-V)
     STUDY124_RUN=quiet-window gaia-seismo-jobs plan studies/124_giants_white_noise.py --machine rusty  # AF window class
     gaia-seismo-jobs submit dr4-quiet-window-v1 --context --resources
@@ -89,6 +90,8 @@ Usage:
     python studies/124_giants_white_noise.py noise-refit-periods-figures  # npd01-npd02: the refit by mission period
     python studies/124_giants_white_noise.py ccd-sample-figures   # ccs01-ccs04: the gate and saturation from the CCDs
     python studies/124_giants_white_noise.py saturation-relation-figures  # csr01: the error ratio for the CCDs
+    python studies/124_giants_white_noise.py rotation-figures  # rot01-05: rotating stars against the instrument
+    python studies/124_giants_white_noise.py saturation-share-figure  # csr03: what saturation explains, by batch
     python studies/124_giants_white_noise.py early-epochs-figures # eep01-eep03: does the drift live in the early epochs
     python studies/124_giants_white_noise.py estimator-referee-figures  # erf01-erf02: which slow-term estimator is right
     python studies/124_giants_white_noise.py noise-refit-v5-figures   # rvf01-rvf04: the refit v5, held out, every bin
@@ -279,6 +282,8 @@ def run(local: bool = False):
         return noise_v5_star_v1_run(local)
     if os.environ.get("STUDY124_RUN") == "noise-v5-star-v2":
         return noise_v5_star_v2_run(local)
+    if os.environ.get("STUDY124_RUN") == "noise-v5-star-v3":
+        return noise_v5_star_v3_run(local)
     if os.environ.get("STUDY124_RUN") == "quiet-window":
         return quiet_window_run(local)
     if os.environ.get("STUDY124_RUN") == "quiet-labels":
@@ -2256,6 +2261,82 @@ def noise_v5_star_v2_run(local: bool = False):
                                   Stage("star-inject", "noise-v5-star-fit", {**one, "inject": True}, inj.count, res)),
                description="Study 124: v2 of the per-star fit, the instrument from cool quiet stars with the AF "
                            "window as a column; one white level, the white spread beside it, and injections")
+
+
+NOISE_V5_STAR_V3 = "dr4-noise-v5-star-v3"
+V3_MAX_RATIO = 3.0            # epochs of error ratio r above this dropped (9.5 % at Sky Mapper 11–11.5, CCD sample)
+V5_PERIODS_TIME = "00:45:00"  # laptop: 45 ms a star (search and model draws), ≤ 8 000 stars a bin: ~6 min + the load
+
+
+def noise_v5_star_v3_run(local: bool = False):
+    """v3 of the per-star fit: the unflagged variables out, saturation as a column, the worst epochs dropped
+    (``NOISE_V5_STAR_V3``; ``STUDY124_RUN=noise-v5-star-v3``; PLAN T1.35; Alexandre, 2026-12-11: "we need the
+    periodogram fit on the calibrator set", "Yes, plan v3"). v2 failed its read (runbook, 2026-12-11): the noisier
+    class is the stars with periods of their own (7 of 9 in the CCD sample's overlap; 18 % of its quiet stars), and
+    at G 10.8–12 the saturation offsets, which no noise term removes, inflate var z at 0.3–3 d. On v2's stars, bins,
+    cool-star cut and window column:
+
+    * **the periodic stars out** (``star_inference.periodic_stars``): each star's largest F for a sinusoid at 0.5–100 d
+      under its own noise covariance (v2's fit of the bin), above the 99th percentile of the same stars redrawn from
+      the model. The white-noise periodogram is not used: it flags 14–19 % of the model's own draws;
+    * **saturation as a column** (``noise_star_fit`` v3): each star's f(r) = max(0, 1 − (r₀/r)²), r its error ratio,
+      r₀ = 1.465, integrated flat with its own amplitude;
+    * **the epochs of r > 3 dropped** (``V3_MAX_RATIO``; 9.5 % at Sky Mapper 11–11.5 in the CCD sample).
+
+    ================  ======================  =================================================================
+    stage             task                    what it does
+    ================  ======================  =================================================================
+    periods           noise-v5-periods        each star's F*, period, the threshold from model draws; writes
+                                              ``periods_<i>.npz`` (source_id, f_star, period, periodic)
+    star-fit          noise-v5-star-fit       one white level: θ, ν, w, c_o on half 0 without the periodic
+                      --periods-run           stars, started at v2's fit; half 1 judged (PIT, log L, var z)
+                      --saturation-column
+                      --max-ratio 3
+    star-fit-spread   the same,               each star its own white level, started at v2's spread fit
+                      --white-spread
+    star-inject       the same, --inject      both halves redrawn under v2's fit, the draws above the
+                                              threshold dropped as the stars were (the cut's own bias)
+    ================  ======================  =================================================================
+
+    4 genx jobs of 10 tasks, 1 core, 6 GB: periods 45 min (``V5_PERIODS_TIME``), star-fit and star-inject 1 h,
+    star-fit-spread 3 h 30; the three fits after periods. Worst 60 core-hours, expected ~15; ~10 min, then ~1.2 h. On
+    ceph 10 npz (~0.5 MB) and 30 JSON (~1.5 MB). Needs on ceph: ``dr4-quiet-window-v1/quiet-epochs/epochs.npz``,
+    ``dr4-quiet-labels-v0/cut/labels.npz``, ``dr4-noise-v5-star-v2/star-fit/``, ``dr4-noise-v5-star-v2/star-fit-spread/``.
+    **Read** (fixed before the data), per G bin: (0) the cut: the model's own draws above F_cut 1 ± 0.5 %; the
+    periodic share and its periods by G; of the CCD sample's quiet stars in the bins, the CCD reading's periodic stars
+    (white Lomb–Scargle on CCD transits) found here in at least 70 %; (1) the injections recover every term within 2
+    sandwich errors over the set of pulls (mean ~0, sd ~1), with the cut applied to the draws; (2) star-fit's held-out
+    PIT uniform (KS below its 5 % critical value or 0.03, deciles within 1.3× the mean) and (3) var z by lag within
+    1 ± 0.1 in **every** lag bin, now including the saturation feature (G 10.8–12.5, 0.3–3 d); (4) w under 5 % in
+    every bin, and star-fit-spread's τ_W below 0.3 or its held-out log L within 0.05 nats a star of star-fit's. Go:
+    (0)–(4), then star-fit's θ, ν, w are the instrument. Else, by what fails: var z still high at 0.3–3 d at G
+    10.8–12 → the shape's r₀ or form is wrong for the epoch table's errors (refit r₀ per bin on the epochs); w or τ_W
+    still large → a second population the period test misses (activity without a coherent period): a per-star
+    activity term; the injections biased → the cut removes noise as well as stars (lower α)."""
+    import inspect
+
+    from gaia_asteroseismology.tasks import Run, Stage
+    from gaia_asteroseismology.tasks.noise_v3 import noise_v5_periods
+    v2 = noise_v5_star_v2_run(local)
+    fit, spread, inj = v2.stages
+    extra = {"saturation_column": True, "max_ratio": V3_MAX_RATIO, "periods_run": f"{NOISE_V5_STAR_V3}/periods"}
+    keys = set(inspect.signature(noise_v5_periods).parameters) - {"ctx"}
+    per_cfg = {k: v for k, v in fit.config.items() if k in keys}
+    per_cfg.update({"theta_run": f"{NOISE_V5_STAR_V2}/star-fit", "saturation_column": True,
+                    "max_ratio": V3_MAX_RATIO})
+    res_per = fit.resources if local else {**fit.resources, "time": V5_PERIODS_TIME}
+    after = ("periods",)
+    return Run(NOISE_V5_STAR_V3, (
+        Stage("periods", "noise-v5-periods", per_cfg, fit.count, res_per),
+        Stage("star-fit", "noise-v5-star-fit",
+              {**fit.config, **extra, "start_run": f"{NOISE_V5_STAR_V2}/star-fit"}, fit.count, fit.resources, after),
+        Stage("star-fit-spread", "noise-v5-star-fit",
+              {**spread.config, **extra, "start_run": f"{NOISE_V5_STAR_V2}/star-fit-spread"}, spread.count,
+              spread.resources, after),
+        Stage("star-inject", "noise-v5-star-fit",
+              {**inj.config, **extra, "start_run": f"{NOISE_V5_STAR_V2}/star-fit"}, inj.count, inj.resources, after)),
+        description="Study 124: v3 of the per-star fit: the periodic stars out (tested against the noise model), "
+                    "saturation as a per-star column, the epochs of error ratio over 3 dropped")
 
 
 def _run_bins(run: str, stage: str, pattern: str = "bin_*.json") -> list:
@@ -5163,15 +5244,30 @@ CCS_SM_BINS = ((10.5, 10.8), (10.8, 11.1), (11.1, 11.4), (11.4, 11.7), (11.7, 12
 CCS_SHARE_EDGES = (0, 0.01, 0.2, 0.4, 0.6, 0.8, 0.99, 1.01)    # a transit's share of AF2–9 CCDs saturated
 
 
-def ccd_sample_load() -> dict:
+def ccd_sample_load(only: int | None = None, group: str | None = "quiet") -> dict:
     """The per-CCD sample's batches fetched so far (``data/dr4_ccd/sample/ccd/batch_*.zip``), read by
-    ``ccd_photometry.read_zip`` and concatenated."""
+    ``ccd_photometry.read_zip`` and concatenated; ``only``: that batch file alone. ``group``: the sample's stars of that
+    group alone (``ids.npz``'s ``group``: "quiet" or "giants"; None for both). A batch is a random draw from the whole
+    sample, both groups and every magnitude range (2026-12-11: the first readings took the giants at Sky Mapper
+    10.5–12 as quiet stars)."""
     from gaia_asteroseismology.observations import ccd_photometry as cp
     files = sorted((support.ROOT / CCD_SAMPLE / "ccd").glob("batch_*.zip"))
+    if only is not None:
+        files = [f for f in files if f.name == f"batch_{only:04d}.zip"]
     if not files:
         raise FileNotFoundError(f"no batch under {support.ROOT / CCD_SAMPLE / 'ccd'}")
     parts = [cp.read_zip(f) for f in files]
     out = {k: np.concatenate([x[k] for x in parts]) for k in parts[0]}
+    ids = np.load(support.ROOT / CCD_SAMPLE / "ids.npz")
+    o = np.argsort(ids["source_id"])
+    pos = np.clip(np.searchsorted(ids["source_id"][o], out["source_id"]), 0, o.size - 1)
+    found = ids["source_id"][o][pos] == out["source_id"]
+    if not found.all():
+        raise ValueError(f"{int((~found).sum())} rows of stars not in ids.npz")
+    out["group"] = np.asarray(ids["group"])[o][pos].astype(str)
+    if group is not None:
+        keep = out["group"] == group
+        out = {k: v[keep] for k, v in out.items()}
     out["batches"] = len(files)
     return out
 
@@ -5412,6 +5508,8 @@ def ccd_sample_figures(write: bool = True) -> dict:
     for i, st in enumerate(steps):
         nums[f"ccsStep{'ABCDEFGH'[i]}"] = f"{st:.2f}"
     nums["ccsSteps"] = str(len(steps))
+    names = [f"{st:.2f}" for st in steps]                     # the book's list: the count changes with the sample
+    nums["ccsStepList"] = names[0] if len(names) == 1 else ", ".join(names[:-1]) + " and " + names[-1]
     on = np.nanmedian(q[(sm > s11 - 0.15) & (sm < s11)])
     off = np.nanmedian(q[(sm > s11) & (sm < s11 + 0.15)])
     nums["ccsStepRatio"] = f"{on / off:.2f}"
@@ -5460,6 +5558,7 @@ def _signed_tenth(x: float) -> str:
 
 
 CSR_RELATION = support.DATA / "runs" / "ccd-sample-local" / "saturation_relation.json"   # the fitted b(G, r)
+ROT_PERIODS = support.DATA / "runs" / "ccd-sample-local" / "periods.npz"   # the sample's stars' periods (rot)
 
 
 def saturation_relation_figures(write: bool = True) -> dict:
@@ -5563,6 +5662,7 @@ def saturation_relation_figures(write: bool = True) -> dict:
         for k in ("raw", "ratio", "oracle", "form"):
             nums[f"csr{w}{k.capitalize()}"] = f"{r_[k]:.2f}"
             nums[f"csr{w}{k.capitalize()}Err"] = f"{r_[k + '_e']:.2f}"
+        nums[f"csr{w}OracleShare"] = f"{100 * r_['oracle'] / r_['raw']:.0f}" if r_["raw"] > 0 else "--"
         hi = np.asarray(relation["offset"][a])[(rc > 2) & (rc < 4)]
         nums[f"csr{w}OffsetHigh"] = f"{np.max(hi):+.1f}"
         nums[f"csr{w}ShareHigh"] = f"{np.max(np.asarray(share_by_r['offset'][a])[(rc > 2) & (rc < 4)]):.2f}"
@@ -5589,6 +5689,360 @@ def saturation_relation_figures(write: bool = True) -> dict:
     nums["csrLeftOut"] = f"{100 * np.mean(np.isfinite(ratio) & (ratio >= so.R_EDGES[-1])):.0f}"
     if write:
         support.replace_numbers("csr", nums)
+    return nums
+
+
+def _day_scale_parts(C) -> list[dict]:
+    """By Sky Mapper range (``saturation_offset.G_EDGES``): the covariance between a star's transits 0.3–3 d apart,
+    raw and after each correction (the adopted form from the error ratio; the oracle from the CCDs' flags), with
+    errors from resampling stars. The same estimator as ``saturation_relation_figures``."""
+    from gaia_asteroseismology.observations import ccd_photometry as cp
+    from gaia_asteroseismology.observations import saturation_offset as so
+    sid, sm = C["source_id"], C["sm_mag"]
+    t = np.nanmedian(np.where(np.isfinite(C["t"]), C["t"], np.nan), 1)
+    fin = np.isfinite(C["af"])
+    share = (cp.saturated(C["ccd_proc"]) & fin)[:, 1:].sum(1) / np.maximum(fin[:, 1:].sum(1), 1)
+    F, E, n = cp.transit_flux(C["af"], C["afe"])
+    rel, ratio, err = so.star_relative(sid, F, E, np.isfinite(F) & np.isfinite(E) & (n >= 6))
+    ok = so.usable(rel, ratio, sm)
+    oracle = so.fit(sm, share, rel, ok, x_edges=so.S_EDGES)
+    bs = so.apply(oracle, sm, share)
+    bf = np.where(ok, so.apply_form(so.fit_form(ratio, rel, err, ok), ratio), 0.0)
+    ge, out = np.asarray(so.G_EDGES), []
+    for a in range(len(ge) - 1):
+        m = ok & (sm >= ge[a]) & (sm < ge[a + 1])
+        cov = so.lag_covariance(sid, t, [rel, rel - bf, rel - bs], err, m, (0.3, 3.0))
+        c, bt = so.estimate(cov), so.bootstrap(cov)
+        out.append({"label": f"{ge[a]:g}--{ge[a + 1]:g}", "raw": c[0], "raw_e": bt[:, 0].std(),
+                    "form": c[1], "form_e": bt[:, 1].std(), "oracle": c[2], "oracle_e": bt[:, 2].std()})
+    return out
+
+
+def saturation_share_figure(write: bool = True) -> dict:
+    """How much of the day-scale covariance saturation explains (DR4 book, "Correcting saturation from the epoch
+    table"; Alexandre, 2026-12-11: "I want to see plots about this", after the second batch). csr03, left: by Sky Mapper
+    range, the covariance between a star's transits 0.3–3 d apart before any correction and what is left after the
+    CCD flags' correction (the oracle) and after the adopted form from the error ratio; right: the same, the two batches
+    apart (a check that they agree). Numbers ``satx``."""
+    import matplotlib.pyplot as plt
+    files = sorted((support.ROOT / CCD_SAMPLE / "ccd").glob("batch_*.zip"))
+    every = _day_scale_parts(ccd_sample_load())
+    each = [_day_scale_parts(ccd_sample_load(int(f.stem.split("_")[1]))) for f in files]
+    kinds = (("raw", "no correction", "k", "o"), ("oracle", "after the CCD flags", ps.COLOURS[3], "s"),
+             ("form", "after the error-ratio form", ps.COLOURS[0], "D"))
+    x = np.arange(len(every))
+    with ps.style():
+        fig, axes = plt.subplots(1, 2, figsize=(ps.WIDTH, 3.4), sharey=True)
+        for i, (k, lab, col, mk) in enumerate(kinds):
+            axes[0].errorbar(x + (i - 1) * 0.18, [r[k] for r in every], [r[k + "_e"] for r in every], fmt=mk, ms=6,
+                             color=col, capsize=2, label=lab)
+            for b, part in enumerate(each):
+                axes[1].errorbar(x + (i - 1) * 0.18 + (b - 0.5) * 0.07, [r[k] for r in part],
+                                 [r[k + "_e"] for r in part], fmt=mk, ms=5, color=col, capsize=1.5,
+                                 mfc=col if b == 0 else "white")
+        for ax, title in zip(axes, (f"{len(files)} batches together", "each batch (filled: first; open: second)")):
+            ax.axhline(0, color="k", lw=0.8, ls=":")
+            ax.set_xticks(x, [r["label"] for r in every])
+            ax.set(xlabel="Sky Mapper magnitude", title=title)
+        axes[0].set_ylabel(r"covariance of transits 0.3--3\,d apart [ppt$^2$]")
+        axes[0].legend(frameon=False, fontsize=8, loc="upper left")
+        ps.save(fig, "csr03_what_saturation_explains.pdf", write)
+    nums = {}
+    for a, r in zip("ABC", every):
+        nums[f"satx{a}Left"] = f"{r['oracle']:.2f}"
+        nums[f"satx{a}LeftErr"] = f"{r['oracle_e']:.2f}"
+        nums[f"satx{a}LeftShare"] = f"{100 * r['oracle'] / r['raw']:.0f}" if r["raw"] > 0 else "--"
+    if write:
+        support.replace_numbers("satx", nums)
+    return {"together": every, "each": each, **nums}
+
+
+ROT_LAGS = np.array([0.02, 0.3, 1, 3, 10, 30, 100, 300, 1000])     # d: the lag bins of rot01
+ROT_FAP = 1e-3                                                     # a star is periodic below this false-alarm chance
+ROT_FREQ = np.linspace(1 / 100, 2, 40000)                          # d⁻¹: periods 0.5–100 d
+ROT_PRECESSION = 63.0                                              # d: the spin axis's precession (the scanning law)
+
+
+def _rot_pairs(sid, t, x, mask, edges, same: bool = True, cap: int = 200, seed: int = 0):
+    """Products x_i x_j of two transits by lag bin: of one star (per star: sums and counts, for resampling stars), or of
+    two different stars (pooled; at most ``cap`` partners a transit, drawn at random)."""
+    rng = np.random.default_rng(seed)
+    nb = len(edges) - 1
+    if same:
+        stars = np.unique(sid[mask])
+        S, N = np.zeros((stars.size, nb)), np.zeros((stars.size, nb))
+        for a, s_ in enumerate(stars):
+            k = np.flatnonzero(mask & (sid == s_))
+            i, j = np.triu_indices(k.size, 1)
+            lag, pr = np.abs(t[k[j]] - t[k[i]]), x[k[i]] * x[k[j]]
+            good = np.isfinite(pr)
+            b = np.searchsorted(edges, lag[good], "right") - 1
+            inb = (b >= 0) & (b < nb)
+            np.add.at(S[a], b[inb], pr[good][inb])
+            np.add.at(N[a], b[inb], 1)
+        return S, N
+    k = np.flatnonzero(mask)
+    k = k[np.argsort(t[k])]
+    tt, xx, ss = t[k], x[k], sid[k]
+    S, N = np.zeros(nb), np.zeros(nb)
+    for b in range(nb):
+        a0, a1 = np.searchsorted(tt, tt + edges[b], "left"), np.searchsorted(tt, tt + edges[b + 1], "left")
+        for q in range(tt.size):
+            j = np.arange(max(a0[q], q + 1), a1[q])
+            j = j[ss[j] != ss[q]]
+            if j.size > cap:
+                j = rng.choice(j, cap, replace=False)
+            pr = xx[q] * xx[j]
+            pr = pr[np.isfinite(pr)]
+            S[b] += pr.sum()
+            N[b] += pr.size
+    return S, N
+
+
+def _rot_mean(S, N, n_boot: int = 200, seed: int = 1):
+    """The pooled mean product by lag bin and its error from resampling stars (rows of S, N)."""
+    m = S.sum(0) / np.maximum(N.sum(0), 1)
+    rng = np.random.default_rng(seed)
+    bt = np.array([(lambda r: S[r].sum(0) / np.maximum(N[r].sum(0), 1))(rng.integers(0, S.shape[0], S.shape[0]))
+                   for _ in range(n_boot)])
+    return m, bt.std(0)
+
+
+def _rot_sine(t, y, e, f):
+    """Weighted least squares of y = c + a cos 2πft + b sin 2πft: the amplitude, the phase and the amplitude's error."""
+    X = np.column_stack([np.ones_like(t), np.cos(2 * np.pi * f * t), np.sin(2 * np.pi * f * t)])
+    W = 1 / e ** 2
+    A = X.T @ (X * W[:, None])
+    beta = np.linalg.solve(A, X.T @ (W * y))
+    cov = np.linalg.inv(A)
+    amp = float(np.hypot(beta[1], beta[2]))
+    amp_e = float(np.sqrt((beta[1] ** 2 * cov[1, 1] + beta[2] ** 2 * cov[2, 2]) / max(amp ** 2, 1e-30)))
+    return amp, float(np.arctan2(beta[2], beta[1])), amp_e
+
+
+def rotation_vs_instrument_figures(write: bool = True) -> dict:
+    """What the quiet stars' day-scale covariance is: stars that vary, or the instrument (DR4 book, "Rotating stars
+    in the quiet sample"; Alexandre, 2026-12-11: "what can this be", then "add a section in the book about this, I
+    want to see the tests you made to tell the rotating stars from the instrument"). On the per-CCD sample's quiet stars
+    (``ccd_sample_load``; the giants apart, 2026-12-11), each transit's flux over its star's median (``saturation_offset.star_relative``), in ppt:
+    rot01, the mean product of two transits by lag, of one star and of two different stars (a shared, instrumental
+    signal would correlate different stars observed at the same time), and of the whole transit against the CCDs'
+    departures from their transit's mean (one CCD's calibration would show in the second); rot02, how the day-scale
+    covariance is shared among stars (a property of a few stars, or of every star), and its level in the periodic
+    stars, the others, and the sample's giants (not quiet stars: their own variability, for contrast); rot03, three
+    periodic stars folded on their period, the two fields of view apart; rot04, two tests of the periods that do not
+    select on the covariance: the fit in each field of view alone (a star's own light is the same in both) and the
+    sampling's own periodogram at the period found (an alias of the scanning law would sit on its peaks), with the
+    periods against the precession's 63 d and its fractions; rot05, the day-scale covariance by Sky Mapper range with
+    every star, without the periodic stars, and without them after the CCD flags' saturation correction. Writes the
+    stars' periods to ``ROT_PERIODS``. Numbers ``rot``."""
+    import matplotlib.pyplot as plt
+    from astropy.timeseries import LombScargle
+
+    from gaia_asteroseismology.observations import ccd_photometry as cp
+    from gaia_asteroseismology.observations import saturation_offset as so
+    C = ccd_sample_load()
+    sid, sm, tid = C["source_id"], C["sm_mag"], C["transit_id"]
+    fov = 1 + ((tid >> 15) & 3)
+    t = np.nanmedian(np.where(np.isfinite(C["t"]), C["t"], np.nan), 1)
+    F, E, n = cp.transit_flux(C["af"], C["afe"])
+    rel, ratio, err = so.star_relative(sid, F, E, np.isfinite(F) & np.isfinite(E) & (n >= 6))
+    ok = so.usable(rel, ratio, sm) & np.isfinite(t)
+    x = np.where(ok & (np.abs(rel) < so.MAX_REL), rel, np.nan)
+    mid = ok & (sm >= 11) & (sm < 12)
+    lagc = np.sqrt(ROT_LAGS[1:] * ROT_LAGS[:-1])
+    # rot01: same star against two stars; the whole transit against one CCD's departure
+    Ss, Ns = _rot_pairs(sid, t, x, mid, ROT_LAGS)
+    same, same_e = _rot_mean(Ss, Ns)
+    So, No = _rot_pairs(sid, t, x, mid, ROT_LAGS, same=False)
+    other = So / np.maximum(No, 1)
+    af = C["af"][:, 1:]
+    ccd = np.full(af.shape, np.nan)
+    for s_ in np.unique(sid[mid]):
+        k = np.flatnonzero(mid & (sid == s_))
+        ccd[k] = 1e3 * (af[k] / np.nanmedian(af[k], 0) - 1)
+    dev = ccd - np.nanmean(ccd, 1, keepdims=True)
+    dev = np.where(np.abs(dev) < so.MAX_REL, dev, np.nan)
+    Sd, Nd = np.zeros_like(Ss), np.zeros_like(Ns)
+    for c in range(dev.shape[1]):                                # each CCD's departure, its products by lag
+        a_, b_ = _rot_pairs(sid, t, dev[:, c], mid, ROT_LAGS)
+        Sd, Nd = Sd + a_, Nd + b_
+    ccd_dev, ccd_dev_e = _rot_mean(Sd, Nd)
+    # periods, and the per-star day-scale product
+    L = np.load(support.DATA / "runs" / "dr4-quiet-labels-v0" / "cut" / "labels.npz")
+    labelled = np.isin(sid, L["source_id"])
+    rows = []
+    for s_ in np.unique(sid[ok]):
+        k = ok & (sid == s_)
+        if k.sum() < 30:
+            continue
+        ls = LombScargle(t[k], rel[k], err[k])
+        pw = ls.power(ROT_FREQ, method="fast")
+        i = int(np.argmax(pw))
+        fap = float(ls.false_alarm_probability(pw[i], minimum_frequency=ROT_FREQ[0], maximum_frequency=ROT_FREQ[-1]))
+        win = LombScargle(t[k], np.ones(k.sum()), fit_mean=False, center_data=False).power(ROT_FREQ, method="fast")
+        win_rank = float(np.mean(win < win[i]))                  # the sampling's own power at the period, as a rank
+        a1 = a2 = p1 = p2 = e1 = e2 = np.nan
+        for fv in (1, 2):
+            kk = k & (fov == fv)
+            if kk.sum() >= 12:
+                amp, ph, ae = _rot_sine(t[kk], rel[kk], err[kk], ROT_FREQ[i])
+                if fv == 1:
+                    a1, p1, e1 = amp, ph, ae
+                else:
+                    a2, p2, e2 = amp, ph, ae
+        a_, b_ = _rot_pairs(sid, t, x, ok & (sid == s_), np.array([0.3, 3.0]))
+        day = float(a_[0, 0] / b_[0, 0]) if b_[0, 0] >= 10 else np.nan
+        rows.append((s_, float(np.nanmedian(sm[k])), int(k.sum()), 1 / ROT_FREQ[i], fap, win_rank, a1, a2, p1, p2, e1,
+                     e2, day, bool(labelled[k][0]), float(np.nanstd(x[k]))))
+    R = {name: np.array([r[c] for r in rows]) for c, name in enumerate(
+        ("source_id", "g", "n", "period", "fap", "win_rank", "amp1", "amp2", "phase1", "phase2", "amp1_e", "amp2_e",
+         "day", "labelled", "rms"))}
+    periodic = R["fap"] < ROT_FAP
+    if write:
+        ROT_PERIODS.parent.mkdir(parents=True, exist_ok=True)
+        np.savez(ROT_PERIODS, **R)
+    # rot05: by Sky Mapper range, every star, the periodic stars out, and then the saturation correction
+    fin = np.isfinite(C["af"])
+    share = (cp.saturated(C["ccd_proc"]) & fin)[:, 1:].sum(1) / np.maximum(fin[:, 1:].sum(1), 1)
+    oracle = so.fit(sm, share, rel, ok, x_edges=so.S_EDGES)
+    bs = so.apply(oracle, sm, share)
+    quiet_star = ~np.isin(sid, R["source_id"][periodic]) & np.isin(sid, R["source_id"])
+    ge = np.asarray(so.G_EDGES)
+    left = []
+    for a in range(len(ge) - 1):
+        g = ok & (sm >= ge[a]) & (sm < ge[a + 1]) & np.isin(sid, R["source_id"])
+        out = {"label": f"{ge[a]:g}--{ge[a + 1]:g}"}
+        for name, mm, y in (("all", g, rel), ("quiet", g & quiet_star, rel), ("quiet_sat", g & quiet_star, rel - bs)):
+            cov = so.lag_covariance(sid, t, [y], err, mm, (0.3, 3.0))
+            c, bt = so.estimate(cov), so.bootstrap(cov)
+            out[name], out[name + "_e"] = float(c[0]), float(bt[:, 0].std())
+        stars_g = np.isin(R["source_id"], np.unique(sid[g]))
+        out["periodic_share"] = float(np.mean(periodic[stars_g]))
+        left.append(out)
+    # figures
+    gold = ps.COLOURS
+    with ps.style():
+        fig, axes = plt.subplots(1, 2, figsize=(ps.WIDTH, 3.4), sharey=True)
+        axes[0].errorbar(lagc, same, same_e, fmt="o-", ms=5, color="k", capsize=2, label="two transits of one star")
+        axes[0].plot(lagc, other, "s--", ms=5, color=gold[3], label="transits of two stars")
+        axes[1].errorbar(lagc, same, same_e, fmt="o-", ms=5, color="k", capsize=2, label="the whole transit")
+        axes[1].errorbar(lagc, ccd_dev, ccd_dev_e, fmt="D--", ms=5, color=gold[0], capsize=2,
+                         label="one CCD against its transit")
+        for ax, title in zip(axes, ("one star, or shared?", "the transit, or one CCD?")):
+            ax.set_xscale("log")
+            ax.axhline(0, color="k", lw=0.8, ls=":")
+            ax.set(xlabel="time between transits [d]", title=title)
+            ax.legend(frameon=False, fontsize=9)
+        axes[0].set_ylabel(r"mean product [ppt$^2$]")
+        ps.save(fig, "rot01_who_carries_it.pdf", write)
+
+        fig, axes = plt.subplots(1, 2, figsize=(ps.WIDTH, 3.4))
+        d = R["day"][np.isfinite(R["day"])]
+        d = np.sort(np.clip(d, 0, None))[::-1]
+        axes[0].plot(100 * np.arange(1, d.size + 1) / d.size, 100 * np.cumsum(d) / d.sum(), color="k", lw=2)
+        axes[0].plot([0, 100], [0, 100], color="k", lw=0.8, ls=":")
+        axes[0].set(xlabel="stars, largest first [\\%]", ylabel="share of the day-scale covariance [\\%]",
+                    xlim=(0, 100), ylim=(0, 100), title="a few stars carry it")
+        vals, errs, counts = [], [], []
+        for gm in (periodic, ~periodic):                         # rot05's estimator, every Sky Mapper range together
+            cov = so.lag_covariance(sid, t, [rel], err, ok & np.isin(sid, R["source_id"][gm]), (0.3, 3.0))
+            vals.append(float(so.estimate(cov)[0]))
+            errs.append(float(so.bootstrap(cov)[:, 0].std()))
+            counts.append(int(gm.sum()))
+        G_ = ccd_sample_load(group="giants")                     # the sample's giants, for contrast (not quiet stars)
+        gt = np.nanmedian(np.where(np.isfinite(G_["t"]), G_["t"], np.nan), 1)
+        gF, gE, gn = cp.transit_flux(G_["af"], G_["afe"])
+        grel, gratio, gerr = so.star_relative(G_["source_id"], gF, gE, np.isfinite(gF) & np.isfinite(gE) & (gn >= 6))
+        gok = so.usable(grel, gratio, G_["sm_mag"]) & np.isfinite(gt)
+        cov = so.lag_covariance(G_["source_id"], gt, [grel], gerr, gok, (0.3, 3.0))
+        vals.append(float(so.estimate(cov)[0]))
+        errs.append(float(so.bootstrap(cov)[:, 0].std()))
+        counts.append(len(cov["weights"]))
+        group_cov = dict(zip(("periodic", "quiet", "giants"), zip(vals, errs)))
+        axes[1].bar(range(3), vals, yerr=errs, color=[gold[3], gold[0], gold[5]], capsize=3)
+        for i_, c_ in enumerate(counts):
+            axes[1].text(i_, 0.02 * max(vals), f"{c_}", ha="center", va="bottom", color="white", fontsize=10)
+        axes[1].set_xticks(range(3), ["periodic", "not\nperiodic", "giants"], fontsize=10)
+        axes[1].set(ylabel=r"day-scale covariance [ppt$^2$]", title="quiet stars, and the giants")
+        ps.save(fig, "rot02_few_stars.pdf", write)
+
+        best = np.argsort(np.where(periodic, R["fap"], np.inf))[:3]
+        fig, axes = plt.subplots(1, 3, figsize=(ps.WIDTH, 3.0), sharey=False)
+        for ax, b in zip(axes, best):
+            k = ok & (sid == R["source_id"][b])
+            ph = (t[k] / R["period"][b]) % 1
+            for fv, mk, col in ((1, "o", gold[0]), (2, "s", gold[3])):
+                kk = fov[k] == fv
+                ax.plot(np.r_[ph[kk], ph[kk] + 1], np.r_[rel[k][kk], rel[k][kk]], mk, ms=3, color=col,
+                        mfc=col if fv == 1 else "white", label=f"field of view {fv}")
+            ax.set(xlabel="phase", title=f"$G$ {R['g'][b]:.1f}, period {R['period'][b]:.1f} d")
+        axes[0].set_ylabel("flux against the star's median [ppt]")
+        axes[0].legend(frameon=False, fontsize=8)
+        ps.save(fig, "rot03_rotators.pdf", write)
+
+        fig, axes = plt.subplots(1, 2, figsize=(ps.WIDTH, 3.4))
+        fp = periodic & np.isfinite(R["amp1"]) & np.isfinite(R["amp2"])
+        axes[0].errorbar(R["amp1"][fp], R["amp2"][fp], R["amp2_e"][fp], R["amp1_e"][fp], fmt="o", ms=3,
+                         color="k", alpha=0.6, elinewidth=0.6)
+        hi = np.nanpercentile(np.r_[R["amp1"][fp], R["amp2"][fp]], 99)
+        axes[0].plot([0, hi], [0, hi], color=gold[3], lw=1)
+        axes[0].set(xlabel="amplitude in field of view 1 [ppt]", ylabel="amplitude in field of view 2 [ppt]",
+                    title="the same light in both telescopes")
+        bins = np.geomspace(0.5, 100, 30)
+        axes[1].hist(R["period"][periodic], bins, color="k", histtype="step", lw=2)
+        for q in range(1, 13):
+            axes[1].axvline(ROT_PRECESSION / q, color=gold[3], lw=0.8, ls=":")
+        axes[1].set(xscale="log", xlabel="period [d]", ylabel="periodic stars", title="periods (dotted: 63 d / 1 to 12)")
+        ps.save(fig, "rot04_fields_and_sampling.pdf", write)
+
+        fig, ax = plt.subplots(figsize=(ps.WIDTH * 0.62, 3.4))
+        xx = np.arange(len(left))
+        for i_, (key, lab, col, mk) in enumerate((("all", "every star", "k", "o"),
+                                                   ("quiet", "periodic stars out", gold[0], "s"),
+                                                   ("quiet_sat", "and saturation corrected", gold[3], "D"))):
+            ax.errorbar(xx + (i_ - 1) * 0.18, [r[key] for r in left], [r[key + "_e"] for r in left], fmt=mk, ms=6,
+                        color=col, capsize=2, label=lab)
+        ax.axhline(0, color="k", lw=0.8, ls=":")
+        ax.set_xticks(xx, [r["label"] for r in left])
+        ax.set(xlabel="Sky Mapper magnitude", ylabel=r"covariance 0.3--3\,d apart [ppt$^2$]",
+               ylim=(0, 1.5 * max(r["all"] + r["all_e"] for r in left)))
+        ax.legend(frameon=False, fontsize=9, loc="upper left")
+        ps.save(fig, "rot05_what_is_left.pdf", write)
+    # numbers
+    day_bin = int(np.searchsorted(ROT_LAGS, 1.0, "right") - 1)          # the 1–3 d bin
+    long_bin = int(np.searchsorted(ROT_LAGS, 100.0, "right") - 1)       # the 100–300 d bin
+    fpr = periodic & np.isfinite(R["amp1"]) & np.isfinite(R["amp2"])
+    pull = (R["amp2"] - R["amp1"])[fpr] / np.hypot(R["amp1_e"], R["amp2_e"])[fpr]
+    dphi = np.abs(np.angle(np.exp(1j * (R["phase2"] - R["phase1"])[fpr])))
+    near = np.zeros(R["period"].size, bool)
+    for q in range(1, 13):
+        near |= np.abs(np.log(R["period"] * q / ROT_PRECESSION)) < 0.03
+    dd = np.sort(np.clip(R["day"][np.isfinite(R["day"])], 0, None))[::-1]
+    nums = {"rotStars": str(len(R["source_id"])), "rotPeriodic": str(int(periodic.sum())),
+            "rotPeriodicShare": f"{100 * periodic.mean():.0f}", "rotFap": support.sci(ROT_FAP, 0),
+            "rotSameDay": f"{same[day_bin]:.1f}", "rotSameDayErr": f"{same_e[day_bin]:.1f}",
+            "rotOtherDay": f"{other[day_bin]:.2f}", "rotSameLong": f"{same[long_bin]:.2f}",
+            "rotCcdDay": f"{ccd_dev[day_bin]:.2f}", "rotCcdDayErr": f"{ccd_dev_e[day_bin]:.2f}",
+            "rotTopTen": f"{100 * dd[:dd.size // 10].sum() / dd.sum():.0f}",
+            **{f"rot{k.capitalize()}Day": f"{v[0]:.2f}" for k, v in group_cov.items()},
+            **{f"rot{k.capitalize()}DayErr": f"{v[1]:.2f}" for k, v in group_cov.items()},
+            "rotGiantStars": str(counts[2]),
+            "rotFovPullSd": f"{np.std(pull):.2f}", "rotFovPullMed": f"{np.median(pull):+.2f}",
+            "rotFovPhase": f"{np.degrees(np.median(dphi)):.0f}", "rotFovStars": str(int(fpr.sum())),
+            "rotWindowHigh": f"{100 * np.mean(R['win_rank'][periodic] > 0.99):.0f}",
+            "rotNearPrecession": f"{100 * np.mean(near[periodic]):.0f}",
+            "rotNearPrecessionAll": f"{100 * np.mean(near[~periodic]):.0f}",
+            "rotPeriodMedian": f"{np.median(R['period'][periodic]):.0f}"}
+    for a, r in zip("ABC", left):
+        nums[f"rot{a}G"] = r["label"]
+        for key in ("all", "quiet", "quiet_sat"):
+            nm = {"all": "All", "quiet": "Quiet", "quiet_sat": "QuietSat"}[key]
+            nums[f"rot{a}{nm}"] = f"{r[key]:.2f}"
+            nums[f"rot{a}{nm}Err"] = f"{r[key + '_e']:.2f}"
+        nums[f"rot{a}Share"] = f"{100 * r['periodic_share']:.0f}"
+    if write:
+        support.replace_numbers("rot", nums)
     return nums
 
 
@@ -9038,6 +9492,10 @@ if __name__ == "__main__":
         print(json.dumps(ccd_sample_figures(), indent=1))
     elif sys.argv[1:2] == ["saturation-relation-figures"]:   # csr01: the error ratio for the CCDs
         print(json.dumps(saturation_relation_figures(), indent=1))
+    elif sys.argv[1:2] == ["rotation-figures"]:      # rot01–05: rotating stars or the instrument
+        print(json.dumps(rotation_vs_instrument_figures(), indent=1))
+    elif sys.argv[1:2] == ["saturation-share-figure"]:   # csr03: how much of the day-scale covariance saturation explains
+        print(json.dumps(saturation_share_figure(), indent=1, default=float))
     elif sys.argv[1:2] == ["early-epochs-figures"]:     # eep01–03: does the drift live in the early epochs
         print(json.dumps(early_epochs_figures(), indent=1))
     elif sys.argv[1:2] == ["estimator-referee-figures"]:   # erf01–02: which estimator of the slow term is right

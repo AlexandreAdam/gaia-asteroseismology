@@ -67,7 +67,16 @@
   injections' truth) and judges the held-out half under it too (``held_out_start``). v2 (2026-12-10; PLAN T1.35 (2)
   (g)): ``--labels L [--max-teff T]`` keeps the stars below the hot-star cut (the labels file's T_eff < T, 6 200 K;
   the giants are all below 5 500 K), ``--window-column`` integrates each star's fainter-AF-window offset flat (needs
-  an epochs file with ``window``, ``dr4-quiet-window-v1``'s; ``noise_star_fit`` v2).
+  an epochs file with ``window``, ``dr4-quiet-window-v1``'s; ``noise_star_fit`` v2). v3 (2026-12-11; PLAN T1.35):
+  ``--saturation-column`` integrates each star's saturation shape f(r) flat (``noise_star_fit`` v3), ``--max-ratio X``
+  drops the epochs of error ratio r > X, ``--periods-run P`` leaves out the stars ``P/periods_<i>.npz`` found periodic
+  (and, with ``inject``, the redrawn stars above that file's threshold: the cut's own bias is in the injections).
+* ``noise-v5-periods`` (the same star options as ``noise-v5-star-fit``, and ``--theta-run R`` a per-star fit run):
+  index i takes G bin i's stars, both halves (``max_stars`` a half), and tests each for a sinusoid against the noise
+  model of R's fit of the bin (``star_inference.periodic_stars``: the largest F over 0.01–2 d⁻¹ under the star's own
+  covariance, the threshold the 99th percentile of the same stars redrawn from the model). Writes
+  ``periods_<i>.npz``: ``source_id``, ``f_star``, ``period``, ``periodic``, ``f_cut``, the draws' ``f_null`` and the
+  θ used (``theta_json``).
 * ``noise-v3-giant-pairs --batches B --n-batches K --per-task P --sources F --instrument I``: index i takes the raw
   batches ``B/batch_<k>.npz`` for k = iP … min((i + 1)P, K) − 1, keeps the stars of F (the pre-cut file: ``source_id``,
   ``phot_g_mean_mag``, ``bp_rp``, ``lum_flame``, ``ra``, ``dec``) below ``max_lum`` L☉ (FLAME), each in its cell of
@@ -440,20 +449,34 @@ def cool_stars(source_id, labels: str, max_teff: float = HOT_CUT_TEFF) -> np.nda
 
 def _quiet_stars(ctx, epochs, flags, sources, instrument, lo, hi, max_colour, min_colour, evolved_margin,
                  hold_out_sky, max_stars, windows, min_epochs, labels: str = "", max_teff: float = HOT_CUT_TEFF,
-                 window_column: bool = False) -> dict:
+                 window_column: bool = False, saturation_column: bool = False, max_ratio: float = 0.0,
+                 periods: str = "", counts: dict | None = None) -> dict:
     """G bin [lo, hi)'s evolved quiet stars as records for a per-star likelihood, by half ({0: fitted, 1: held out}):
     ``t`` sorted, ``y`` with instrument I's drift removed, ``sigma``, ``fov`` (epochs with a known field only, the
     common windows out), ``source_id``; at most ``max_stars`` a half, at least ``min_epochs`` epochs. With ``labels``,
     only the stars below the hot-star cut (``cool_stars``); with ``window_column``, each epoch's ``window`` (1 in the
-    fainter AF window class, ``transit_acq_flags`` bit 4; the epochs file must carry ``window``)."""
+    fainter AF window class, ``transit_acq_flags`` bit 4; the epochs file must carry ``window``); with
+    ``max_ratio``, the epochs whose error ratio r (``noise_star_fit.saturation_shape``) exceeds it dropped; with
+    ``saturation_column``, each epoch's ``saturation`` shape f(r) (v3); with ``periods`` (a ``noise-v5-periods``
+    file), the stars it found periodic left out. ``counts``, if given, gains ``periodic`` (stars left out) and
+    ``ratio_dropped`` (epochs)."""
     from ..observations.common_dimming import KEPT, in_common_windows
     from ..star_inference.instrument_fit import InstrumentFit
+    from ..star_inference.noise_star_fit import saturation_shape
     from ..star_inference.object_nuisance import fainter_window
+    dropped = 0
     with np.load(_path(ctx, epochs), allow_pickle=False) as f:
         rows = quiet_rows(f, _path(ctx, flags), _path(ctx, sources), lo, hi, max_colour, min_colour, evolved_margin,
                           hold_out_sky)
         if labels:
             rows = rows[cool_stars(np.asarray(f["source_id"], np.int64)[rows], _path(ctx, labels), max_teff)]
+        if periods:
+            with np.load(_path(ctx, periods), allow_pickle=False) as P:
+                out_ids = np.asarray(P["source_id"], np.int64)[np.asarray(P["periodic"], bool)]
+            gone = np.isin(np.asarray(f["source_id"], np.int64)[rows], out_ids)
+            rows = rows[~gone]
+            if counts is not None:
+                counts["periodic"] = int(gone.sum())
         sid = np.asarray(f["source_id"], np.int64)[rows]
         y, sg, m, t, fov = (f[k][rows] for k in ("y", "sigma", "mask", "t", "fov"))
         if window_column:
@@ -473,14 +496,23 @@ def _quiet_stars(ctx, epochs, flags, sources, instrument, lo, hi, max_colour, mi
             mk = mk & np.isin(fov[k], (1, 2))
             if mk.sum() < min_epochs:
                 continue
-            o = np.argsort(t[k][mk])
-            tt, ss, ff = t[k][mk][o], sg[k][mk][o], fov[k][mk][o]
-            yy = y[k][mk][o] - (drift(tt, np.zeros(tt.size, int)) if drift is not None else 0.0)
+            fs, r = saturation_shape(y[k][mk], sg[k][mk])     # r against the median of the epochs before the cut
+            keep = r <= max_ratio if max_ratio else np.ones(r.size, bool)
+            dropped += int((~keep).sum())
+            if keep.sum() < min_epochs:
+                continue
+            o = np.argsort(t[k][mk][keep])
+            tt, ss, ff = t[k][mk][keep][o], sg[k][mk][keep][o], fov[k][mk][keep][o]
+            yy = y[k][mk][keep][o] - (drift(tt, np.zeros(tt.size, int)) if drift is not None else 0.0)
             rec = {"t": tt, "y": yy, "sigma": ss, "fov": ff, "source_id": int(sid[k])}
             if window_column:
-                rec["window"] = fainter_window(np.asarray(win[k])[mk][o]).astype(np.int8)   # bit 4; −1 neither
+                rec["window"] = fainter_window(np.asarray(win[k])[mk][keep][o]).astype(np.int8)   # bit 4; −1 neither
+            if saturation_column:
+                rec["saturation"] = fs[keep][o]
             stars.append(rec)
         out[h] = stars
+    if counts is not None:
+        counts["ratio_dropped"] = dropped
     return out
 
 
@@ -534,12 +566,14 @@ def noise_v5_star_fit(ctx, epochs: str = "", flags: str = "", sources: str = "",
                       hold_out_sky: str = HELD_OUT, max_stars: int = 4000, per_bin: int = 40, seed: int = 0,
                       windows: str = CURRENT_WINDOWS, min_epochs: int = 30, inject: bool = False,
                       white_spread: bool = False, start_run: str = "", labels: str = "",
-                      max_teff: float = HOT_CUT_TEFF, window_column: bool = False):
+                      max_teff: float = HOT_CUT_TEFF, window_column: bool = False,
+                      saturation_column: bool = False, max_ratio: float = 0.0, periods_run: str = ""):
     """One G bin's v5 terms fitted by each quiet star's own likelihood, and judged on the held-out half; with
     ``inject``, on draws under the pair fit's terms at the stars' own times; with ``white_spread``, each star's own
     white level; with ``start_run``, started at (and judged beside) that run's fit of the bin; with ``labels``, the cool
     stars only (``cool_stars``, T_eff < ``max_teff``); with ``window_column``, the fainter AF window's offset per star
-    integrated flat (module docstring)."""
+    integrated flat; with ``saturation_column``, ``max_ratio`` and ``periods_run``, v3's saturation column, epoch cut
+    and periodic stars out (module docstring)."""
     from ..star_inference import noise_star_fit as nsf
     if not (epochs and flags and sources and instrument and g_edges and theta_run):
         raise ValueError("noise-v5-star-fit needs --epochs, --flags, --sources, --instrument, --g-edges, --theta-run")
@@ -547,15 +581,21 @@ def noise_v5_star_fit(ctx, epochs: str = "", flags: str = "", sources: str = "",
     pair = json.loads(_path(ctx, f"{theta_run}/bin_{b:04d}.json").read_text())
     theta0 = pair["parts"][pair["main"]]
     t0 = time.time()
+    counts = {}
+    periods = f"{periods_run}/periods_{b:04d}.npz" if periods_run else ""
     halves = _quiet_stars(ctx, epochs, flags, sources, instrument, lo, hi, max_colour, min_colour, evolved_margin,
-                          hold_out_sky, max_stars, windows, min_epochs, labels, max_teff, window_column)
+                          hold_out_sky, max_stars, windows, min_epochs, labels, max_teff, window_column,
+                          saturation_column, max_ratio, periods, counts)
     rng = np.random.default_rng(seed + b)
     out = {"bin": b, "g_range": [lo, hi], "theta_run": theta_run, "main": pair["main"], "theta_pairs": theta0,
            "inject": inject, "white_spread": white_spread, "start_run": start_run, "labels": labels,
            "max_teff": max_teff if labels else None, "window_column": window_column,
            "window_stars": [int(sum(1 for s in halves[h] if "window" in s and 0 < np.sum(s["window"]) < len(s["t"])))
                             for h in (0, 1)],
-           "stars": [len(halves[0]), len(halves[1])]}
+           "stars": [len(halves[0]), len(halves[1])], "saturation_column": saturation_column,
+           "max_ratio": max_ratio, "periods_run": periods_run, **counts,
+           "saturation_stars": [int(sum(1 for s in halves[h] if np.any(np.asarray(s.get("saturation", 0.0)) > 0)))
+                                for h in (0, 1)]}
     start = None
     if start_run:
         prev = json.loads(_path(ctx, f"{start_run}/star_fit_{ctx.index:04d}.json").read_text())
@@ -570,6 +610,15 @@ def noise_v5_star_fit(ctx, epochs: str = "", flags: str = "", sources: str = "",
             halves[h] = nsf.simulate(halves[h], truth, INJECT_SCALE["nu"], INJECT_SCALE["w"],
                                      INJECT_SCALE["c_out"], rng, tau_w=tau_true)
         out["truth"] = {**truth, **INJECT_SCALE, "tau_w": tau_true}
+        if periods:                                     # the cut applied to the draws as to the stars
+            from ..star_inference import periodic_stars as pst
+            with np.load(_path(ctx, periods), allow_pickle=False) as P:
+                f_cut, th_p = float(P["f_cut"]), json.loads(str(P["theta_json"]))
+            for h in (0, 1):
+                fs = pst.search(halves[h], th_p["theta"], th_p["nu"])["f_star"]
+                halves[h] = [s for s, x in zip(halves[h], fs, strict=True) if not x > f_cut]
+            out["inject_periodic_dropped"] = [n - len(halves[h]) for h, n in zip((0, 1), out["stars"], strict=True)]
+            out["stars"] = [len(halves[0]), len(halves[1])]
     if start:
         fit = nsf.fit(halves[0], start["theta"], nu0=start["nu"], w0=float(np.clip(start["w"], 1e-4, 0.5)),
                       c0=float(np.clip(start["c_out"], 2.0, 1e6)), white_spread=white_spread)
@@ -601,6 +650,42 @@ def noise_v5_star_fit(ctx, epochs: str = "", flags: str = "", sources: str = "",
     name = "star_inject" if inject else "star_fit"
     (ctx.output_dir / f"{name}_{ctx.index:04d}.json").write_text(json.dumps(out, indent=1))
     return {"bin": b, "stars": out["stars"], "converged": fit["converged"]}
+
+
+@task("noise-v5-periods")
+def noise_v5_periods(ctx, epochs: str = "", flags: str = "", sources: str = "", instrument: str = "",
+                     g_edges: str = "", bins: str = "", theta_run: str = "", max_colour: float = MAX_COLOUR,
+                     min_colour: float = MIN_COLOUR, evolved_margin: float = EVOLVED_MARGIN,
+                     hold_out_sky: str = HELD_OUT, max_stars: int = 4000, seed: int = 0,
+                     windows: str = CURRENT_WINDOWS, min_epochs: int = 30, labels: str = "",
+                     max_teff: float = HOT_CUT_TEFF, window_column: bool = False, saturation_column: bool = False,
+                     max_ratio: float = 0.0, false_rate: float = 0.01):
+    """One G bin's stars (both halves, the fit's star options) tested for a period of their own against the noise
+    model of ``theta_run``'s per-star fit of the bin (``star_inference.periodic_stars``; module docstring)."""
+    from ..star_inference import periodic_stars as pst
+    if not (epochs and flags and sources and instrument and g_edges and theta_run):
+        raise ValueError("noise-v5-periods needs --epochs, --flags, --sources, --instrument, --g-edges, --theta-run")
+    b, lo, hi = _bin_of(ctx, g_edges, bins)
+    prev = json.loads(_path(ctx, f"{theta_run}/star_fit_{b:04d}.json").read_text())
+    if prev["bin"] != b or prev["g_range"] != [lo, hi]:
+        raise ValueError(f"{theta_run}'s bin {b} is {prev['g_range']}, not [{lo}, {hi}]")
+    fit = prev["fit"]
+    t0 = time.time()
+    halves = _quiet_stars(ctx, epochs, flags, sources, instrument, lo, hi, max_colour, min_colour, evolved_margin,
+                          hold_out_sky, max_stars, windows, min_epochs, labels, max_teff, window_column,
+                          saturation_column, max_ratio)
+    stars = halves[0] + halves[1]
+    found = pst.search(stars, fit["theta"], fit["nu"])
+    f_cut, f_null = pst.threshold(stars, fit["theta"], fit["nu"], fit["c_out"], np.random.default_rng(seed + b),
+                                  false_rate)
+    periodic = found["f_star"] > f_cut
+    ctx.output_dir.mkdir(parents=True, exist_ok=True)
+    np.savez(ctx.output_dir / f"periods_{b:04d}.npz", source_id=np.array([s["source_id"] for s in stars], np.int64),
+             n=np.array([len(s["t"]) for s in stars]), f_star=found["f_star"], period=found["period"],
+             periodic=periodic, f_cut=f_cut, f_null=f_null, false_rate=false_rate,
+             theta_json=json.dumps({"run": theta_run, "theta": fit["theta"], "nu": fit["nu"], "c_out": fit["c_out"]}),
+             g_range=np.array([lo, hi]), seconds=time.time() - t0)
+    return {"bin": b, "stars": len(stars), "periodic": int(periodic.sum()), "f_cut": f_cut}
 
 
 def giant_cells(g, colour, abs_b, cells=GIANT_CELLS) -> np.ndarray:

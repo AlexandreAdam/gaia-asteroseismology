@@ -765,3 +765,76 @@ def test_quiet_window_run(monkeypatch):
     assert st["clean-quiet"].count == 43 and st["clean-quiet"].config["per_task"] == 6
     assert st["quiet-epochs"].config == {"clean": "dr4-quiet-window-v1/clean-quiet", "batches": 256}
     assert st["quiet-epochs"].depends_on == ("clean-quiet",)
+
+
+@pytest.mark.parametrize("inject", [False, True])
+def test_v5_star_fit_task_v3_periods_saturation_and_the_ratio_cut(tmp_path, monkeypatch, inject):
+    """v3: ``noise-v5-periods`` finds the stars with a planted 3 d sinusoid against the noise model of a per-star fit;
+    ``noise-v5-star-fit --periods-run`` leaves them out (and, injecting, cuts the draws by the same threshold),
+    ``--max-ratio`` drops the epochs of large error ratio and ``--saturation-column`` gives the stars whose shape rises
+    their column."""
+    import json
+    opts = _v5_small_bin(tmp_path, monkeypatch, n_star=60, n_ep=70)
+    with np.load(opts["epochs"]) as z:
+        arrays = dict(z)
+    rng = np.random.default_rng(5)
+    planted = np.arange(arrays["y"].shape[0]) % 6 == 0
+    arrays["y"] = arrays["y"] + planted[:, None] * 6e-3 * np.sin(2 * np.pi * arrays["t"] / 3.0)
+    big = rng.random(arrays["y"].shape) < 0.1
+    arrays["sigma"] = np.where(big, arrays["sigma"] * rng.choice([2.0, 4.0], arrays["y"].shape), arrays["sigma"])
+    arrays["y"] = arrays["y"] + big * 1e-3
+    np.savez(opts["epochs"], **arrays)
+    v0 = tmp_path / "v0"
+    task.noise_v5_star_fit(TaskContext("r0", "star-fit", 0, 1, v0), **opts)
+    star_opts = {**opts, "saturation_column": True, "max_ratio": 3.0}
+    per = tmp_path / "per"
+    res = task.noise_v5_periods(TaskContext("p", "periods", 0, 1, per), **{**star_opts, "theta_run": str(v0 / "star-fit")})
+    with np.load(per / "periods" / "periods_0000.npz") as P:
+        found = dict(zip(P["source_id"].tolist(), P["periodic"].tolist(), strict=True))
+        assert np.mean(P["f_null"] > P["f_cut"]) == pytest.approx(0.01, abs=0.02)
+    sid = arrays["source_id"]
+    assert all(found[s] for s in sid[planted].tolist())
+    assert sum(found[s] for s in sid[~planted].tolist()) <= 3 and res["periodic"] == sum(found.values())
+    out = tmp_path / "out"
+    stage = "star-inject" if inject else "star-fit"
+    task.noise_v5_star_fit(TaskContext("r", stage, 0, 1, out), **star_opts, inject=inject,
+                           periods_run=str(per / "periods"))
+    out_json = json.loads((out / stage / f"{'star_inject' if inject else 'star_fit'}_0000.json").read_text())
+    kept = ~np.array([found[s] for s in sid.tolist()])
+    assert out_json["periodic"] == sum(found.values())
+    assert out_json["ratio_dropped"] == int((arrays["sigma"][kept] > 3 * 8e-4).sum())
+    assert min(out_json["saturation_stars"]) > 0 and out_json["saturation_column"] and out_json["max_ratio"] == 3.0
+    if inject:
+        assert "inject_periodic_dropped" in out_json
+    else:
+        assert not set(out_json["source_id"]) & {s for s, v in found.items() if v}
+
+
+def test_v5_star_v3_run(monkeypatch):
+    """v3: the periods stage on v2's stars and fit, then v2's three fits with the periodic stars out, the saturation
+    column and the ratio cut, each after the periods; genx, 1 core."""
+    import importlib.util
+    from pathlib import Path
+
+    from gaia_asteroseismology.tasks import validate_run
+    monkeypatch.setenv("STUDY124_RUN", "noise-v5-star-v3")
+    spec = importlib.util.spec_from_file_location("s124", Path(__file__).parent.parent / "studies" /
+                                                  "124_giants_white_noise.py")
+    s124 = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(s124)
+    run = s124.run()
+    assert run.name == "dr4-noise-v5-star-v3"
+    assert [s.name for s in run.stages] == ["periods", "star-fit", "star-fit-spread", "star-inject"]
+    per, fit, spread, inj = run.stages
+    assert per.task == "noise-v5-periods" and per.depends_on == () and per.resources["time"] == "00:45:00"
+    assert per.config["theta_run"] == "dr4-noise-v5-star-v2/star-fit" and "start_run" not in per.config
+    for s in run.stages:
+        c = s.config
+        assert s.count == 10 and c["saturation_column"] is True and c["max_ratio"] == 3.0 and c["window_column"]
+        assert c["epochs"] == "dr4-quiet-window-v1/quiet-epochs/epochs.npz" and c["max_teff"] == 6200.0
+        assert s.resources["partition"] == "genx" and s.resources["cpus_per_task"] == 1 and s.resources["mem"] == "6G"
+    for s in (fit, spread, inj):
+        assert s.depends_on == ("periods",) and s.config["periods_run"] == "dr4-noise-v5-star-v3/periods"
+    assert spread.config["start_run"] == "dr4-noise-v5-star-v2/star-fit-spread" and spread.config["white_spread"]
+    assert inj.config["inject"] is True and fit.config["start_run"] == "dr4-noise-v5-star-v2/star-fit"
+    validate_run(run)

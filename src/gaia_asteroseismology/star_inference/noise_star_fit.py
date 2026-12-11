@@ -63,6 +63,21 @@ X_k = [1, g_k] and, with p_k = 2 columns (else 1),
 the gradient keeps its form A_k = ½ G_k β_k β_kᵀ − ½ Π_k. The held-out pairs' z take the offset out first (the two
 classes' medians).
 
+**v3: saturation as a column, and the periodic stars out** (2026-12-11; PLAN T1.35). At G ≈ 10.8–12 a transit with
+some of its AF CCDs corrected for saturation reads high, by up to a few ppt, and a star's corrected transits come in
+runs of days: the 0.3–3 d excess no noise term removed. Its share is not in the epoch table, but the transit's error
+ratio stands in for it (DR4 book, "Correcting saturation from the epoch table"):
+
+    r_i = q_i / med_k q,   q_i = σ_i/(1 + y_i)   (the relative error),     f_i = max(0, 1 − (r₀/r_i)²),   r₀ = 1.465,
+
+the shape fitted on the CCD sample (``SATURATION_R0``; zero below r₀, rising to 1 for a fully corrected transit). Its
+amplitude differs between stars (a star's saturated share depends on its brightness and colour within the bin), so
+each star k with some f_i > 0 gets the column f_k, integrated flat as the mean and the window are: X_k = [1, g_k, f_k],
+p_k its non-zero columns. On the CCD sample's non-periodic quiet stars at Sky Mapper 11–11.5 this took the day-scale
+covariance from 0.92 to 0.35 ppt², and with the transits of r > 3 dropped (9.5 % of them) to 0.26, against 0.24 for
+the CCD flags themselves. The stars with a period of their own are left out before the fit (``periodic_stars``). The
+held-out pairs' z take the window's and saturation's parts out first, by weighted least squares on X_k.
+
 Symbols
 -------
 ==================  ==========  ===============================================================
@@ -76,7 +91,9 @@ code                math        meaning
 ``logdet``          —           log|S_k| + log 1ᵀS_k⁻¹1, the restricted determinant
 ``d``               d_k         n_k − p_k, the star's contrasts
 ``g``               g_k         the fainter AF window's column (v2; 0 where a star has one class only)
-``p``               p_k         the columns integrated flat (1, or 2 with g_k)
+``p``               p_k         the columns integrated flat (the mean; g_k, f_k where the star has them)
+``saturation``      f_k         the saturation shape max(0, 1 − (r₀/r)²) (v3; 0 where it never rises)
+``SATURATION_R0``   r₀          the error ratio where it starts (the CCD sample's fit)
 ``m``               M_k         yᵀΠy
 ``r_out``           r_k         the star's probability of the outlier class
 ``lam_post``        λ̄_k         the star's posterior mean scale (core class)
@@ -111,6 +128,16 @@ NODES = 8                                  # Gauss–Hermite nodes over ln ω
 PIT_DRAWS = 400                            # draws per star for the log-density PIT
 
 
+SATURATION_R0 = 1.465        # the form's r₀ on the CCD sample's quiet stars (``saturation_offset.fit_form``; csr02)
+
+
+def saturation_shape(y, sigma, r0: float = SATURATION_R0) -> tuple[np.ndarray, np.ndarray]:
+    """Each epoch's saturation shape f and error ratio r against the star's median (module docstring, v3)."""
+    q = np.asarray(sigma, float) / (1 + np.asarray(y, float))
+    r = q / np.median(q)
+    return np.maximum(0.0, 1 - (r0 / r) ** 2), r
+
+
 class Chunk:
     """A batch of stars padded to its longest: times' distances, masks and per-epoch columns (B, N)."""
 
@@ -121,7 +148,8 @@ class Chunk:
         self.n = n.astype(float)
         self.v = np.zeros((B, N))
         self.y, self.sig2 = np.zeros((B, N)), np.ones((B, N))
-        self.e1, self.e2, self.b1, self.b2, self.f2, self.g = (np.zeros((B, N)) for _ in range(6))
+        self.e1, self.e2, self.b1, self.b2, self.f2 = (np.zeros((B, N)) for _ in range(5))
+        cols = np.zeros((B, N, 2))                     # the columns beside the mean: window (v2), saturation (v3)
         self.tau = np.zeros((B, N, N))
         for a, i in enumerate(index):
             s = stars[i]
@@ -139,10 +167,18 @@ class Chunk:
             if win is not None:                       # the fainter AF window's column, where it varies (v2)
                 gw = (np.asarray(win) > 0).astype(float)
                 if 0 < gw.sum() < k:
-                    self.g[a, :k] = gw
+                    cols[a, :k, 0] = gw
+            sat = s.get("saturation")
+            if sat is not None:                       # the saturation shape f(r), where it varies (v3)
+                fs = np.asarray(sat, float)
+                if (fs > 0).any() and (fs == 0).any():
+                    cols[a, :k, 1] = fs
             t = np.asarray(s["t"], float)
             self.tau[a, :k, :k] = np.abs(t[:, None] - t[None, :])
-        self.p = 1.0 + (self.g.sum(axis=1) > 0)          # columns integrated flat: the mean, the window's offset
+        used = np.abs(cols).sum(axis=1) > 0
+        self.p = 1.0 + used.sum(axis=1)                  # columns integrated flat: the mean, the window, saturation
+        self.X = np.concatenate([self.v[:, :, None], cols], axis=2)
+        self.unused = np.concatenate([np.zeros((B, 1), bool), ~used], axis=1)
         self.vv = self.v[:, :, None] * self.v[:, None, :]
         self.ed = np.exp(-self.tau / ik.DRIFT_MEMORY)
         self.diag = np.arange(N)
@@ -271,17 +307,17 @@ def _logsumexp(a, axis=0):
     return np.squeeze(top, axis=axis) + np.log(np.sum(np.exp(a - top), axis=axis))
 
 
-def _restricted(S, v, y, g=None):
-    """Cholesky, restricted determinant, Π and M of a batch of covariances (module docstring); ``g`` the window's
-    column (zero where a star has none: then the mean's alone)."""
+def _restricted(S, X, y, unused):
+    """Cholesky, restricted determinant, Π and M of a batch of covariances (module docstring); ``X`` the columns
+    integrated flat (B, N, P: the mean's, then the window's and saturation's, zero where a star has none), ``unused``
+    (B, P) the zero columns, each given a unit block in XᵀS⁻¹X, so nothing changes for them."""
     L = np.linalg.cholesky(S)
     logdet = 2 * np.sum(np.log(np.diagonal(L, axis1=1, axis2=2)), axis=1)
     Sinv = np.linalg.inv(S)
-    X = v[:, :, None] if g is None else np.stack([v, g], axis=2)
     U = np.einsum("bij,bjc->bic", Sinv, X)
     Q = np.einsum("bic,bid->bcd", X, U)
-    if g is not None:                                   # no window column: a unit block, so nothing changes
-        Q[:, 1, 1] += (g.sum(axis=1) == 0)
+    P = X.shape[2]
+    Q[:, np.arange(P), np.arange(P)] += unused
     Qi = np.linalg.inv(Q)
     Pi = Sinv - np.einsum("bic,bcd,bjd->bij", U, Qi, U)
     beta = np.einsum("bij,bj->bi", Pi, y)
@@ -307,7 +343,7 @@ def _pass(x, names, chs, with_r, per_star=False):
         for a, o in enumerate(om):
             S = C.copy()
             S[:, ch.diag, ch.diag] += o * K["wd"] * ch.v
-            _, logdet, Pi, beta, m = _restricted(S, ch.v, ch.y, ch.g)
+            _, logdet, Pi, beta, m = _restricted(S, ch.X, ch.y, ch.unused)
             lp, r = star_loglike(logdet, m, d, nu, w, c_out)
             G = (1 - r) * (nu + d) / (nu * c + m) + r * (NU_OUT + d) / (NU_OUT * c_out + m)
             A = 0.5 * G[:, None, None] * _outer(beta) - 0.5 * Pi
@@ -458,7 +494,7 @@ def _mc_pit(chs, th, nu, w, c_out, tau, with_r, lp_obs, rng, draws: int):
         for a, o in enumerate(om):
             S = C.copy()
             S[:, ch.diag, ch.diag] += o * K["wd"] * ch.v
-            L, logdet, Pi, _, _ = _restricted(S, ch.v, ch.y, ch.g)
+            L, logdet, Pi, _, _ = _restricted(S, ch.X, ch.y, ch.unused)
             Pis.append(Pi)
             LDs.append(logdet)
             Ya = np.matmul(z, np.transpose(L, (0, 2, 1)))
@@ -505,7 +541,7 @@ def evaluate(stars: list, theta: dict, nu: float, w: float, c_out: float, rng, p
     for k, s in enumerate(stars):
         if r[k] >= 0.5:
             continue
-        P = npt.star_pairs_v3(np.asarray(s["t"]), _window_corrected(s), np.asarray(s["sigma"]), rng,
+        P = npt.star_pairs_v3(np.asarray(s["t"]), _columns_corrected(s), np.asarray(s["sigma"]), rng,
                               per_bin=per_bin, fov=np.asarray(s["fov"]))
         V = npt.pair_variance(full, P)
         zs["one"].append(P["d"] / np.sqrt(V))
@@ -533,17 +569,33 @@ def evaluate(stars: list, theta: dict, nu: float, w: float, c_out: float, rng, p
             "star_pit": pit.tolist()}
 
 
-def _window_corrected(star: dict) -> np.ndarray:
-    """y with the fainter window's offset taken out (the difference of the two classes' medians) where the star has
-    both, for the pairs' z, whose variance has no window term."""
+def projections(stars: list, theta: dict, nu: float, with_r: bool | None = None):
+    """Each star's restricted projection under θ at one white level and λ = 1 (module docstring): yields
+    (index, Π_k, β_k = Π_k y_k, M_k, d_k), padding cut off; for tests against the noise model (``periodic_stars``)."""
+    if with_r is None:
+        with_r = bool(theta.get("kappa_r", 0.0))
+    th = _complete(theta, with_r, nu)
+    for ch in chunks(stars):
+        S, _ = _cov(th, ch, with_r)
+        _, _, Pi, beta, m = _restricted(S, ch.X, ch.y, ch.unused)
+        for a, i in enumerate(ch.index):
+            k = int(ch.n[a])
+            yield int(i), Pi[a, :k, :k], beta[a, :k], float(m[a]), float(ch.n[a] - ch.p[a])
+
+
+def _columns_corrected(star: dict) -> np.ndarray:
+    """y with the window's offset (v2) and the saturation shape's amplitude (v3) taken out where the star has them
+    (``Chunk``'s rule), by weighted least squares on [1, g, f] (weights 1/σ²), for the pairs' z, whose variance has no
+    term for either."""
     y = np.asarray(star["y"], float)
-    win = star.get("window")
-    if win is None:
+    ch = Chunk([star], [0])
+    k = y.size
+    X = ch.X[0, :k][:, ~ch.unused[0]]
+    if X.shape[1] == 1:
         return y
-    gw = np.asarray(win) > 0
-    if not (gw.any() and (~gw).any()):
-        return y
-    return y - gw * (np.median(y[gw]) - np.median(y[~gw]))
+    wt = 1.0 / np.asarray(star["sigma"], float) ** 2
+    coef = np.linalg.lstsq(X * np.sqrt(wt)[:, None], y * np.sqrt(wt), rcond=None)[0]
+    return y - X[:, 1:] @ coef[1:]
 
 
 def simulate(stars: list, theta: dict, nu: float, w: float, c_out: float, rng, with_r: bool | None = None,
