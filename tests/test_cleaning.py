@@ -181,3 +181,12 @@ def test_row_reasons_alone():
     rows["error"][0] = 0
     r = row_reasons(rows, "gaia_flux")
     assert r[0] == 2 and np.all(r[1:] == 0)
+
+
+def test_same_time_drops_all_but_the_smallest_error():
+    star = np.array([0, 0, 0, 0, 1, 1])
+    band = np.array([0, 0, 0, 1, 0, 0])
+    t = np.array([1.0, 1.0, 1.0, 1.0, 1.0, 2.0])
+    err = np.array([0.3, 0.1, 0.2, 0.5, 0.4, 0.4])
+    assert cleaning.same_time(star, band, t, err).tolist() == [True, False, True, False, False, False]
+    assert cleaning.same_time(star, band, t, np.ones(6)).tolist() == [False, True, True, False, False, False]

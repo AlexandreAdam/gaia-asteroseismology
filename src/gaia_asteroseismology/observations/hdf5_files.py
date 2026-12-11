@@ -44,7 +44,7 @@ Reference: the model and the code (notes/model), Chapter B1, "Light curves, sour
 from __future__ import annotations
 
 import hashlib
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Mapping, Sequence
@@ -59,7 +59,7 @@ from ..conventions import (
     to_reference_time,
 )
 from . import file_schema as fs
-from .cleaning import clean
+from .cleaning import REASONS, clean, same_time
 from .file_validation import Report, validate
 from .lightcurve_set import LightCurveSet
 from .photometric_systems import GAIA_DR3, GAIA_DR4, Band, PhotometricSystem
@@ -212,7 +212,31 @@ def read_lightcurves(path, *, stars: slice | None = None, unit=None) -> LightCur
     return lcf
 
 
+def _one_row_per_transit(rows: Mapping, start, count, cleaning: CleaningRecord):
+    """Rule 6 (``cleaning.same_time``): one row per (star, band, time), the smaller error kept; the rows, each star's
+    start and count, and the record (the dropped rows listed as ``same_time``)."""
+    start, count = np.asarray(start, np.int64), np.asarray(count, np.int64)
+    if count.size and not np.array_equal(start, np.r_[0, np.cumsum(count)[:-1]]):
+        raise ValueError("the rows are not one contiguous block per star")
+    star = np.repeat(np.arange(count.size), count)
+    drop = same_time(star, rows["band"], rows["time"], rows["error"])
+    if not drop.any():
+        return rows, start, count, cleaning
+    keep = ~drop
+    n = star.size
+    rows = {k: (np.asarray(v)[keep] if np.ndim(v) and len(v) == n else v) for k, v in rows.items()}
+    count = np.bincount(star[keep], minlength=count.size)
+    start = np.r_[0, np.cumsum(count)[:-1]].astype(np.int64)
+    code = next(c for c, name in REASONS.items() if name == "same_time")
+    raw = np.asarray(cleaning.raw_row)
+    cleaning = replace(cleaning, raw_row=raw[keep],
+                       dropped_row=np.r_[np.asarray(cleaning.dropped_row, np.int64), raw[drop]],
+                       dropped_reason=np.r_[np.asarray(cleaning.dropped_reason), np.full(drop.sum(), code)].astype(np.uint8))
+    return rows, start, count, cleaning
+
+
 def _build(src: Mapping, rows: Mapping, start, count, attrs, cleaning, has_psi) -> LightCurveFile:
+    rows, start, count, cleaning = _one_row_per_transit(rows, start, count, cleaning)
     n = len(src["source_id"])
     columns = {c: rows[c] for c in _ROW_COLUMNS if c != "source_id"}
     extra = {k: v for k, v in rows.items() if k not in _ROW_COLUMNS and k != "raw_row"}

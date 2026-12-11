@@ -81,6 +81,7 @@ After validation, every row gets one reason, the first that applies:
 | 3 | `nonpositive_flux` | the implied flux is ≤ 0: `value` ≤ 0 for `gaia_flux` and `flux_density_jy`, `value` ≤ −1 for `relative_flux` |
 | 4 | `flagged_unusable` | flag bit 0 is set |
 | 5 | `duplicate` | same `(source_id, transit_id, band)` as an earlier row, or same `(source_id, band, time)` when there is no `transit_id`; the first is kept |
+| 6 | `same_time` | same `(source_id, band, time)` as another kept row under another `transit_id` (one transit read twice): the row of the smaller error is kept; applied by the reader, to clean files too |
 
 Rows with a reason are dropped and recorded; stars left with no rows get an estimate with
 `detected = False`. The validator prints how many rows each reason will drop.

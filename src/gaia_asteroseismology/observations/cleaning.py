@@ -21,7 +21,17 @@ r     reason                  rule
 5     ``duplicate``           same (source_id, transit_id, band), or same (source_id, band, t)
                               when the data have no transit_id, as an earlier row (in input
                               order) that survived rules 1–4; the earlier row is kept
+6     ``same_time``           same (star, band, t) as another kept row with a smaller error
+                              (applied by the reader, ``hdf5_files.read_lightcurves``, to clean
+                              files too; ``same_time``): one transit read twice
 ====  ======================  ==================================================================
+
+**One transit read twice** (rule 6, 2026-12-11; your words: "keep the one with the smaller error, since it means the
+CCD agreed"). DR4 gives some transits two rows with the same time and two transit ids (rule 5 keeps both): adjacent raw
+rows, every band, values within their errors (the difference's spread 0.75 of the combined error: largely the same
+photons), 20–38 % of giants at G 8–12 against 1 % at 12–13, ten times as often before 2015-06-03 (1.0–1.5 % of G rows)
+as after (0.1 %); likely a bright star given two windows in one scan. The row of the smaller error is kept, the other
+dropped as ``same_time``. The reader applies it, so files cleaned before it need no rerun.
 
 Then the kept rows are grouped by star, in the order of the given ``source_id`` list, and sorted
 by time within each star (a stable sort, so rows at equal times keep their input order). Star j
@@ -56,7 +66,7 @@ from .file_schema import ABSOLUTE_FLUX_UNITS, BAND_CODES, FLAG_UNUSABLE, UNITS
 
 KEPT = 0
 REASONS = {1: "nonfinite", 2: "nonpositive_error", 3: "nonpositive_flux",
-           4: "flagged_unusable", 5: "duplicate"}
+           4: "flagged_unusable", 5: "duplicate", 6: "same_time"}
 """Reason code → name, in the order the rules are applied."""
 
 REQUIRED = ("source_id", "time", "value", "error", "band")
@@ -94,6 +104,17 @@ def _check(rows: Mapping[str, np.ndarray], unit: str) -> int:
     if np.any(bad):
         raise ValueError(f"{int(bad.sum())} rows have a band code outside {set(BAND_CODES.values())}")
     return n
+
+
+def same_time(star, band, t, error) -> np.ndarray:
+    """Rule 6: True for the rows to drop, every row of a (star, band, t) but the one of the smallest error (the first
+    in input order on a tie)."""
+    star, band, t, error = (np.asarray(a) for a in (star, band, t, error))
+    order = np.lexsort((np.arange(t.size), error, t, band, star))
+    same = (star[order][1:] == star[order][:-1]) & (band[order][1:] == band[order][:-1]) & (t[order][1:] == t[order][:-1])
+    drop = np.zeros(t.size, bool)
+    drop[order[1:][same]] = True
+    return drop
 
 
 def _first_occurrence(*keys: np.ndarray) -> np.ndarray:

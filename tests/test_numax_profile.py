@@ -1,5 +1,4 @@
-"""The profile along ν_max (``star_inference.numax_profile``, ``tasks.numax_profile``; study 132): one row per transit,
-the lattice, the twin's refusal, the θ of a star's G bin, the LSP's mean, the study's run."""
+"""The profile along ν_max (``star_inference.numax_profile``, ``tasks.numax_profile``; study 132): the lattice, the twin's refusal, the θ of a star's G bin, the LSP's mean, the study's run."""
 import importlib.util
 import json
 from pathlib import Path
@@ -8,23 +7,11 @@ import h5py
 import numpy as np
 import pytest
 
-from gaia_asteroseismology.observations.lightcurve import LightCurve
 from gaia_asteroseismology.star_inference import numax_profile as npf
 from gaia_asteroseismology.star_inference.star_likelihood import StarData
 from gaia_asteroseismology.tasks import numax_profile as task
 
 ROOT = Path(__file__).resolve().parents[1]
-
-
-def test_a_transit_present_twice_is_kept_once_with_its_smaller_error():
-    t = np.array([1.0, 2.0, 2.0, 3.0, 3.0])
-    lc = LightCurve.from_arrays(1, t, [10.0, 11.0, 12.0, 13.0, 14.0], [1.0, 2.0, 0.5, 0.3, 0.4], band=[0, 0, 0, 0, 1],
-                                fov=np.ones(5, int), psi=np.zeros(5))
-    out, dropped = npf.one_row_per_transit(lc)
-    assert dropped == 1
-    assert sorted(zip(out.t, out.band, out.value, strict=True)) == [(1.0, 0, 10.0), (2.0, 0, 12.0), (3.0, 0, 13.0), (3.0, 1, 14.0)]
-    same, none = npf.one_row_per_transit(out)
-    assert none == 0 and same is out
 
 
 def test_the_lattice_spans_its_range_evenly_in_log():

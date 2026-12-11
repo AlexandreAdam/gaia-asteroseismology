@@ -3,7 +3,7 @@
 
 * ``numax-profile``: this index's slice of ``source_ids`` (``per_task`` stars) from ``lightcurves`` (G only, one row
   per transit). Each star's profile (``numax_profile.profile``) on ``n_x`` points of ν_c from ``nu_lo`` to ``nu_hi``
-  [µHz] and ``n_u`` of u over the prior's support, in five arms:
+  [µHz] and ``n_u`` of u over the prior's support (the reader keeps one row per transit), in five arms:
 
       old        the stage's noise of the calibration run (``instrument``: giants-v1's floor and drift), no LSP;
       old_lsp    the same, the LSP held at φ̄ (the run's LSP posterior mean, from ``stage_file``'s draws);
@@ -126,7 +126,6 @@ def numax_profile(ctx, lightcurves: str = "", source_ids: str = "", truths: str 
             raise ValueError(f"star {sid} is not in {lightcurves}")
         t0 = time.time()
         lc, src = lcf.lightcurves[where[sid]].in_bands(("G",)), lcf.sources[where[sid]]
-        lc, dropped = npf.one_row_per_transit(lc)
         old = fitted.instrument_for(sid, src.G, src.bp_rp, base)
         theta, b, g_range = theta_for(_path(ctx, theta_run), float(src.G))
         v5 = replace(old, noise_theta=theta, drift=drift_curve)
@@ -142,14 +141,14 @@ def numax_profile(ctx, lightcurves: str = "", source_ids: str = "", truths: str 
         tw = npf.twin(stars["v5"], centred_rows(lc)[4], truth, a, priors.q_range, rng)
         out["twin"] = npf.profile(tw, priors, x, u)
         rows.append({"source_id": sid, "truth": truth, "G": float(src.G), "bp_rp": float(src.bp_rp),
-                     "dropped": dropped, "bin": b, "g_range": g_range, "twin_amplitude": a,
+                     "bin": b, "g_range": g_range, "twin_amplitude": a,
                      "lsp": None if lsp[sid] is None else np.asarray(lsp[sid]).tolist(), "out": out,
                      "seconds": time.time() - t0})
         print(f"star {sid}: ν_cat {nu_true[i]:.2f} µHz, {time.time() - t0:.0f} s", flush=True)
     ctx.output_dir.mkdir(parents=True, exist_ok=True)
     arrays = {"x": x, "u": u, "source_id": np.array([r["source_id"] for r in rows], np.int64),
               "truth": np.array([r["truth"] for r in rows]), "G": np.array([r["G"] for r in rows]),
-              "bp_rp": np.array([r["bp_rp"] for r in rows]), "dropped": np.array([r["dropped"] for r in rows]),
+              "bp_rp": np.array([r["bp_rp"] for r in rows]),
               "bin": np.array([r["bin"] for r in rows]), "twin_amplitude": np.array([r["twin_amplitude"] for r in rows]),
               "seconds": np.array([r["seconds"] for r in rows]),
               "lsp": np.array([r["lsp"] if r["lsp"] is not None else [np.nan] * 3 for r in rows])}

@@ -30,7 +30,7 @@ random (``SEED``):
   there.
 
 A transit present twice in the cleaned files (9 % of giants; the same time, two transit ids, values within their
-errors) is kept once, the smaller error.
+errors) is kept once, the smaller error (the reader's rule 6, ``cleaning.same_time``; v0 ran it in the task).
 
 **Laptop check (2026-12-11):** one star, catalogue 4.68 µHz, under v5 without the LSP. Δ is +173 nat at the
 catalogue's value and +177 at 0.05 µHz. The twin peaks at the catalogue's value (+185). The likelihood without an LSP

@@ -179,3 +179,50 @@ def test_truth_and_estimates_round_trip_in_microhertz(tmp_path):
 def test_writers_refuse_invalid_output(tmp_path):
     with pytest.raises(io.InvalidFileError, match="variability_class"):
         io.write_truth(tmp_path / "t.h5", dict(source_id=np.arange(2)), lightcurve_sha256="x")
+
+
+def _twice(rows, i, j, err_i, err_j):
+    """Rows i and j made one transit read twice: j takes i's star, band and time, the two errors given."""
+    for k in ("source_id", "band", "time"):
+        rows[k][j] = rows[k][i]
+    rows["error"][i], rows["error"][j] = err_i, err_j
+
+
+def test_a_transit_read_twice_keeps_its_smaller_error(tmp_path):
+    """Rule 6 (``cleaning.same_time``): two rows of one star, band and time (two transit ids), the smaller error kept,
+    the other listed as ``same_time`` with its raw row; the rows, counts and extras stay aligned."""
+    path, sources, rows = messy(tmp_path)
+    base = io.read_lightcurves(path)
+    _twice(rows, 10, 11, 0.02, 0.01)                          # the second row the better: it stays
+    _twice(rows, 30, 31, 0.01, 0.03)
+    lcf = io.read_lightcurves(write_exchange(tmp_path / "twice.h5", sources, rows))
+    lcs = lcf.lightcurves
+    assert lcs.n_rows == base.lightcurves.n_rows - 2
+    code = next(c for c, name in io.REASONS.items() if name == "same_time")
+    assert sorted(lcf.cleaning.dropped_row[lcf.cleaning.dropped_reason == code].tolist()) == [10, 31]
+    assert 11 in lcf.cleaning.raw_row and 30 in lcf.cleaning.raw_row
+    np.testing.assert_array_equal(lcs.value, rows["value"][lcf.cleaning.raw_row])
+    np.testing.assert_array_equal(lcf.extra_columns["airmass"], rows["airmass"][lcf.cleaning.raw_row])
+    np.testing.assert_array_equal(lcs.start, np.r_[0, np.cumsum(lcs.count)[:-1]])
+    key = np.stack([np.repeat(lcs.source_id, lcs.count), lcs.band, lcs.time])
+    assert np.unique(key, axis=1).shape[1] == lcs.n_rows
+
+
+def test_a_clean_file_written_before_the_rule_reads_with_it(tmp_path):
+    """A clean file holding a transit twice (cleaned before rule 6) reads with one row, whole or by slice."""
+    path, *_ = messy(tmp_path)
+    clean_path = io.write_clean(tmp_path / "clean.h5", io.read_lightcurves(path), producer="tests")
+    with h5py.File(clean_path, "r+") as f:
+        t, e = f["lightcurves/time"], f["lightcurves/error"]
+        start = f["sources/start"][:]
+        i = int(start[1]) + 2                                  # star 1's third and fourth rows, same band made
+        f["lightcurves/band"][i + 1] = f["lightcurves/band"][i]
+        t[i + 1] = t[i]
+        e[i], e[i + 1] = 0.05, 0.01
+        kept_raw = int(f["lightcurves/raw_row"][i + 1])
+    whole = io.read_lightcurves(clean_path)
+    part = io.read_lightcurves(clean_path, stars=slice(1, 3))
+    for lcf in (whole, part):
+        assert kept_raw in lcf.cleaning.raw_row
+        assert lcf.cleaning.dropped_reason[-1] == next(c for c, n in io.REASONS.items() if n == "same_time")
+    assert whole.lightcurves.count[1] == part.lightcurves.count[0]

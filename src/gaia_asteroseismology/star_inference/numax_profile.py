@@ -21,9 +21,8 @@ template's kernel at the amplitude the real star favours there (Â at the lattic
 Q̄ the geometric centre of the Q prior, s̄ = ½: the star as it would be if the catalogue were right, no outliers, no
 drift. Its profile shows what Gaia's sampling alone does to the peak.
 
-**Duplicated transits** (``one_row_per_transit``): 9 % of the cleaned giants carry one or two transits twice (the same
-time, two transit ids, values within their errors: one transit read twice); v5's kernel refuses them. Until the
-cleaning decides, the profile keeps the row with the smaller error.
+**One transit read twice**: the reader keeps one row per transit, the smaller error (``cleaning.same_time``, rule
+6); v5's kernel needs one row per transit.
 
 Symbols
 -------
@@ -57,16 +56,6 @@ from .signal_models import kernel_values
 from .star_likelihood import StarData
 
 S_TWIN = 0.5                    # the twin's shape s̄
-
-
-def one_row_per_transit(lc):
-    """``lc`` with one row per (band, time): of rows sharing both, the smaller error kept (module docstring). Returns
-    (the light curve, the number of rows dropped)."""
-    order = np.lexsort((lc.error, lc.t, lc.band))
-    first = np.r_[True, (np.diff(lc.t[order]) != 0) | (np.diff(lc.band[order].astype(np.int64)) != 0)]
-    keep = np.zeros(lc.n, bool)
-    keep[order[first]] = True
-    return (lc, 0) if keep.all() else (lc._rows(keep), int((~keep).sum()))
 
 
 def lattice(nu_lo: float, nu_hi: float, n_x: int, u_range, n_u: int) -> tuple[np.ndarray, np.ndarray]:

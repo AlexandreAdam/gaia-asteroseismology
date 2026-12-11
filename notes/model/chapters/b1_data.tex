@@ -318,7 +318,9 @@ in our TCB origin, and a report linking each row back to the exchange file. Read
   tables, columns, units, codes;
 \item \textbf{clean} (\code{cleaning}): each row gets the first reason that applies, in order: non-finite
   time, value or error; error $\le0$; implied flux $\le0$; flagged unusable by the producer (flag bit 0); a
-  duplicate of an earlier kept row. Rows with a reason are dropped and recorded, never silently;
+  duplicate of an earlier kept row (the same transit id); one transit read twice (the same star, band and time
+  under two transit ids, as DR4 gives some bright stars' transits, mostly before 2015-06): the row of the smaller
+  error kept, applied by the reader to clean files too. Rows with a reason are dropped and recorded, never silently;
 \item \textbf{convert} to the objects above, in the unit asked for.
 \end{enumerate}
 The \code{flag} column is a 16-bit mask: bit 0, unusable (dropped); bits 1--7, the producer's reasons; bits
