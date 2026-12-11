@@ -97,6 +97,7 @@ Usage:
     python studies/124_giants_white_noise.py estimator-referee-figures  # erf01-erf02: which slow-term estimator is right
     python studies/124_giants_white_noise.py noise-refit-v5-figures   # rvf01-rvf04: the refit v5, held out, every bin
     python studies/124_giants_white_noise.py noise-v5-star-figures    # vsf01-vsf04: v5 as each star's likelihood
+    python studies/124_giants_white_noise.py noise-v5-star-v3-figures # vtr01-vtr02: v3 beside v2, what did it
     python studies/124_giants_white_noise.py noise-v5-star-v1-figures # vso01-vso04: v1, the read and ω̄ (after fetch)
     python studies/124_giants_white_noise.py noise-v1-scan-figures    # vsp01-vsp03: v1's noisier group against ψ
     python studies/124_giants_white_noise.py noise-v1-group-identity  # vsg01: the noisier group by the spectra's labels
@@ -2368,6 +2369,198 @@ def noise_v5_star_v3_r1_run(local: bool = False):
     return Run(NOISE_V5_STAR_V3_R1, tuple(stages),
                description="Study 124: v3 of the per-star fit again on G bins 6 and 9, a column that adds nothing "
                            "left out per star")
+
+
+V3_ATTRIBUTION = support.DATA / "runs" / "noise-v3-attribution-local"   # the steps' held-out reads (laptop, seconds)
+V3_STEPS = (("v2", "v2", {}),
+            ("periods", "periodic stars out", {"periods": True}),
+            ("ratio", "and epochs with $r>3$ out", {"periods": True, "max_ratio": V3_MAX_RATIO}),
+            ("saturation", "and the saturation column", {"periods": True, "max_ratio": V3_MAX_RATIO,
+                                                          "saturation_column": True}))
+V3_DAY = (0.3, 3.0)           # d: the lags where saturation shows
+
+
+def _v3_bin(b: int, stage: str = "star-fit", name: str = "star_fit") -> dict:
+    """v3's file of G bin ``b``: bins 6 and 9 from the rerun (``NOISE_V5_STAR_V3_R1``)."""
+    run = NOISE_V5_STAR_V3_R1 if str(b) in V3_R1_BINS.split(",") else NOISE_V5_STAR_V3
+    ext = "npz" if stage == "periods" else "json"
+    path = support.DATA / "runs" / run / stage / f"{name}_{b:04d}.{ext}"
+    return dict(np.load(path)) if ext == "npz" else json.loads(path.read_text())
+
+
+def noise_v3_attribution(bins=range(10), recompute: bool = False) -> list:
+    """v2's θ on each bin's held-out stars with v3's changes added one at a time (``V3_STEPS``): v2's data, the periodic
+    stars out, then the epochs with r > 3, then the saturation column; v3's refit is v3's own held-out read. Each step is
+    ``nsf.evaluate`` at v2's fitted θ on the stars and epochs ``_quiet_stars`` gives with those options (seconds a bin
+    on the laptop; cached in ``V3_ATTRIBUTION``). The last step is v3's ``held_out_start``, checked equal."""
+    from types import SimpleNamespace
+
+    from gaia_asteroseismology.star_inference import noise_star_fit as nsf
+    cfg = next(st.config for st in noise_v5_star_v3_run().stages if st.name == "star-fit")
+    edges = [float(v) for v in cfg["g_edges"].split(",")]
+    ctx = SimpleNamespace(output_root=str(support.DATA / "runs" / "x"))
+    out = []
+    for b in bins:
+        path = V3_ATTRIBUTION / f"bin_{b:04d}.json"
+        if path.exists() and not recompute:
+            out.append(json.loads(path.read_text()))
+            continue
+        v2 = json.loads((support.DATA / "runs" / NOISE_V5_STAR_V2 / "star-fit" / f"star_fit_{b:04d}.json")
+                        .read_text())["fit"]
+        run = NOISE_V5_STAR_V3_R1 if str(b) in V3_R1_BINS.split(",") else NOISE_V5_STAR_V3
+        periods = f"{run}/periods/periods_{b:04d}.npz"
+        row = {"bin": b, "g_range": edges[b:b + 2]}
+        for key, _, kw in V3_STEPS:
+            halves = nv3_cut._quiet_stars(ctx, cfg["epochs"], cfg["flags"], cfg["sources"], cfg["instrument"],
+                                          edges[b], edges[b + 1], nv3_cut.MAX_COLOUR, nv3_cut.MIN_COLOUR,
+                                          nv3_cut.EVOLVED_MARGIN, nv3_cut.HELD_OUT, 4000, cfg["windows"], 30,
+                                          cfg["labels"], cfg["max_teff"], True, kw.get("saturation_column", False),
+                                          kw.get("max_ratio", 0.0), periods if kw.get("periods") else "", {})
+            h = nsf.evaluate(halves[1], v2["theta"], v2["nu"], v2["w"], v2["c_out"], np.random.default_rng(b),
+                             per_bin=40)
+            row[key] = {k: v for k, v in h.items() if not k.startswith("star_")}
+        start = _v3_bin(b)["held_out_start"]["loglike"]
+        if abs(row["saturation"]["loglike"] - start) > 1e-3:
+            raise RuntimeError(f"bin {b}: the last step ({row['saturation']['loglike']}) is not v3's held_out_start "
+                               f"({start})")
+        V3_ATTRIBUTION.mkdir(parents=True, exist_ok=True)
+        path.write_text(json.dumps(row))
+        out.append(row)
+    return out
+
+
+def noise_v5_star_v3_figures(write: bool = True) -> dict:
+    """The per-star fit v3 read beside v2, and what made the difference (DR4 book, "The per-star fit v3"; Alexandre,
+    2026-12-11: "make a section in the book, detailing these improvements and what was responsible for them, compare
+    with the previous version, and I want to see G vs lag, the held out variance"). vtr01: held-out var z, every G bin ×
+    every lag bin, under v2 and under v3. vtr02: the steps from v2 to v3 (``noise_v3_attribution``), held-out var z at
+    0.3–3 d and at 3 d and beyond, by G. Numbers ``vtr`` (the book's table: by bin, the cut, the epochs dropped, w, the
+    PIT's KS, the held-out log L of the refit (a column integrated flat changes the contrasts the restricted
+    likelihood is over, so the steps compare by var z, not log L); the CCD sample's periodic stars against the cut)."""
+    import matplotlib.pyplot as plt
+
+    from gaia_asteroseismology.star_inference import noise_parts as npt
+    v2 = [json.loads((support.DATA / "runs" / NOISE_V5_STAR_V2 / "star-fit" / f"star_fit_{b:04d}.json").read_text())
+          for b in range(10)]
+    v3 = [_v3_bin(b) for b in range(10)]
+    sp = [_v3_bin(b, "star-fit-spread") for b in range(10)]
+    inj = [_v3_bin(b, "star-inject", "star_inject") for b in range(10)]
+    per = [_v3_bin(b, "periods", "periods") for b in range(10)]
+    att = noise_v3_attribution()
+    L = np.asarray(npt.LAG_EDGES)
+
+    def vz(h):
+        return [None if v is None else float(v) for v in h["by_lag"]["one"]["var_z"]]
+    keep = [k for k in range(len(L) - 1) if any(vz(d["held_out"])[k] is not None for d in v3)]
+
+    def lagtxt(x):
+        return f"{x * 24:g}\\,h" if x < 1 else f"{x:g}\\,d"
+    lag_labels = [f"{lagtxt(L[k])}--{lagtxt(L[k + 1])}" for k in keep]
+    labels = [f"{d['g_range'][0]:g}--{d['g_range'][1]:g}" for d in v3]
+    m2 = [[vz(d["held_out"])[k] for k in keep] for d in v2]
+    m3 = [[vz(d["held_out"])[k] for k in keep] for d in v3]
+    day = [k for k in keep if V3_DAY[0] <= L[k] < V3_DAY[1]]
+    long_ = [k for k in keep if L[k] >= V3_DAY[1]]
+
+    def mean_at(h, ks):
+        v = [vz(h)[k] for k in ks if vz(h)[k] is not None]
+        return float(np.mean(v))
+    steps = [(lab, [a[key] for a in att]) for key, lab, _ in V3_STEPS] + [("v3: refitted", [d["held_out"] for d in v3])]
+    G = np.arange(10)
+    with ps.style():
+        fig, axes = plt.subplots(2, 1, figsize=(ps.WIDTH, 7.6), sharex=True)
+        for ax, rows, title in ((axes[0], m2, "v2"), (axes[1], m3, "v3")):
+            im = _var_u_map(ax, rows, labels, lag_labels, title)
+            ax.set_ylabel("$G$ [mag]")
+            fig.colorbar(im, ax=ax, label="held-out var $z$")
+        axes[1].set_xlabel("time between epochs")
+        ps.save(fig, "vtr01_heldout_v2_v3.pdf", write)
+        fig, axes = plt.subplots(1, 2, figsize=(ps.WIDTH, 3.6), sharey=True)
+        cols = [ps.COLOURS[k % len(ps.COLOURS)] for k in (3, 1, 2, 4, 0)]
+        for (lab, hs), c, mk in zip(steps, cols, "osD^v", strict=True):
+            for ax, ks in ((axes[0], day), (axes[1], long_)):
+                ax.plot(G, [mean_at(h, ks) for h in hs], marker=mk, ms=5, color=c, label=lab,
+                        lw=2.0 if lab.startswith("v3") or lab == "v2" else 1.0)
+        for ax, title in ((axes[0], "0.3--3\\,d"), (axes[1], "3\\,d and longer")):
+            ax.axhspan(0.9, 1.1, color="0.9", zorder=0)
+            ax.axhline(1.0, color="0.5", lw=0.8)
+            ax.set_xticks(G, labels, rotation=60, ha="right", fontsize=8)
+            ax.set(xlabel="$G$ [mag]", title=title)
+        axes[0].set_ylabel("held-out var $z$")
+        axes[0].legend(frameon=False, fontsize=8, loc="upper right")
+        fig.tight_layout()
+        ps.save(fig, "vtr02_what_did_it.pdf", write)
+
+    C = np.load(ROT_PERIODS)
+    periodic = C["fap"] < ROT_FAP
+    sid = np.concatenate([p["source_id"] for p in per])
+    flag = dict(zip(sid.tolist(), np.concatenate([p["periodic"] for p in per]).tolist(), strict=True))
+    tested = np.array([s in flag for s in C["source_id"].tolist()])
+    caught = [flag[s] for s in C["source_id"][tested & periodic].tolist()]
+    false = [flag[s] for s in C["source_id"][tested & ~periodic].tolist()]
+    ccd_p = C["period"][tested & periodic]
+
+    def num(x, f=".0f"):
+        return f"{x:,{f}}".replace(",", "\\,")
+    nums = {}
+    for w, b in zip("ABCDEFGHIJ", range(10), strict=True):
+        d2, d3 = v2[b], v3[b]
+        nums.update({f"vtr{w}G": labels[b], f"vtr{w}Periodic": str(d3["periodic"]),
+                     f"vtr{w}RatioDropped": num(d3["ratio_dropped"]),
+                     f"vtr{w}Wtwo": f"{d2['fit']['w']:.3f}", f"vtr{w}Wthree": f"{d3['fit']['w']:.3f}",
+                     f"vtr{w}KsTwo": f"{d2['held_out']['ks']:.3f}", f"vtr{w}KsThree": f"{d3['held_out']['ks']:.3f}",
+                     f"vtr{w}KsCrit": f"{d3['held_out']['ks_critical_5pc']:.3f}",
+                     f"vtr{w}DayTwo": f"{mean_at(d2['held_out'], day):.2f}",
+                     f"vtr{w}DayThree": f"{mean_at(d3['held_out'], day):.2f}",
+                     f"vtr{w}LlRefit": num(d3["held_out"]["loglike"] - d3["held_out_start"]["loglike"])})
+
+    def rng_(xs, f=".2f"):
+        return f"{min(xs):{f}}", f"{max(xs):{f}}"
+    mid = [b for b in range(10) if 10.8 <= v3[b]["g_range"][0] < 12.0]
+    faint = [b for b in range(10) if v3[b]["g_range"][0] >= 12.0]
+    worst = [max(abs(x - 1) for x in r if x is not None) for r in m3]
+    pull = {k: [(i["fit"]["values"][k] - i["truth"][k]) / i["fit"]["errors"][k] for i in inj
+                if i["fit"]["errors"].get(k) and k in i["truth"]] for k in inj[0]["fit"]["errors"]}
+    pull = {k: v for k, v in pull.items() if len(v) >= 7}
+    for key, nm in (("DayTwo", [mean_at(v2[b]["held_out"], day) for b in mid]),
+                    ("DayThree", [mean_at(v3[b]["held_out"], day) for b in mid]),
+                    ("DayPeriods", [mean_at(att[b]["periods"], day) for b in mid]),
+                    ("DayRatio", [mean_at(att[b]["ratio"], day) for b in mid]),
+                    ("DayColumn", [mean_at(att[b]["saturation"], day) for b in mid]),
+                    ("LongColumn", [mean_at(att[b]["saturation"], long_) for b in range(10)]),
+                    ("LongThree", [mean_at(v3[b]["held_out"], long_) for b in range(10)]),
+                    ("WtwoFaint", [v2[b]["fit"]["w"] for b in faint]),
+                    ("WthreeFaint", [v3[b]["fit"]["w"] for b in faint]),
+                    ("TauW", [s["fit"]["tau_w"] for s in sp]),
+                    ("DrawsAbove", [100 * float(np.mean(p["f_null"] > p["f_cut"])) for p in per]),
+                    ("PullMean", [float(np.mean(v)) for v in pull.values()]),
+                    ("PullSd", [float(np.std(v)) for v in pull.values()])):
+        nums[f"vtr{key}Lo"], nums[f"vtr{key}Hi"] = rng_(nm)
+    nums["vtrPeriodicShareLo"], nums["vtrPeriodicShareHi"] = rng_([100 * float(np.mean(p["periodic"])) for p in per], ".1f")
+    gain_start = [d["held_out"]["loglike"] - d["held_out_start"]["loglike"] for d in v3]
+    gain_pairs = [d["held_out"]["loglike"] - d["held_out_pairs_theta"]["loglike"] for d in v3]
+    gain_spread = [s["held_out"]["loglike"] - d["held_out"]["loglike"] for s, d in zip(sp, v3, strict=True)]
+    nums.update({"vtrWorstLo": f"{min(worst):.2f}", "vtrWorstHi": f"{max(worst):.2f}",
+                 "vtrWorstTwoHi": f"{max(max(abs(x - 1) for x in r if x is not None) for r in m2):.2f}",
+                 "vtrKsFail": str(sum(d["held_out"]["ks"] > d["held_out"]["ks_critical_5pc"] for d in v3)),
+                 "vtrKsFailTwo": str(sum(d["held_out"]["ks"] > d["held_out"]["ks_critical_5pc"] for d in v2)),
+                 "vtrWover": str(sum(d["fit"]["w"] > 0.05 for d in v3)),
+                 "vtrGainStartLo": num(min(gain_start)), "vtrGainStartHi": num(max(gain_start)),
+                 "vtrGainPairsLo": num(min(gain_pairs)), "vtrGainPairsHi": num(max(gain_pairs)),
+                 "vtrGainSpreadFaintLo": num(min(gain_spread[b] for b in faint)),
+                 "vtrGainSpreadFaintHi": num(max(gain_spread[b] for b in faint)),
+                 "vtrCcdTested": str(int((tested & periodic).sum())), "vtrCcdCaught": str(int(sum(caught))),
+                 "vtrCcdQuiet": str(len(false)), "vtrCcdQuietCaught": str(int(sum(false))),
+                 "vtrCcdPeriodMedian": f"{np.median(ccd_p):.0f}",
+                 "vtrEllWLo": f"{min(d['fit']['theta']['ell_w'] for d in v3):.0f}",
+                 "vtrEllWHi": f"{max(d['fit']['theta']['ell_w'] for d in v3):.0f}",
+                 "vtrKappaWLo": f"{1e3 * min(d['fit']['theta']['kappa_w'] for d in v3):.2f}",
+                 "vtrKappaWHi": f"{1e3 * max(d['fit']['theta']['kappa_w'] for d in v3):.2f}",
+                 "vtrPeriodicAll": num(sum(d["periodic"] for d in v3)),
+                 "vtrRatioDroppedAll": num(sum(d["ratio_dropped"] for d in v3))})
+    if write:
+        support.replace_numbers("vtr", nums)
+    return nums
 
 
 def _run_bins(run: str, stage: str, pattern: str = "bin_*.json") -> list:
@@ -9557,6 +9750,8 @@ if __name__ == "__main__":
         print(r["verdict"]["tests"], r["verdict"]["go"], r["numbers"])
     elif sys.argv[1:2] == ["noise-v5-star-figures"]:   # vsf01–04: v5 as each star's likelihood, read
         print(json.dumps(noise_v5_star_figures(), indent=1))
+    elif sys.argv[1:2] == ["noise-v5-star-v3-figures"]:   # vtr01–02: v3 beside v2, held out, and what did it
+        print(json.dumps(noise_v5_star_v3_figures(), indent=1))
     elif sys.argv[1:2] == ["noise-refit-v5-figures"]:   # rvf01–03: the refit v5 read, every G and lag bin held out
         print(json.dumps(noise_refit_v5_figures(), indent=1))
     elif sys.argv[1:2] == ["instrument-events"]:        # evt01: the common drift against Gaia's events

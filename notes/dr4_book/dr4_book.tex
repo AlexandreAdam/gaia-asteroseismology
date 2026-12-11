@@ -5178,6 +5178,116 @@ with periods near 2\,d at $G\approx11$ (the CCD sample's: 3\,d) and longer, near
 \texttt{dr4-noise-v5-star-v3}'s first stage (\texttt{noise-v5-periods}, the stars' periods and flags in
 \texttt{periods\_<bin>.npz}), with the check that it finds most of the CCD sample's periodic stars.
 
+\section{The per-star fit v3: what improved, and why (study 124, 2026-12-11)}\label{sec:drb_v3_star}
+\paragraph{What changed from v2.} v2 fitted v5's terms by each cool quiet star's own likelihood, the AF window's offset
+a column of each star's. v3 (\texttt{dr4-noise-v5-star-v3}, with G 12.5--12.85 and 13.25--13.5 from the rerun
+\texttt{-r1}) changes three things, all on the calibrators:
+\begin{enumerate}
+\item \textbf{periodic stars out}: a star whose best sinusoid beats its own noise model (the test of
+Section~\ref{sec:drb_rotators}, the threshold at 1\,\% of the model's draws) leaves the calibrators: \vtrPeriodicAll{}
+stars over the ten bins, \vtrPeriodicShareLo--\vtrPeriodicShareHi\,\% a bin;
+\item \textbf{epochs whose error is far above the star's usual out}: with $r$ the epoch's error, scaled by the
+flux, over the star's median, epochs with $r>3$ are dropped (\vtrRatioDroppedAll{} epochs);
+\item \textbf{the saturation shape a column}: $f=\max\big(0,1-(r_0/r)^2\big)$, $r_0=1.465$, an amplitude per star
+integrated flat, beside the window's offset.
+\end{enumerate}
+A column that adds nothing to a star's others is now left out (six stars at $G$ 12.5--12.85 had the window and the
+saturation on the same single epoch, which broke the first run there), and the drift's constant is taken out of each
+star's kernel (exact). Neither changes a number below.
+
+\paragraph{The held-out variance, by $G$ and lag.} Figure~\ref{fig:vtr01} is the check that matters most: for the
+held-out stars, the variance of each pair's standardised difference $z$ under the fitted model, by $G$ bin and by the
+time between the two epochs. A model that describes the stars gives 1 everywhere. Under v2 the stars at $G$ 10.8--12
+were noisier than the model at 0.3--3\,d (\vtrDayTwoLo--\vtrDayTwoHi, the mean of those two lag bins), the worst cell
+\vtrWorstTwoHi{} off. Under v3 every cell from 3\,d on is within 0.1 of 1 at every $G$, and the worst cell is
+\vtrWorstHi{} off; but $G$ 10.8--12 still reads \vtrDayThreeLo--\vtrDayThreeHi{} at 0.3--3\,d.
+
+\begin{figure}[htbp]
+\centering
+\drbFigure{1}{vtr01_heldout_v2_v3}
+\caption{vtr01. Held-out var $z$, every $G$ bin by every lag bin, under v2 (top) and v3 (bottom); 1 is right, red the
+stars noisier than the model, blue quieter. The empty lag bin 2.2--3.6\,h has no pairs.}\label{fig:vtr01}
+\end{figure}
+
+\paragraph{What did it: one change at a time.} The three changes were made together, so they are separated
+afterwards, at fixed $\theta$: v2's fitted terms on each bin's held-out stars, with v3's changes added in turn
+(\texttt{noise\_v3\_attribution}; seconds a bin, the last step equal to v3's own read of v2's terms). Then v3's refit
+(Figure~\ref{fig:vtr02}). At $G$ 10.8--12 and 0.3--3\,d:
+\begin{itemize}
+\item \textbf{the periodic stars} change nothing there (\vtrDayPeriodsLo--\vtrDayPeriodsHi, against v2's
+\vtrDayTwoLo--\vtrDayTwoHi): the stars the test removes are not what made these lags too noisy;
+\item \textbf{dropping the epochs with $r>3$} takes about half the excess (\vtrDayRatioLo--\vtrDayRatioHi);
+\item \textbf{the saturation column} takes the rest at v2's terms (\vtrDayColumnLo--\vtrDayColumnHi), and more: every
+lag at every $G$ falls below 1 (\vtrLongColumnLo--\vtrLongColumnHi{} from 3\,d on). v2's weeks and white terms had grown
+to carry the saturation; with the column carrying it, they are too large;
+\item \textbf{the refit} shrinks them back: from 3\,d on every bin returns to \vtrLongThreeLo--\vtrLongThreeHi. But at
+$G$ 10.8--12 and 0.3--3\,d part of the excess returns too (\vtrDayThreeLo--\vtrDayThreeHi).
+\end{itemize}
+So the saturation is mostly in the epochs it was built for, and partly not: what is left at 10.8--12 covaries over a day
+or so, which the per-epoch shape $f(r)$ cannot hold. It is the same place and timescale as the same-star covariance of
+the CCD sample (Section~\ref{sec:drb_rotators}, \rotSameDay\,ppt$^2$ at Sky Mapper 11--12, 1--3\,d apart), which is in
+each star's transits and not shared between stars.
+
+\begin{figure}[htbp]
+\centering
+\drbFigure{1}{vtr02_what_did_it}
+\caption{vtr02. Held-out var $z$ by $G$, at 0.3--3\,d (left) and from 3\,d on (right; each the mean of its lag bins),
+from v2 (red) through v3's changes added one at a time at v2's terms, to v3 refitted (blue). Grey: within 0.1 of
+1.}\label{fig:vtr02}
+\end{figure}
+
+\paragraph{The rest of the read.} Against the go/no-go fixed before the run (the study's docstring):
+\begin{itemize}
+\item \textbf{(0) the cut}: the model's own draws above the threshold \vtrDrawsAboveLo--\vtrDrawsAboveHi\,\% in every
+bin (1\,\% asked: pass). But of the CCD sample's periodic stars that v3 tested, it flagged \vtrCcdCaught{} of
+\vtrCcdTested{} ($\geq$70\,\% asked: fail), and none of the \vtrCcdQuiet{} others. The missed periods are near
+\vtrCcdPeriodMedian\,d, inside the weeks term's memory (\vtrEllWLo--\vtrEllWHi\,d, rms \vtrKappaWLo--\vtrKappaWHi\,ppt),
+which the test's covariance already allows. Either the weeks term is partly the stars' own variability, or the CCD
+sample's label (the white periodogram, which flags 14--19\,\% of the model's own draws) over-counts. Nineteen stars
+cannot tell which.
+\item \textbf{(1) injections}: pass; the 13 terms' mean pulls \vtrPullMeanLo{} to \vtrPullMeanHi, their spreads
+\vtrPullSdLo--\vtrPullSdHi{} over the ten bins.
+\item \textbf{(2) the held-out PIT}: the KS distance above its 5\,\% critical value in \vtrKsFail{} of 10 bins, as in v2
+(\vtrKsFailTwo); at 9.5--10.8, 11.6--12 and 12.5--12.85 the PIT is humped (the model's spread of stars wider than the
+stars'). The held-out log-likelihood is above v2's terms' by \vtrGainStartLo--\vtrGainStartHi{} nat a bin, and above the
+pair fit's by \vtrGainPairsLo--\vtrGainPairsHi.
+\item \textbf{(3) var $z$}: within 1\,$\pm$\,0.1 except at $G$ 10.8--12 and 0.3--3\,d (above) and a few cells at
+0.88--0.90 (4.8--7.2\,h at $G\geq12.85$, 1--3\,d at 12.5--12.85).
+\item \textbf{(4) the outlier class and the white spread}: $w$ above 5\,\% in \vtrWover{} of 10 bins
+(\vtrWthreeFaintLo--\vtrWthreeFaintHi{} at $G\geq12$, from v2's \vtrWtwoFaintLo--\vtrWtwoFaintHi); the stars' spread of
+white levels $\tau_W$ \vtrTauWLo--\vtrTauWHi{} (below 0.3: pass), worth \vtrGainSpreadFaintLo--\vtrGainSpreadFaintHi{}
+nat held out at $G\geq12$.
+\end{itemize}
+
+\begin{table}[htbp]
+\centering\small
+\caption{v3 by $G$ bin, beside v2. Periodic: calibrators the period test removed; $r>3$: epochs dropped; var $z$: held
+out at 0.3--3\,d; $w$: the outlier class; KS: the held-out PIT's distance, with its 5\,\% critical value; $\Delta\log L$:
+held out, v3's refit against v2's terms on the same stars and epochs [nat].}\label{tab:drb_v3_star}
+\begin{tabular}{@{}lrrrrrrrrrr@{}}
+\toprule
+$G$ & periodic & $r>3$ & \multicolumn{2}{c}{var $z$} & \multicolumn{2}{c}{$w$} & \multicolumn{3}{c}{KS} & $\Delta\log L$ \\
+ & & & v2 & v3 & v2 & v3 & v2 & v3 & crit. & \\
+\midrule
+\vtrAG & \vtrAPeriodic & \vtrARatioDropped & \vtrADayTwo & \vtrADayThree & \vtrAWtwo & \vtrAWthree & \vtrAKsTwo & \vtrAKsThree & \vtrAKsCrit & \vtrALlRefit \\
+\vtrBG & \vtrBPeriodic & \vtrBRatioDropped & \vtrBDayTwo & \vtrBDayThree & \vtrBWtwo & \vtrBWthree & \vtrBKsTwo & \vtrBKsThree & \vtrBKsCrit & \vtrBLlRefit \\
+\vtrCG & \vtrCPeriodic & \vtrCRatioDropped & \vtrCDayTwo & \vtrCDayThree & \vtrCWtwo & \vtrCWthree & \vtrCKsTwo & \vtrCKsThree & \vtrCKsCrit & \vtrCLlRefit \\
+\vtrDG & \vtrDPeriodic & \vtrDRatioDropped & \vtrDDayTwo & \vtrDDayThree & \vtrDWtwo & \vtrDWthree & \vtrDKsTwo & \vtrDKsThree & \vtrDKsCrit & \vtrDLlRefit \\
+\vtrEG & \vtrEPeriodic & \vtrERatioDropped & \vtrEDayTwo & \vtrEDayThree & \vtrEWtwo & \vtrEWthree & \vtrEKsTwo & \vtrEKsThree & \vtrEKsCrit & \vtrELlRefit \\
+\vtrFG & \vtrFPeriodic & \vtrFRatioDropped & \vtrFDayTwo & \vtrFDayThree & \vtrFWtwo & \vtrFWthree & \vtrFKsTwo & \vtrFKsThree & \vtrFKsCrit & \vtrFLlRefit \\
+\vtrGG & \vtrGPeriodic & \vtrGRatioDropped & \vtrGDayTwo & \vtrGDayThree & \vtrGWtwo & \vtrGWthree & \vtrGKsTwo & \vtrGKsThree & \vtrGKsCrit & \vtrGLlRefit \\
+\vtrHG & \vtrHPeriodic & \vtrHRatioDropped & \vtrHDayTwo & \vtrHDayThree & \vtrHWtwo & \vtrHWthree & \vtrHKsTwo & \vtrHKsThree & \vtrHKsCrit & \vtrHLlRefit \\
+\vtrIG & \vtrIPeriodic & \vtrIRatioDropped & \vtrIDayTwo & \vtrIDayThree & \vtrIWtwo & \vtrIWthree & \vtrIKsTwo & \vtrIKsThree & \vtrIKsCrit & \vtrILlRefit \\
+\vtrJG & \vtrJPeriodic & \vtrJRatioDropped & \vtrJDayTwo & \vtrJDayThree & \vtrJWtwo & \vtrJWthree & \vtrJKsTwo & \vtrJKsThree & \vtrJKsCrit & \vtrJLlRefit \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\paragraph{What it means for the giants.} v3 is the best description of the instrument we have: better than v2 held
+out in every bin, and right from 3\,d on at every $G$. Its weak place is $G$ 10.8--12 at a day or so. Two open questions decide v4: the form of the saturation at 10.8--12 (a day-scale term
+beside $f(r)$, or $r_0$ by $G$), and whether the weeks term is the instrument's or the calibrators' own, which decides
+how the calibrators are chosen.
+
 \section{What DR4 itself says of the stars that are not quiet (study 111)}\label{sec:drb_dr4_flags}
 Study 108 found \drbCatStars{} of the quiet stars not quiet; study 111 looked each of them up in DR4's own tables on the
 mirror: the variability tables (its summary, classifier, eclipsing-binary models and the others), the non-single-star
