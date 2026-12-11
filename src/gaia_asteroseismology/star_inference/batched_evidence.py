@@ -18,6 +18,11 @@ is the one of ``star_likelihood.fit_arrays`` with the mask of the real rows; the
 same ``laplace_in_u``. Whether the outlier EM runs is a static choice for the batch (any star with outliers):
 a star without outliers then runs the EM with rates 0, which equals the Gaussian likelihood.
 
+**The one noise model** (v5, ``instrument_model``): its white part is in ``base``; its correlated terms are one
+kernel beside the signal on each star's transits (``noise_solver``; the epoch inputs packed per transit, 0 on padded
+ones, which ``PAD_VARIANCE`` keeps out of the real block), and its per-star scale λ is mixed over its nodes in
+``fit_arrays``. The batch shares it (``shared_noise``); it is G's alone, one row per transit.
+
 Symbols
 -------
 ==================  ==========  ===============================================================
@@ -76,6 +81,10 @@ class StarArrays(NamedTuple):
     blend_mask: np.ndarray      # the blend columns among X's (p_pad,); all False without a mixture
     blend_log_w: np.ndarray     # the mixture's log weights (BLEND_NODES,), −∞ on absent nodes
     blend_var: np.ndarray       # its variances τ_m² (BLEND_NODES,)
+    early_1: np.ndarray         # v5's epoch inputs per transit (``instrument_kernel.EpochInputs``; 0 without v5
+    early_2: np.ndarray         # and on padded transits)
+    big_1: np.ndarray
+    big_2: np.ndarray
 
 
 def round_up(x: int, quantum: int) -> int:
@@ -119,6 +128,11 @@ def pack(star: StarData, n_pad: int, m_pad: int, p_pad: int) -> StarArrays:
         blend_log_w[:] = -np.inf
         blend_log_w[:k] = np.asarray(star.blend.log_weights, float)
         blend_var[:k] = np.asarray(star.blend.variance, float)
+    epochs = [np.zeros(m)] * 4
+    if star.epochs is not None:                 # v5: G only, one row per transit (``evidence_pipeline._v5_epochs``)
+        if n != m or np.any(band != 0):
+            raise ValueError("the one noise model (v5) is G's, one row per transit")
+        epochs = [np.asarray(getattr(star.epochs, k), float) for k in ("early_1", "early_2", "big_1", "big_2")]
     return StarArrays(
         y=pad(y, n_pad, 0.0),
         base=pad(np.asarray(inst.noise_variance(sigma, band), float), n_pad, np.inf),
@@ -132,37 +146,87 @@ def pack(star: StarData, n_pad: int, m_pad: int, p_pad: int) -> StarArrays:
         times=np.concatenate([times, pad_times]),
         transit_mask=pad(np.ones(m, bool), m_pad, False),
         X=X, prior_var=prior_var, ratio=np.asarray(star.ratio, float),
-        blend_mask=blend_mask, blend_log_w=blend_log_w, blend_var=blend_var)
+        blend_mask=blend_mask, blend_log_w=blend_log_w, blend_var=blend_var,
+        **{k: pad(e, m_pad, 0.0) for k, e in zip(("early_1", "early_2", "big_1", "big_2"), epochs, strict=True)})
 
 
 def stack(arrays) -> StarArrays:
     return StarArrays(*(np.stack(field) for field in zip(*arrays, strict=True)))
 
 
-def _solver_factory(a: StarArrays, model, theta, sigma):
-    kernel = model.kernel(theta, sigma)
-    if kernel is None:
-        return lambda var: DiagonalSolver(var, a.row_mask)
-    return lambda var: MultibandSolver(kernel, None, a.band, jnp.sqrt(var), a.ratio, transit=a.transit,
-                                       times=a.times, row_mask=a.row_mask, transit_mask=a.transit_mask)
+class SharedNoise(NamedTuple):
+    """The batch's one noise model (v5; ``instrument_model``): θ (None: none), its switched-on terms and the per-star
+    scale's nodes λ (None: λ = 1). Every star of a batch shares it."""
+
+    theta: object = None
+    terms: tuple = ()
+    scales: object = None
+
+    def kernel(self, scale=1.0):
+        """λ C_corr (``instrument_kernel.noise_kernel``), or None."""
+        if self.theta is None:
+            return None
+        from .instrument_kernel import noise_kernel
+        return noise_kernel(self.theta, self.terms, scale=scale)
+
+    def key(self):
+        """A hashable identity (θ by identity: the caller keeps it alive)."""
+        return (id(self.theta), self.terms, None if self.scales is None else tuple(np.asarray(self.scales).tolist()))
 
 
-def _loglike(a: StarArrays, model, theta, sigma, gamma, noise, outliers, kappa=None, blend: bool = False):
+NO_SHARED_NOISE = SharedNoise()
+
+
+def shared_noise(stars) -> SharedNoise:
+    """The stars' one noise model, which they must share (refused otherwise); empty without v5."""
+    insts = [s.instrument for s in stars]
+    theta = insts[0].noise_theta
+    if any(i.noise_theta is not theta and i.noise_theta != theta for i in insts) or \
+            any((i.noise_terms, i.noise_scale) != (insts[0].noise_terms, insts[0].noise_scale) for i in insts):
+        raise ValueError("a batch's stars must share the one noise model (v5)")
+    if theta is None:
+        return SharedNoise()
+    return SharedNoise(theta, tuple(insts[0].noise_terms), insts[0].scale_nodes())
+
+
+def epoch_inputs(a: StarArrays):
+    """v5's ``EpochInputs`` at a packed star's transits."""
+    from .instrument_kernel import EpochInputs
+    return EpochInputs(a.times, a.early_1, a.early_2, a.big_1, a.big_2)
+
+
+def noise_solver(a: StarArrays, kernel, ratio, shared: SharedNoise = NO_SHARED_NOISE):
+    """``(variance, λ) ↦ Solver`` of a packed star: the signal's ``kernel`` (or None) beside the one noise model's
+    λ C_corr, or a diagonal solver when neither is there."""
+    def make(var, scale=1.0):
+        corr = shared.kernel(scale)
+        if kernel is None and corr is None:
+            return DiagonalSolver(var, a.row_mask)
+        return MultibandSolver(kernel, None, a.band, jnp.sqrt(var), ratio, transit=a.transit, times=a.times,
+                               row_mask=a.row_mask, transit_mask=a.transit_mask, noise_kernel=corr,
+                               inputs=None if corr is None else epoch_inputs(a))
+    return make
+
+
+def _loglike(a: StarArrays, model, theta, sigma, gamma, noise, outliers, kappa=None, blend: bool = False,
+             shared: SharedNoise = NO_SHARED_NOISE):
     """``fit_arrays`` on a packed star; ``blend`` (static): with its blend columns' scale mixture (a star packed
-    without one carries a single node, its own prior variance, so a mixed batch is exact)."""
+    without one carries a single node, its own prior variance, so a mixed batch is exact); ``shared``: the batch's
+    one noise model."""
     mix = BlendMixture(a.blend_mask, a.blend_log_w, a.blend_var) if blend else None
-    return fit_arrays(_solver_factory(a, model, theta, sigma), a.y, a.base, a.sigma, a.out_var, a.rate, a.X,
-                      a.prior_var, gamma, noise, outliers=outliers, mask=a.row_mask, out_dof=a.out_dof, kappa=kappa,
-                      blend=mix)
+    return fit_arrays(noise_solver(a, model.kernel(theta, sigma), a.ratio, shared), a.y, a.base, a.sigma, a.out_var,
+                      a.rate, a.X, a.prior_var, gamma, noise, outliers=outliers, mask=a.row_mask, out_dof=a.out_dof,
+                      kappa=kappa, blend=mix, scales=shared.scales)
 
 
-def _cell(a: StarArrays, model, theta_vec, mu_u, s_u, noise, outliers, newton_steps):
+def _cell(a: StarArrays, model, theta_vec, mu_u, s_u, noise, outliers, newton_steps, shared=NO_SHARED_NOISE):
     theta = tuple(theta_vec[i] for i in range(theta_vec.shape[0]))
     gamma = kappa = None
     if outliers:
-        fit = _loglike(a, model, theta, jnp.exp(mu_u), None, noise, True)
+        fit = _loglike(a, model, theta, jnp.exp(mu_u), None, noise, True, shared=shared)
         gamma, kappa = jax.lax.stop_gradient(fit.gamma), jax.lax.stop_gradient(fit.kappa)
-    return laplace_in_u(lambda u: _loglike(a, model, theta, jnp.exp(u), gamma, noise, outliers, kappa).log_likelihood,
+    return laplace_in_u(lambda u: _loglike(a, model, theta, jnp.exp(u), gamma, noise, outliers, kappa,
+                                           shared=shared).log_likelihood,
                         mu_u, s_u, newton_steps)
 
 
@@ -180,6 +244,7 @@ def class_grids(stars, class_name: str, cells: list, amplitudes: list, *, newton
     n_pad, m_pad, p_pad = batch_shapes(stars, quantum)
     arrays = stack([pack(s, n_pad, m_pad, p_pad) for s in stars])
     outliers = any(s.has_outliers for s in stars)
+    shared = shared_noise(stars)
     c_pad = max(c.n for c in cells)
     P = cells[0].values.shape[1]
     theta = np.zeros((len(stars), c_pad, P))
@@ -192,7 +257,7 @@ def class_grids(stars, class_name: str, cells: list, amplitudes: list, *, newton
         mu[k, c.n:] = mu[k, c.n - 1]
 
     def one_star(a, th, mu_k, su):
-        return jax.lax.map(lambda x: _cell(a, model, x[0], x[1], su, noise, outliers, newton_steps),
+        return jax.lax.map(lambda x: _cell(a, model, x[0], x[1], su, noise, outliers, newton_steps, shared),
                            (th, mu_k), batch_size=chunk)
 
     ll, s_hat, s_sd = jax.jit(jax.vmap(one_star))(arrays, jnp.asarray(theta), jnp.asarray(mu), jnp.asarray(s_u))
@@ -208,7 +273,9 @@ def constant_grids(stars, *, quantum: int = 16, noise: StarNoise | None = None) 
     n_pad, m_pad, p_pad = batch_shapes(stars, quantum)
     arrays = stack([pack(s, n_pad, m_pad, p_pad) for s in stars])
     outliers = any(s.has_outliers for s in stars)
-    ll = jax.jit(jax.vmap(lambda a: _loglike(a, model, (), 0.0, None, noise, outliers).log_likelihood))(arrays)
+    shared = shared_noise(stars)
+    ll = jax.jit(jax.vmap(lambda a: _loglike(a, model, (), 0.0, None, noise, outliers,
+                                             shared=shared).log_likelihood))(arrays)
     return [LikelihoodGrid("constant", (), np.zeros((1, 0)), np.zeros(1), np.array([float(v)])) for v in ll]
 
 
@@ -225,5 +292,5 @@ def evidences_batch(stars, solar_priors, solar_cells, mode_priors, mode_cells, *
     return [{"constant": c, "mode": m, "solar_like": sl} for c, m, sl in zip(const, one, solar, strict=True)]
 
 
-__all__ = ["AmplitudePrior", "Cells", "StarArrays", "batch_shapes", "class_grids", "constant_grids", "evidences_batch", "pack",
-           "round_up", "stack"]
+__all__ = ["NO_SHARED_NOISE", "AmplitudePrior", "Cells", "SharedNoise", "StarArrays", "batch_shapes", "class_grids", "constant_grids", "evidences_batch", "noise_solver",
+           "pack", "round_up", "shared_noise", "stack"]

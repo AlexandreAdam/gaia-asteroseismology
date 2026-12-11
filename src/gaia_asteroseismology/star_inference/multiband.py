@@ -25,6 +25,17 @@ v̂_j = τ_j² Σ_b r_b w_bj v_bj (the combination applied to v),
 which follow from Woodbury with RᵀD⁻¹R = T⁻¹. A transit may lack bands; one band with r = 1 is
 the ordinary single-band GP. JAX throughout; the transit index is a per-star constant.
 
+**The instrument's correlated noise** (2026-12-10; PLAN T1.35 (2) (e): one noise model, v5, in the stage). With
+``noise_kernel`` (``instrument_kernel.noise_kernel``: v5's weeks, drift, early and large-error terms) and ``inputs``
+(``instrument_kernel.EpochInputs`` at the transits), the transits' GP is
+
+    log N(ŷ; 0, K + C_corr + T),
+
+the signal's kernel on the inputs' times (``instrument_kernel.OnTime``) plus the noise's, still one quasiseparable
+kernel, so the cost stays O(m). This is exact for the G band alone (one row a transit, r = 1, the white part of v5 in
+D): v5 was fitted on G, and a correlated term shared by BP and RP rows would not scale as r_b. The callers that build
+the inputs (``star_likelihood.StarData``, ``batched_evidence``, ``amortized.exact``) refuse other bands.
+
 Symbols
 -------
 ==================  ==========  ===============================================================
@@ -36,6 +47,7 @@ code                math        meaning
 ``y_hat``           ŷ_j         band-combined value of transit j
 ``tau2``            τ_j²        its variance
 ``chi2_within``     Σ Q_j       scatter of the bands about the combined value
+``noise_kernel``    C_corr      the instrument's correlated noise at the transits (v5; None: none)
 ==================  ==========  ===============================================================
 
 Reference: the model and the code (notes/model), Chapter B4, "Three bands, one signal".
@@ -70,9 +82,16 @@ class MultibandSolver:
     and their log det is subtracted, so the result equals the unpadded one."""
 
     def __init__(self, kernel, t, band, sigma, ratio=(1.0, 1.0, 1.0), transit=None, times=None,
-                 row_mask=None, transit_mask=None):
+                 row_mask=None, transit_mask=None, noise_kernel=None, inputs=None):
         if transit is None or times is None:
             times, transit = transit_index(t)
+        coords = times
+        if noise_kernel is not None:                   # v5's correlated terms beside the signal (module docstring)
+            from .instrument_kernel import OnTime
+            if inputs is None:
+                raise ValueError("the instrument's correlated noise needs its inputs at the transits")
+            kernel = noise_kernel if kernel is None else OnTime(kernel) + noise_kernel
+            coords = inputs
         self.times = jnp.asarray(times, float)
         self.transit = jnp.asarray(transit, jnp.int32)
         self.m = int(np.shape(times)[0])
@@ -83,11 +102,11 @@ class MultibandSolver:
         tau2 = 1.0 / self._sum(self.r**2 * self.w)
         if transit_mask is None:
             self.tau2 = tau2
-            self._gp = GPSolver(kernel, self.times, self.tau2)
+            self._gp = GPSolver(kernel, coords, self.tau2)
             self.log_det = jnp.sum(jnp.log(var)) - jnp.sum(jnp.log(self.tau2)) + self._gp.log_det
         else:
             self.tau2 = jnp.where(transit_mask, tau2, PAD_VARIANCE)
-            self._gp = GPSolver(kernel, self.times, self.tau2)
+            self._gp = GPSolver(kernel, coords, self.tau2)
             n_pad = self.m - jnp.sum(transit_mask)
             self.log_det = (jnp.sum(jnp.where(row_mask, jnp.log(var), 0.0))
                             - jnp.sum(jnp.where(transit_mask, jnp.log(self.tau2), 0.0))

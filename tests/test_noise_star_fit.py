@@ -168,3 +168,57 @@ def test_fit_recovers_the_white_spread():
     held = nsf.simulate(stars(rng, 300, n=60), truth, 12.0, 0.02, 300.0, rng, tau_w=0.4)
     ev = nsf.evaluate(held, out["theta"], out["nu"], out["w"], out["c_out"], rng, tau_w=out["tau_w"], draws=300)
     assert ev["ks"] < ev["ks_critical_5pc"] * 1.5
+
+
+def _with_window(rng, ss, share=0.3):
+    """Each star's epochs marked in the fainter AF window at random (one star with none), y offset there."""
+    out = []
+    for i, s in enumerate(ss):
+        win = (rng.random(len(s["t"])) < share).astype(np.int8) if i else np.zeros(len(s["t"]), np.int8)
+        out.append({**s, "window": win})
+    return out
+
+
+def test_the_window_column_is_integrated_flat():
+    """v2: a star's log p is blind to an offset on its fainter window's epochs, equals the dense restricted
+    likelihood with X = [1, g] (d = n − 2), and is v1's for a star with one window class only."""
+    from scipy.linalg import null_space
+    rng = np.random.default_rng(10)
+    ss = _with_window(rng, nsf.simulate(stars(rng, 3), THETA, 6.0, 1e-9, 100.0, rng))
+    nu = 6.0
+    x = nsf._x_of(THETA, nsf.FREE, nu, 1e-6, 100.0)
+
+    def lp(stars_):
+        _, _, rows = nsf._pass(x, nsf.FREE, nsf.chunks(stars_), False, per_star=True)
+        out = np.empty(len(stars_))
+        for row in rows:
+            out[row["index"]] = row["lp"]
+        return out
+    base = lp(ss)
+    shifted = [{**s, "y": s["y"] + 4e-3 * (s["window"] > 0)} for s in ss]
+    assert lp(shifted) == pytest.approx(base, abs=1e-8)
+    s = ss[1]
+    n = len(s["t"])
+    S = nsf._cov(THETA, nsf.Chunk([s], [0]), False)[0][0]
+    X = np.column_stack([np.ones(n), (s["window"] > 0).astype(float)])
+    K = null_space(X.T)                                   # the contrasts: KᵀX = 0, KᵀK = I
+    want = (multivariate_t(loc=np.zeros(n - 2), shape=(nu - 2) / nu * K.T @ S @ K, df=nu).logpdf(K.T @ s["y"])
+            - 0.5 * np.linalg.slogdet(X.T @ X)[1])
+    assert base[1] == pytest.approx(want, abs=1e-5)
+    plain = {k: v for k, v in ss[0].items() if k != "window"}
+    assert lp([plain])[0] == pytest.approx(base[0], abs=1e-10)
+
+
+def test_gradient_with_the_window_column_matches_differences():
+    rng = np.random.default_rng(11)
+    ss = _with_window(rng, nsf.simulate(stars(rng, 8), THETA, 6.0, 0.1, 100.0, rng))
+    chs = nsf.chunks(ss, size=4)
+    x = nsf._x_of(THETA, nsf.FREE, 6.0, 0.1, 100.0) + rng.normal(0, 0.05, len(nsf.FREE) + 3)
+    f, g = nsf._pass(x, nsf.FREE, chs, False)
+    for i in range(x.size):
+        h = 1e-4
+        xp, xm = x.copy(), x.copy()
+        xp[i] += h
+        xm[i] -= h
+        num = (nsf._pass(xp, nsf.FREE, chs, False)[0] - nsf._pass(xm, nsf.FREE, chs, False)[0]) / (2 * h)
+        assert g[i] == pytest.approx(num, rel=1e-3, abs=1e-3), (i, g[i], num)

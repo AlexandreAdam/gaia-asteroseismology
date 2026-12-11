@@ -78,7 +78,7 @@ from jax import lax
 from jax.scipy.special import logsumexp
 
 from .instrument_model import InstrumentModel
-from .marginal_likelihood import DiagonalSolver, Marginal, Solver, marginal_loglike, marginal_nodes
+from .marginal_likelihood import Marginal, Solver, marginal_loglike, marginal_nodes
 from .noise_models import StarNoise
 from .signal_models import solver_factory
 
@@ -314,19 +314,34 @@ def _fit_core(make_solver, marg, y, v, out_var, rate, gamma, max_iter, tol, *, o
 
 def fit_arrays(make_solver, y, base, sigma, out_var, rate, X=None, prior_var=None, gamma=None,
                star: StarNoise | None = None, *, outliers=None, mask=None, max_iter: int = 20,
-               tol: float = 1e-3, out_dof=None, kappa=None, start=None, blend: BlendMixture | None = None) -> NoiseFit:
+               tol: float = 1e-3, out_dof=None, kappa=None, start=None, blend: BlendMixture | None = None,
+               scales=None) -> NoiseFit:
     """The JAX core of ``fit_noise``, on arrays prepared once per star: the drift-corrected rows ``y``, the
     instrument's variance ``base``, the outlier widths and rates; the excess marginalised over its grid.
-    ``outliers`` (static), ``mask`` (padded rows) and ``blend`` (the blend columns' scale mixture) as in ``_fit_one``."""
+    ``outliers`` (static), ``mask`` (padded rows) and ``blend`` (the blend columns' scale mixture) as in ``_fit_one``.
+    ``scales``: the nodes λ of the instrument's per-star scale (equal weights; module docstring), each scaling
+    ``base`` and the correlated noise (``make_solver(variance, λ)``); None: λ = 1, ``make_solver(variance)``."""
     star = StarNoise() if star is None else star
+    jitters = jnp.asarray(star.jitter.values, float)
+    jw = jnp.asarray(star.jitter.log_weights)
+    if scales is None:
+        lams = None
+    else:                                    # the product grid (jitter × λ), λ's weights 1/n
+        n_lam = len(scales)
+        lams = jnp.tile(jnp.asarray(scales, float), jitters.size)
+        jitters = jnp.repeat(jitters, n_lam)
+        jw = jnp.repeat(jw, n_lam) - np.log(n_lam)
 
-    def one(jitter):
-        v = star.variance(base, sigma, jitter)
-        return _fit_one(make_solver, y, v, out_var, rate, X, prior_var, gamma, max_iter, tol,
+    def one(jitter, lam):
+        if lam is None:
+            make, b = make_solver, base
+        else:
+            make, b = (lambda var: make_solver(var, lam)), lam * base
+        v = star.variance(b, sigma, jitter)
+        return _fit_one(make, y, v, out_var, rate, X, prior_var, gamma, max_iter, tol,
                         outliers=outliers, mask=mask, out_dof=out_dof, kappa=kappa, start=start, blend=blend)
 
-    fits = jax.vmap(one)(jnp.asarray(star.jitter.values, float))     # one fit per jitter value
-    jw = jnp.asarray(star.jitter.log_weights)
+    fits = jax.vmap(one)(jitters, lams)      # one fit per jitter value (and λ)
     post = jw + fits.log_likelihood
     best = jnp.argmax(post)
     pick = jax.tree_util.tree_map(lambda a: a[best], fits)
@@ -366,7 +381,8 @@ def fit_noise(make_solver: Callable[[np.ndarray], Solver], y, sigma, band,
     elif start not in ("zero", "robust"):
         raise ValueError("start must be 'zero' or 'robust'")
     return fit_arrays(make_solver, y, base, sigma, out_var, rate, X, prior_var, gamma, star,
-                      max_iter=max_iter, tol=tol, out_dof=dofs, kappa=kappa, start=gk0, blend=blend)
+                      max_iter=max_iter, tol=tol, out_dof=dofs, kappa=kappa, start=gk0, blend=blend,
+                      scales=instrument.scale_nodes())
 
 
 @dataclass(frozen=True)
@@ -383,6 +399,24 @@ class StarData:
     noise: StarNoise = field(default_factory=StarNoise)
     instrument: InstrumentModel = field(default_factory=InstrumentModel)
     blend: BlendMixture | None = None        # the blend columns' scale mixture (None: their single prior_var)
+    epochs: object = None                    # ``instrument_kernel.EpochInputs`` at the rows: v5's correlated terms
+
+    def __post_init__(self):
+        if self.instrument.noise_theta is not None and self.epochs is None:
+            raise ValueError("the one noise model (v5) needs the rows' epoch inputs (``evidence_pipeline.star_data``)")
+
+    def solver_factory(self, model, theta, sigma):
+        """``signal_models.solver_factory`` for this star: with the one noise model (v5), its correlated terms beside
+        the signal (``instrument_kernel.noise_kernel`` on ``epochs``)."""
+        noise_kernel = None
+        if self.instrument.noise_theta is not None:
+            from .instrument_kernel import noise_kernel as v5_kernel
+            theta_n, terms = self.instrument.noise_theta, self.instrument.noise_terms
+
+            def noise_kernel(scale):
+                return v5_kernel(theta_n, terms, scale=scale)
+        return solver_factory(model, theta, sigma, self.t, self.band, self.ratio, noise_kernel=noise_kernel,
+                              inputs=self.epochs)
 
     @property
     def T(self) -> float:
@@ -394,12 +428,13 @@ class StarData:
 
     def loglike(self, model, theta, sigma, gamma=None, kappa=None):
         """log p(y | θ, σ) of a class (JAX)."""
-        make = solver_factory(model, theta, sigma, self.t, self.band, self.ratio)
+        make = self.solver_factory(model, theta, sigma)
         return fit_noise(make, self.y, self.sigma, self.band, self.noise, self.instrument,
                          t=self.t, X=self.X, prior_var=self.prior_var, gamma=gamma, kappa=kappa,
                          blend=self.blend).log_likelihood
 
     def constant_loglike(self) -> float:
-        return float(fit_noise(DiagonalSolver, self.y, self.sigma, self.band, self.noise,
+        from .signal_models import MODELS
+        return float(fit_noise(self.solver_factory(MODELS["constant"], (), 0.0), self.y, self.sigma, self.band, self.noise,
                                self.instrument, t=self.t, X=self.X,
                                prior_var=self.prior_var, blend=self.blend).log_likelihood)

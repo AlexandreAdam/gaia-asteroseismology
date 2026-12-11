@@ -65,7 +65,7 @@ from .class_priors import (
 )
 from .likelihood_grid import LikelihoodGrid
 from .multiband import transit_index
-from .signal_models import MODELS, solver_factory
+from .signal_models import MODELS
 from .star_likelihood import StarData, fit_noise
 
 LOG_2PI = float(np.log(2 * np.pi))
@@ -127,7 +127,7 @@ def _laplace(star: StarData, model, theta, amplitude: AmplitudePrior, mean_at, n
     s_u = amplitude.scatter * LN10
     gamma = kappa = None
     if star.has_outliers:
-        fit = fit_noise(solver_factory(model, theta, jnp.exp(mu_u), star.t, star.band, star.ratio),
+        fit = fit_noise(star.solver_factory(model, theta, jnp.exp(mu_u)),
                         star.y, star.sigma, star.band, star.noise, star.instrument, t=star.t,
                         X=star.X, prior_var=star.prior_var)
         gamma, kappa = jax.lax.stop_gradient(fit.gamma), jax.lax.stop_gradient(fit.kappa)

@@ -1728,7 +1728,7 @@ design document. Every remedy counts only if its rows of study 07 return to the 
       significant trend of measured against expected ν_max. Grid arm: over 90 % of stars settled within the budget
       (5). Network arm: under 20 % flagged, and the kept stars' ν_max within 1σ of the grid's for over 68 %.
     - **Before it, in order:**
-      - [ ] (1) **The noise without the hot stars**: the per-star noise fit (T1.34 (1), `dr4-noise-v5-star-v1`) again on
+      - [ ] (1) **The noise without the hot stars** (now part of (2) (g), 2026-12-10): the per-star noise fit (T1.34 (1), `dr4-noise-v5-star-v1`) again on
         quiet stars below the hot-star cut (study 124 `hot_cut`: the spectra's T_eff < 6 200 K with labels; the giants
         are all below 5 500 K, so the instrument is calibrated on cool quiet stars). Read 2026-12-10 (`noise-v1-hot-stars`,
         vsh01–06, `vsh`): the cut removes 29 % of the fit sample but only half the group (share 6.9 → 5.0 %); the rest
@@ -1745,44 +1745,50 @@ design document. Every remedy counts only if its rows of study 07 return to the 
         `epochs-to-clean` on the quiet sample and `quiet-epochs` must be rerun: `dr4-quiet-window-v1`, planned 2026-12-10) and put a column 1[fainter window] with offset δ(G, field) in
         the nuisance matrix X, in the quiet refit and in the giants' likelihood; until then, split the G bins at 12.85
         and 13.0. 10 % of T1's targets are at G 12.85–13.0.
-      - [ ] (2) **v5 adopted downstream** (decision open, yours: with or without a white early level for the few
-        early cells under 3 d, 1.16–1.34 at G 10.8–11.25 and 12.5–13.0). The early epochs are modelled by v5's
-        correlated early term (`instrument_kernel`, e_i e_j e^{−|τ|/ℓ_E}; `dr4-noise-refit-v5-v0` passes: early pairs
-        within 1 ± 0.15 from 3 d on in every bin, v5 beats v3 and v4 in every bin). **The audit (2026-12-10, the
-        pipeline-audit session, read-only): no science target receives v5.** The stage (grid and NPE-IS), the stream,
-        the ladder and the population fit run on `giants-v1` (`studies/dr4_inputs.py`): white s σ² + j² with s = 1 and
-        j = max(j₀e^η, j_g), bright-v0's 30-day drift subtracted as a fixed curve, Cauchy outliers. So adoption is a
-        workstream, in the audit's order:
-        - [ ] (a) **One drift.** v5 was fitted around `dr4-quiet-refit-v2/unflagged`'s 1-day drift; the stage subtracts
-          bright-v0's 30-day drift (fitted with the common windows kept). The stage's instrument carries the drift v5 was
-          fitted around, or v5 is refitted around the stage's. **Built 2026-12-10** (your "Start (a) and (b)"): the two
-          curves are 0.17 ppt rms apart (0.09 ppt in their 30-day means); `InstrumentFit.with_drift` and
-          `instrument-errors --drift` give the stage's file the refit's 1-day drift (recorded as `drift_source`). In
-          `dr4-instrument-giants-v2` (study 124, `STUDY124_RUN=instrument-v2`; planned, not yet submitted).
-        - [ ] (b) **One white form.** j_g is the white noise beyond σ² at s = 1; v5's s (1.5–3.3) beside it counts
-          (s − 1)σ² twice. Choose one (e.g. the giants' total white variance v(σ) by G and colour). **Chosen and built
-          2026-12-10**: the giants' own noise curve v(σ) at zero lag by G and colour, the whole white variance, with the
-          sky term j_q² − ⟨j_q²⟩ (j_q = j₀ e^η, never the floor; `short-lag-errors --instrument` now measures ⟨j_q²⟩);
-          v5's s and j and j_g are not added. The giants' s is 3.6–11 against the quiet stars' 1.5–3.3: the quiet form
-          does not carry to them. Same run as (a). Its read: the curves' fold pull widths (never run on DR4: errors-v0's
-          table predates the curves), then study 127 and the floor check before it becomes `CURRENT`. Known limits: the
-          curve is against the pair's mean σ (blurs the top tail; per-epoch errors need `dr4-short-lag-v2`'s pairs), and
-          it holds the fields' renewed offset, to come off once (e) puts v5's τ_o in the covariance.
-        - [ ] (c) **θ to a star.** No code maps a G bin's θ to a star, and θ is not smooth (ℓ_E ~100 d, 4 d at G
-          12–12.9, ~20 d; κ_W doubles at G 13; ℓ_r at its 300 d bound; 8 bootstrap draws a bin): step-aware
-          interpolation, or T1.34 (1)'s smooth model.
-        - [ ] (d) **Colour.** Every slow term was fitted at BP − RP < 1.8 and reaches the giants by G alone (ncs02: 22 %
-          of T1's targets in cells of ≥ 20 calibration stars); the drift is chromatic (the reddest group's rms 0.15
-          against 0.06–0.09 ppt) but `instrument_for`'s drift curve has none. A colour term, or the giants in the
-          calibration (T1.34 (3)).
-        - [ ] (e) **The kernel in the likelihood**: weeks, drift, early, large-error terms and s in the stage's
-          covariance (`evidence_pipeline.star_data`; the outlier EM in `fit_noise`/`fit_arrays` assumes a diagonal
-          base), a θ table and a `dr4_inputs` entry; with it **a per-star noise level** (λ or ω; none in the stage
-          today, `StarNoise` defaults to none), so a giant noisier than its cell does not read its excess as signal.
+      - [ ] (2) **One noise model, everywhere** (rewritten 2026-12-10, your words: "Can we just use one noise model,
+        and fit all its component", then "Yes, rewrite it and start with (e)"). **The audit (2026-12-10, the
+        pipeline-audit session): no science target receives v5.** The stage (grid and NPE-IS), the stream, the ladder
+        and the population fit run on `giants-v1`: white s σ² + j² with s = 1 and j = max(j₀e^η, j_g), bright-v0's
+        30-day drift, Cauchy outliers; v5 was fitted on the quiet stars around another drift with its own s and j. The
+        fix is not to reconcile the forms but to keep one: **v5's**, in every place the noise appears (the quiet fits,
+        the stage's likelihood, the stream, the ladder), its θ from one fit, read from one table. The audit's (a) one
+        drift and (b) one white form then hold by construction. `dr4-instrument-giants-v2` (the giants' white-noise
+        curves with the 1-day drift; done 2026-12-10, fold pull widths 0.915, 0.69–0.99, the top σ cell 0.71) is
+        **dropped**: a third white form, never `CURRENT`. Its `with_drift` stays (the one model needs v5's drift in
+        the stage). Order: the plumbing on today's quiet-star v5 θ first, the fit last, so the fit writes the table the
+        plumbing reads:
+        - [ ] (e) **v5 in the stage's likelihood.** Each star's covariance λ (C_white + C_corr) + K_signal + XΛXᵀ:
+          C_white = s σ² + j² + a² b on the diagonal, C_corr the weeks, drift, early and large-error terms
+          (`instrument_kernel.noise_kernel`, quasiseparable, so the cost stays linear), the second field's offset a
+          nuisance column of prior 2τ_o², the drift v5 was fitted around subtracted (`dr4-quiet-refit-v2/unflagged`'s),
+          the outlier mixture's EM unchanged (it needs only S⁻¹, not a diagonal S). In `MultibandSolver`, which all three
+          paths build (`StarData`, `batched_evidence` for the grid, `amortized.exact` for NPE-IS); G band only (v5 was
+          fitted on G; T1's first run is G only; other bands raise). Then **a per-star noise level** λ, a scale mixture
+          over `instrument_kernel.scale_nodes` (prior c Inv-Gamma(ν/2, ν/2), mean 1), so a giant noisier than its cell
+          does not read its excess as signal. Checks: equal to `instrument_kernel.loglike` on a quiet star and to a
+          dense covariance with a signal; the three paths agree on one star.
         - [ ] (f) **The stream and the ladder plant v5**: the stream (v4) plants diagonal noise only, the ladder
-          (`quiet_stars.py`) the stage's own form, so neither can show v5's bias; network v2 trains on the v5 stream.
+          (`quiet_stars.py`) the stage's own form, so neither can show v5's bias; both draw from v5's covariance
+          (`noise_parts.simulate_v3` takes v5 θ), and network v2 trains on that stream.
+        - [ ] (c) **θ to a star**: a cell's θ to each giant, step-aware in G (θ is not smooth: ℓ_E ~100 d, 4 d at G
+          12–12.9; κ_W doubles at G 13; ℓ_r at its 300 d bound), with the table's format fixed by (e).
+        - [ ] (g) **The fit, by each star's GP likelihood, on cool stars** (rewritten 2026-12-10, your words: "make sure
+          we marginalize over the star signal when we fit the instrument", then "Yes, cool stars only"; takes in (1)).
+          Not pair fits: the quiet stars fitted with the same Gaussian likelihood the stage uses ((e)), the per-star fit
+          `noise_star_fit` (T1.34), since the pair θ is not a per-star likelihood's (`dr4-noise-v5-calibrate-v0`: the
+          typical star quieter, the stars' scale spread ν 7–17 against the pairs' 4–9; `-star-v0`: the per-star fit
+          beats the pair θ held out in every bin). On **cool quiet stars only** (`hot_cut`, the spectra's T_eff < 6 200
+          K; the giants are all below 5 500 K), with the AF window class as a nuisance column (`dr4-quiet-window-v1`'s
+          epochs) and the G bins split at 12.85 and 13.0. Each star's own freedom, marginalised, whatever survives the
+          held-out PIT and var z: λ, a second white level as a class (v1's two groups), and the stars' own activity.
+          **Granulation is not the excess** (laptop check 2026-12-10, runbook): σ_gran ~0.1 ppt at ~15–20 min, under
+          6 % of the group's excess and uncorrelated with it; the activity left after the cut is the cool active
+          subgiants' (5 100–5 400 K, log g 3.3–3.8, variability over days), so the activity term, if any, is a Harvey
+          (SHO, Q = 1/√2) at days. Every v5 term fitted, around one drift file; writes the table (c) reads; adopted
+          after the ladder (f) passes on it.
         Already consistent (no change): relative flux, TCB days since 2010.0 for `EARLY_EDGES`, DR4's field labels, the
         drift's constant part in the mean column, the kernel against `pair_variance`, c = (ν − 2)/ν and E[λ] = 1.
+        Open (yours): a white early level for the few early cells under 3 d (1.16–1.34 at G 10.8–11.25 and 12.5–13.0).
       - [ ] (3) **The ladder with the floor** (T1.32): `ladder-sim-v3`, the giants' instrument built from the simulated
         giants (`instrument-giants --table`); go: under 20 % flagged, rung 1 still passing. Then rung 2 with the truth
         taken from the table (the stale-truth parameters), then rung 3 (`ladder-em-v0`).
@@ -2385,6 +2391,7 @@ The *Forward constraints* section of [design/M1_core_objects.md](design/M1_core_
 | 2026-12-10 | T1.32, T1.34 (1): **the two overnight runs' reads written before their results** (your words: "Build both"). Study 131 `floor-read` (`floor_verdict`: ladder-floor-v0's tests (i)–(iii), the refutation, the verdict; lad08, `lfc`), tried on a stand-in; the fetched base arm reproduces v2's stage. Study 124 `noise-v5-star-v1-figures` (`noise_v5_star_v1_verdict` with numeric bars set before the data; `omega_reads`: ω̄ against the G steps, M_G and the scan's concentration; vso01–04, `vso`). `ScanLaw.visit_angles`: each star's scan directions from the law alone | (this commit) |
 | 2026-12-10 | T1.35, T1.34: **the pilot's scatter diagnosed and the next pilot planned** (your words: "let's plan forward", "Yes, write it up", "Yes, keep the bit", "Plan the run"): T1.35 written (the hot cut, v5 downstream with the audit's fix order (a)–(f), the grid arm); the noisier calibration stars are stars hotter than 6 200 K (vsh, vsg) plus the G ≈ 13 AF window-class step that DR4's `transit_acq_flags` bit 4 labels (vsr01–03); the calibration sample's cuts, HR diagram and coverage of the targets (ncs01–02, 22 % of targets covered); the expected ν_max from the spectra's log g (lgc01–03); v1 per-star white level and scan-angle reads (vso, vsp, `object_nuisance.scan_dependence`); the joint fit named (design noise_pipeline §6a); the reader keeps `af_window` per epoch (register A10) and `dr4-quiet-window-v1` planned to re-clean the quiet stars with it. DR4 book sections drb_v1_star … drb_g13, drb_logg_numax. |
 | 2026-12-10 | T1.35 (2) (a), (b): **one drift and one white form for the stage** (your "Start (a) and (b)"): `InstrumentFit.with_drift` and `instrument-errors --drift` hand the stage's file the 1-day drift v5 was fitted around (0.17 ppt rms from bright-v0's 30-day drift); the white noise is the giants' own noise curve v(σ) by G and colour with the sky term (`short-lag-errors --instrument` measures ⟨j_q²⟩; the shift uses j₀ e^η, never the floor), v5's s and j and j_g not added; `dr4-instrument-giants-v2` planned. `dr4-quiet-window-v1` read: all 309 627 quiet stars carry the AF window class, bit 4's share by G as DR4's labels. |
+| 2026-12-10 | T1.35 (2) (e), (g): **one noise model in the stage, and the instrument from cool stars** (your words: "Can we just use one noise model, and fit all its component", "Yes, rewrite it and start with (e)", "Yes, cool stars only", "Yes, build v2"): T1.35 (2) rewritten as one noise model (v5's form everywhere; giants-v2 dropped). (e) built: v5's correlated terms beside the signal in `MultibandSolver` (G only), its white part in `InstrumentModel.noise_variance` (`v5_white`), the per-star scale λ mixed over its nodes in `fit_arrays`, in all three paths (`StarData`, `batched_evidence` via `shared_noise`/`noise_solver`, `amortized.exact`), which agree with each other and a dense Gaussian to 1e-6 nats (`tests/test_one_noise_model.py`); `instrument_kernel.scale_nodes` now the bins' conditional means (mean 1; the midpoints gave 0.86–0.96 at the fitted ν 4–9). Granulation checked on the laptop and ruled out as the quiet stars' excess (~0.1 ppt at 15–20 min, under 6 %; runbook). (g) rewritten as the per-star GP fit on cool stars (takes in (1)); `noise_star_fit` v2 integrates the fainter AF window's offset flat (X = [1, g]); `noise-v5-star-fit --labels --max-teff --window-column`; study 124 `noise_v5_star_v2_run` (`dr4-noise-v5-star-v2`: 3 genx jobs, 30 tasks, worst 55 core-h) planned offline. |
 
 ## Parking lot
 Ideas not yet scheduled:

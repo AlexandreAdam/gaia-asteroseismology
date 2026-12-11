@@ -53,6 +53,16 @@ sum. Each star's posterior white level is ω̄_k = Σ_m ρ_km ω_m. A mixture ov
 ``evaluate`` uses the PIT of the light curve's own log density, u_k = P(log p(y') ≥ log p(y_k)) over y' drawn from the
 model at the star's epochs (``PIT_DRAWS`` draws; with one node it is the F-distribution PIT above).
 
+**v2: the fainter AF window's offset** (2026-12-10; PLAN T1.35 (2) (g)). Below G ≈ 13 a transit read in DR4's
+fainter AF window class (``transit_acq_flags`` bit 4, the epochs' ``window``) reads 1.0–1.7 ppt fainter. A star with
+epochs in both classes gets a second column g_k (1 on the fainter window's epochs), integrated flat as the mean is, so
+X_k = [1, g_k] and, with p_k = 2 columns (else 1),
+
+    Π_k = S_k⁻¹ − S_k⁻¹ X_k (X_kᵀ S_k⁻¹ X_k)⁻¹ X_kᵀ S_k⁻¹,    log-det term log|S_k| + log|X_kᵀ S_k⁻¹ X_k|,    d_k = n_k − p_k;
+
+the gradient keeps its form A_k = ½ G_k β_k β_kᵀ − ½ Π_k. The held-out pairs' z take the offset out first (the two
+classes' medians).
+
 Symbols
 -------
 ==================  ==========  ===============================================================
@@ -64,7 +74,9 @@ code                math        meaning
 ``c_out``           c_o         the outlier class's scale
 ``NU_OUT``          ν_o         the outlier class's degrees of freedom
 ``logdet``          —           log|S_k| + log 1ᵀS_k⁻¹1, the restricted determinant
-``d``               d_k         n_k − 1, the star's contrasts
+``d``               d_k         n_k − p_k, the star's contrasts
+``g``               g_k         the fainter AF window's column (v2; 0 where a star has one class only)
+``p``               p_k         the columns integrated flat (1, or 2 with g_k)
 ``m``               M_k         yᵀΠy
 ``r_out``           r_k         the star's probability of the outlier class
 ``lam_post``        λ̄_k         the star's posterior mean scale (core class)
@@ -109,7 +121,7 @@ class Chunk:
         self.n = n.astype(float)
         self.v = np.zeros((B, N))
         self.y, self.sig2 = np.zeros((B, N)), np.ones((B, N))
-        self.e1, self.e2, self.b1, self.b2, self.f2 = (np.zeros((B, N)) for _ in range(5))
+        self.e1, self.e2, self.b1, self.b2, self.f2, self.g = (np.zeros((B, N)) for _ in range(6))
         self.tau = np.zeros((B, N, N))
         for a, i in enumerate(index):
             s = stars[i]
@@ -123,8 +135,14 @@ class Chunk:
             self.b1[a, :k], self.b2[a, :k] = X.big_1, X.big_2
             if (fov == 1).any() and (fov == 2).any():
                 self.f2[a, :k] = (fov == 2).astype(float)
+            win = s.get("window")
+            if win is not None:                       # the fainter AF window's column, where it varies (v2)
+                gw = (np.asarray(win) > 0).astype(float)
+                if 0 < gw.sum() < k:
+                    self.g[a, :k] = gw
             t = np.asarray(s["t"], float)
             self.tau[a, :k, :k] = np.abs(t[:, None] - t[None, :])
+        self.p = 1.0 + (self.g.sum(axis=1) > 0)          # columns integrated flat: the mean, the window's offset
         self.vv = self.v[:, :, None] * self.v[:, None, :]
         self.ed = np.exp(-self.tau / ik.DRIFT_MEMORY)
         self.diag = np.arange(N)
@@ -253,17 +271,22 @@ def _logsumexp(a, axis=0):
     return np.squeeze(top, axis=axis) + np.log(np.sum(np.exp(a - top), axis=axis))
 
 
-def _restricted(S, v, y):
-    """Cholesky, restricted determinant, Π and M of a batch of covariances (module docstring)."""
+def _restricted(S, v, y, g=None):
+    """Cholesky, restricted determinant, Π and M of a batch of covariances (module docstring); ``g`` the window's
+    column (zero where a star has none: then the mean's alone)."""
     L = np.linalg.cholesky(S)
     logdet = 2 * np.sum(np.log(np.diagonal(L, axis1=1, axis2=2)), axis=1)
     Sinv = np.linalg.inv(S)
-    u = np.einsum("bij,bj->bi", Sinv, v)
-    s1 = np.einsum("bi,bi->b", u, v)
-    Pi = Sinv - _outer(u) / s1[:, None, None]
+    X = v[:, :, None] if g is None else np.stack([v, g], axis=2)
+    U = np.einsum("bij,bjc->bic", Sinv, X)
+    Q = np.einsum("bic,bid->bcd", X, U)
+    if g is not None:                                   # no window column: a unit block, so nothing changes
+        Q[:, 1, 1] += (g.sum(axis=1) == 0)
+    Qi = np.linalg.inv(Q)
+    Pi = Sinv - np.einsum("bic,bcd,bjd->bij", U, Qi, U)
     beta = np.einsum("bij,bj->bi", Pi, y)
     m = np.einsum("bi,bi->b", beta, y)
-    return L, logdet + np.log(s1), Pi, beta, m
+    return L, logdet + np.linalg.slogdet(Q)[1], Pi, beta, m
 
 
 def _pass(x, names, chs, with_r, per_star=False):
@@ -279,12 +302,12 @@ def _pass(x, names, chs, with_r, per_star=False):
     rows = []
     for ch in chs:
         C, K = _cov_corr(th, ch, with_r)
-        d = ch.n - 1
+        d = ch.n - ch.p
         LP, R, LD, MM, GK, GT = [], [], [], [], [], []
         for a, o in enumerate(om):
             S = C.copy()
             S[:, ch.diag, ch.diag] += o * K["wd"] * ch.v
-            _, logdet, Pi, beta, m = _restricted(S, ch.v, ch.y)
+            _, logdet, Pi, beta, m = _restricted(S, ch.v, ch.y, ch.g)
             lp, r = star_loglike(logdet, m, d, nu, w, c_out)
             G = (1 - r) * (nu + d) / (nu * c + m) + r * (NU_OUT + d) / (NU_OUT * c_out + m)
             A = 0.5 * G[:, None, None] * _outer(beta) - 0.5 * Pi
@@ -319,7 +342,7 @@ def _pass(x, names, chs, with_r, per_star=False):
         g -= grad.sum(axis=0)
         if per_star:
             lam = c * (nu + MM / c) / (nu + d - 2)
-            rows.append({"index": ch.index, "lp": lp, "grad": grad, "n": ch.n, "r": np.sum(rho * R, axis=0),
+            rows.append({"index": ch.index, "lp": lp, "grad": grad, "n": ch.n, "p": ch.p, "r": np.sum(rho * R, axis=0),
                          "omega": rho.T @ om, "lam": np.sum(rho * lam, axis=0), "logdet": LD, "m": MM, "rho": rho})
     return (f, g, rows) if per_star else (f, g)
 
@@ -426,7 +449,7 @@ def _mc_pit(chs, th, nu, w, c_out, tau, with_r, lp_obs, rng, draws: int):
     for ch in chs:
         C, K = _cov_corr(th, ch, with_r)
         B, N = ch.v.shape
-        d = (ch.n - 1)[:, None]
+        d = (ch.n - ch.p)[:, None]
         pick = rng.choice(om.size, size=(B, draws), p=np.exp(lpi))
         lam, _ = _draw_scales(rng, (B, draws), nu, w, c_out)
         z = rng.standard_normal((B, draws, N))
@@ -435,7 +458,7 @@ def _mc_pit(chs, th, nu, w, c_out, tau, with_r, lp_obs, rng, draws: int):
         for a, o in enumerate(om):
             S = C.copy()
             S[:, ch.diag, ch.diag] += o * K["wd"] * ch.v
-            L, logdet, Pi, _, _ = _restricted(S, ch.v, ch.y)
+            L, logdet, Pi, _, _ = _restricted(S, ch.v, ch.y, ch.g)
             Pis.append(Pi)
             LDs.append(logdet)
             Ya = np.matmul(z, np.transpose(L, (0, 2, 1)))
@@ -462,14 +485,15 @@ def evaluate(stars: list, theta: dict, nu: float, w: float, c_out: float, rng, p
     chs = chunks(stars)
     _, _, rows = _pass(_x_of(theta, names, nu, w, c_out, tau_w), names, chs, with_r, per_star=True)
     K = len(stars)
-    lp, r, n, lam, om = (np.empty(K) for _ in range(5))
+    lp, r, n, lam, om, ncol = (np.empty(K) for _ in range(6))
     m = np.empty(K)
     for row in rows:
         i = row["index"]
         lp[i], r[i], n[i], lam[i], om[i] = row["lp"], row["r"], row["n"], row["lam"], row["omega"]
+        ncol[i] = row["p"]
         m[i] = np.sum(row["rho"] * row["m"], axis=0)
     c = (nu - 2) / nu
-    d = n - 1
+    d = n - ncol
     if tau_w > 0:
         pit = _mc_pit(chs, {k: theta[k] for k in names}, nu, w, c_out, tau_w, with_r, lp, rng, draws)
     else:
@@ -481,8 +505,8 @@ def evaluate(stars: list, theta: dict, nu: float, w: float, c_out: float, rng, p
     for k, s in enumerate(stars):
         if r[k] >= 0.5:
             continue
-        P = npt.star_pairs_v3(np.asarray(s["t"]), np.asarray(s["y"]), np.asarray(s["sigma"]), rng, per_bin=per_bin,
-                              fov=np.asarray(s["fov"]))
+        P = npt.star_pairs_v3(np.asarray(s["t"]), _window_corrected(s), np.asarray(s["sigma"]), rng,
+                              per_bin=per_bin, fov=np.asarray(s["fov"]))
         V = npt.pair_variance(full, P)
         zs["one"].append(P["d"] / np.sqrt(V))
         if tau_w > 0:
@@ -507,6 +531,19 @@ def evaluate(stars: list, theta: dict, nu: float, w: float, c_out: float, rng, p
             "by_lag": by_lag, "star_lp": lp.tolist(), "star_r": r.tolist(), "star_m": m.tolist(),
             "star_n": n.astype(int).tolist(), "star_lam_post": lam.tolist(), "star_omega": om.tolist(),
             "star_pit": pit.tolist()}
+
+
+def _window_corrected(star: dict) -> np.ndarray:
+    """y with the fainter window's offset taken out (the difference of the two classes' medians) where the star has
+    both, for the pairs' z, whose variance has no window term."""
+    y = np.asarray(star["y"], float)
+    win = star.get("window")
+    if win is None:
+        return y
+    gw = np.asarray(win) > 0
+    if not (gw.any() and (~gw).any()):
+        return y
+    return y - gw * (np.median(y[gw]) - np.median(y[~gw]))
 
 
 def simulate(stars: list, theta: dict, nu: float, w: float, c_out: float, rng, with_r: bool | None = None,

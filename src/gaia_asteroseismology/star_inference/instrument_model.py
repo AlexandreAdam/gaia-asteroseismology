@@ -35,6 +35,15 @@ once (M5b); in a single star's likelihood they are fixed **inputs**, collected h
 
       y_bj ← y_bj − d_b(t_j).
 
+**The one noise model** (2026-12-10; PLAN T1.35 (2) (e)). With ``noise_theta`` (v5's θ, the quiet stars' pair fit,
+``noise_parts.fit_v5``), a star's noise is v5's and nothing else: each row's white variance s σ² + j² + a² b
+(``v5_white``), the weeks, drift, early and large-error terms as a correlated kernel beside the signal
+(``instrument_kernel.noise_kernel``, built by ``star_likelihood.StarData``), the second field's offset a nuisance
+column of prior 2τ_o²; the jitter, error scale and noise curve are then unused. ``drift`` must be the curve v5 was
+fitted around (``dr4-quiet-refit-v2/unflagged``'s). Each star has its own scale λ of the white and correlated
+parts together (not of the offset's prior), λ ~ c Inv-Gamma(ν/2, ν/2) of mean 1 at θ's ν, mixed over its nodes
+(``scale_nodes``; ``star_likelihood.fit_arrays``): log p(y) = log (1/n) Σ_k p(y | λ_k).
+
 Until M5b estimates them, the defaults are neutral: j = 0, no outliers, no drift, no bad
 epochs. **The likelihood's outlier component** is fixed here once (``OUTLIER_SCALE``, ``OUTLIER_FLOOR``,
 ``OUTLIER_DOF``: a Cauchy of width max(10 σ_j, 0.1), lab notebook A37), and every per-star likelihood starts from
@@ -62,6 +71,9 @@ code                       math        meaning
 ``bad_epochs``             [t₀, t₁]    windows of shared bad epochs [d], shape (n, 2)
 ``bad_epoch_outlier_rate`` ε_bad       outlier prior of a row inside a bad epoch
 ``drift``                  d_b(t)      calibration drift per band [relative flux]
+``noise_theta``            θ           the one noise model's parameters (v5, ``noise_parts.NAMES_V5``), or None
+``noise_terms``            —           its switched-on terms (``instrument_kernel.TERMS``)
+``noise_scale``            λ           mix the per-star scale over its prior (``scale_nodes``); off: λ = 1
 ``OUTLIER_SCALE``          k           the likelihood's outlier width per reported error (10)
 ``OUTLIER_FLOOR``          o_min       the likelihood's smallest outlier width (0.1) [relative flux]
 ``OUTLIER_DOF``            ν           the likelihood's outlier degrees of freedom (1: a Cauchy)
@@ -94,6 +106,9 @@ class InstrumentModel:
     drift: object = None
     bad_epochs: object = None
     bad_epoch_outlier_rate: float = 0.5
+    noise_theta: object = None        # v5's θ (a dict): the one noise model (PLAN T1.35 (2) (e)); None: s σ² + j²
+    noise_terms: tuple = ("white", "fov", "weeks", "drift", "early", "large")
+    noise_scale: bool = True          # the per-star scale λ mixed over its prior (θ's ν); False: λ = 1
 
     def __post_init__(self):
         if not 0 <= self.outlier_rate < 1 or self.outlier_scale <= 0:
@@ -133,10 +148,20 @@ class InstrumentModel:
         every row of one star (``band`` kept for the callers' signature; the jitter is the same in every band until BP
         and RP are fitted)."""
         sigma = np.asarray(sigma, float)
+        if self.noise_theta is not None:                # v5's white part (its correlated terms: ``noise_kernel``)
+            return v5_white(self.noise_theta, sigma, self.noise_terms)
         if self.error_curve is not None:                # the giants' noise curve: the variance as a function of σ
             v = error_curve_variance(self.error_curve, sigma)
             return np.maximum(v + self.curve_shift, 0.1 * v) + self.jitter_at(position, G) ** 2
         return self.error_scale * sigma ** 2 + self.jitter_at(position, G) ** 2
+
+    def scale_nodes(self):
+        """The per-star scale's nodes λ (``instrument_kernel.scale_nodes`` at θ's ν, equal weights), or None (λ = 1:
+        no one noise model, ``noise_scale`` off, or a θ without ν)."""
+        if self.noise_theta is None or not self.noise_scale or self.noise_theta.get("nu") is None:
+            return None
+        from .instrument_kernel import scale_nodes
+        return scale_nodes(float(self.noise_theta["nu"]))
 
     @property
     def needs_time(self) -> bool:
@@ -170,6 +195,17 @@ class InstrumentModel:
                             & (t[:, None] <= self.bad_epochs[None, :, 1]), axis=1)
             rate[inside] = self.bad_epoch_outlier_rate
         return rate
+
+
+def v5_white(theta: dict, sigma, terms=("white",)) -> np.ndarray:
+    """v5's white variance per epoch, s σ² + j² + a² b, b = 1 where σ exceeds ``noise_parts.LARGE`` × the star's median
+    σ (``instrument_kernel.noise_diagonal``'s, in numpy); σ² alone with "white" off."""
+    from .noise_parts import LARGE
+    sigma = np.asarray(sigma, float)
+    if "white" not in terms:
+        return sigma ** 2
+    big = (sigma > LARGE * np.median(sigma)).astype(float)
+    return theta["s"] * sigma ** 2 + theta["j"] ** 2 + theta.get("white_big", 0.0) ** 2 * big
 
 
 def likelihood_instrument(outlier_rate: float = 0.0, outlier_floor: float = OUTLIER_FLOOR) -> InstrumentModel:

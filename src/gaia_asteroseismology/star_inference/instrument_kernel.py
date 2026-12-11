@@ -24,8 +24,9 @@ v5 variance exactly (up to the drift's limit).
 to outlier epochs; per star the residual tail is mild (study 124 ``tail-sources``: ν ≈ 10–25). So one star's noise is
 Gaussian with its own scale λ. The pair fit's V is the Student-t's variance (``noise_parts._student_nll`` takes the
 scale V(ν − 2)/ν), so the matching scale is λ ~ c Inv-Gamma(ν/2, ν/2), c = (ν − 2)/ν, of mean 1 (corrected
-2026-12-09: ``dr4-noise-v5-calibrate-v0`` ran without c, a prior too wide by ν/(ν − 2)). ``scale_nodes`` gives λ at
-the midpoints of ``N_SCALE`` equal-probability bins of that prior, and ``scale_mixture_loglike`` the star's likelihood
+2026-12-09: ``dr4-noise-v5-calibrate-v0`` ran without c, a prior too wide by ν/(ν − 2)). ``scale_nodes`` gives λ as
+the conditional means of ``N_SCALE`` equal-probability bins of that prior, whose mean is then 1 (2026-12-10: the bins'
+midpoints, used before, had mean 0.86–0.96 at the fitted ν = 4–9, the variance too small), and ``scale_mixture_loglike`` the star's likelihood
 averaged over them. With ``nu`` None, λ = 1: the population's mean covariance. The per-star fit of the same terms,
 with the scale's prior fitted and an outlier class, is ``noise_star_fit``.
 
@@ -170,9 +171,14 @@ def loglike(theta: dict, X: EpochInputs, y, sigma, fov, terms=TERMS, scale=1.0, 
 
 
 def scale_nodes(nu: float, n: int = N_SCALE) -> np.ndarray:
-    """λ at the midpoints of ``n`` equal-probability bins of c Inv-Gamma(ν/2, ν/2), c = (ν − 2)/ν (mean 1)."""
+    """λ at ``n`` equal-probability bins of c Inv-Gamma(ν/2, ν/2), c = (ν − 2)/ν (mean 1), each node its bin's
+    conditional mean, so the nodes' mean is the prior's, 1 (module docstring). For Inv-Gamma(α, β) and a bin
+    (q_{k−1}, q_k), E[x | bin] = n β/(α − 1) [F_{α−1}(q_k) − F_{α−1}(q_{k−1})], F_{α−1} the Inv-Gamma(α − 1, β) CDF."""
     from scipy.stats import invgamma
-    return (nu - 2) / nu * invgamma.ppf((np.arange(n) + 0.5) / n, a=nu / 2, scale=nu / 2)
+    a, b = nu / 2, nu / 2
+    edges = invgamma.ppf(np.arange(n + 1) / n, a=a, scale=b)
+    mass = np.diff(invgamma.cdf(edges, a=a - 1, scale=b))
+    return (nu - 2) / nu * n * b / (a - 1) * mass
 
 
 def scale_mixture_loglike(theta: dict, X: EpochInputs, y, sigma, fov, nu: float | None, terms=TERMS,

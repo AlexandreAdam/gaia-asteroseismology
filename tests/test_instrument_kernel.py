@@ -55,6 +55,8 @@ def test_the_scale_mixture():
     λ = 1."""
     lam = ik.scale_nodes(5.0)
     assert lam.size == ik.N_SCALE and np.all(np.diff(lam) > 0)
+    for nu in (4.2, 6.0, 20.0):                       # the nodes keep the prior's mean, 1
+        assert ik.scale_nodes(nu).mean() == pytest.approx(1.0, rel=1e-9)
     assert np.mean(lam) == pytest.approx(1.0, rel=0.2)
     rng = np.random.default_rng(3)
     t, sigma, fov = star(rng, 80)

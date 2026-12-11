@@ -64,7 +64,10 @@
   ``--white-spread`` (v1, 2026-12-09; ``dr4-noise-v5-star-v0`` found the stars differ in white noise) gives each star
   its own white level ω_k (ln ω_k normal, spread τ_W, ``INJECT_SCALE``'s τ_W in injections) and writes each star's
   posterior ω̄_k (``star_omega``, ``fit_star_omega``); ``--start-run R0`` starts at R0's fit of the bin (and its
-  injections' truth) and judges the held-out half under it too (``held_out_start``).
+  injections' truth) and judges the held-out half under it too (``held_out_start``). v2 (2026-12-10; PLAN T1.35 (2)
+  (g)): ``--labels L [--max-teff T]`` keeps the stars below the hot-star cut (the labels file's T_eff < T, 6 200 K;
+  the giants are all below 5 500 K), ``--window-column`` integrates each star's fainter-AF-window offset flat (needs
+  an epochs file with ``window``, ``dr4-quiet-window-v1``'s; ``noise_star_fit`` v2).
 * ``noise-v3-giant-pairs --batches B --n-batches K --per-task P --sources F --instrument I``: index i takes the raw
   batches ``B/batch_<k>.npz`` for k = iP … min((i + 1)P, K) − 1, keeps the stars of F (the pre-cut file: ``source_id``,
   ``phot_g_mean_mag``, ``bp_rp``, ``lum_flame``, ``ra``, ``dec``) below ``max_lum`` L☉ (FLAME), each in its cell of
@@ -97,6 +100,7 @@ MAX_COLOUR = 1.8
 MIN_COLOUR = -10.0
 EVOLVED_MARGIN = 1.0                 # [mag] above the rough main sequence
 MIN_PARALLAX_SNR = 5.0
+HOT_CUT_TEFF = 6200.0                # [K]: the calibration stars' cut, the spectra's T_eff below it (``cool_stars``)
 R_RANGE = "10.8,11.6"                # G: the G ≈ 11 feature, where κ_r is the main model's
 DECONTAMINATIONS = ("2014-09-23", "2015-06-03", "2016-08-22")   # DR4 documentation, Table 1.13
 DECONTAMINATION_DAYS = (1726.0, 1979.0, 2425.0)   # the same as TCB days since 2010.0 (``conventions``), to the day
@@ -420,18 +424,41 @@ def noise_v3_quiet_excess(ctx, epochs: str = "", flags: str = "", sources: str =
     return {"bin": ctx.index, "stars": sum(out["stars"])}
 
 
+def cool_stars(source_id, labels: str, max_teff: float = HOT_CUT_TEFF) -> np.ndarray:
+    """Whether each star is below the hot-star cut: a spectral T_eff below ``max_teff`` and a log g, from the labels
+    file (``labels-cut``'s ``labels.npz``: ``rvsxp_teff``, ``rvsxp_logg``); stars without labels are left out."""
+    sid = np.asarray(source_id, np.int64)
+    with np.load(labels, allow_pickle=False) as z:
+        ls = np.asarray(z["source_id"], np.int64)
+        teff, logg = np.asarray(z["rvsxp_teff"], float), np.asarray(z["rvsxp_logg"], float)
+    o = np.argsort(ls)
+    j = np.clip(np.searchsorted(ls[o], sid), 0, ls.size - 1)
+    found = ls[o][j] == sid
+    T, g = np.where(found, teff[o][j], np.nan), np.where(found, logg[o][j], np.nan)
+    return found & np.isfinite(T) & np.isfinite(g) & (T < max_teff)
+
+
 def _quiet_stars(ctx, epochs, flags, sources, instrument, lo, hi, max_colour, min_colour, evolved_margin,
-                 hold_out_sky, max_stars, windows, min_epochs) -> dict:
+                 hold_out_sky, max_stars, windows, min_epochs, labels: str = "", max_teff: float = HOT_CUT_TEFF,
+                 window_column: bool = False) -> dict:
     """G bin [lo, hi)'s evolved quiet stars as records for a per-star likelihood, by half ({0: fitted, 1: held out}):
     ``t`` sorted, ``y`` with instrument I's drift removed, ``sigma``, ``fov`` (epochs with a known field only, the
-    common windows out), ``source_id``; at most ``max_stars`` a half, at least ``min_epochs`` epochs."""
+    common windows out), ``source_id``; at most ``max_stars`` a half, at least ``min_epochs`` epochs. With ``labels``,
+    only the stars below the hot-star cut (``cool_stars``); with ``window_column``, each epoch's ``window`` (1 in the
+    fainter AF window class, ``transit_acq_flags`` bit 4; the epochs file must carry ``window``)."""
     from ..observations.common_dimming import KEPT, in_common_windows
     from ..star_inference.instrument_fit import InstrumentFit
     with np.load(_path(ctx, epochs), allow_pickle=False) as f:
         rows = quiet_rows(f, _path(ctx, flags), _path(ctx, sources), lo, hi, max_colour, min_colour, evolved_margin,
                           hold_out_sky)
+        if labels:
+            rows = rows[cool_stars(np.asarray(f["source_id"], np.int64)[rows], _path(ctx, labels), max_teff)]
         sid = np.asarray(f["source_id"], np.int64)[rows]
         y, sg, m, t, fov = (f[k][rows] for k in ("y", "sigma", "mask", "t", "fov"))
+        if window_column:
+            if "window" not in f.files:
+                raise ValueError(f"{epochs} has no per-epoch window: re-clean with the AF window (dr4-quiet-window-v1)")
+            win = f["window"][rows]
     drift = InstrumentFit.from_npz(_path(ctx, instrument)).drift_curve()
     halves = {0: [], 1: []}
     for k, h in enumerate(_half(sid)):
@@ -448,7 +475,10 @@ def _quiet_stars(ctx, epochs, flags, sources, instrument, lo, hi, max_colour, mi
             o = np.argsort(t[k][mk])
             tt, ss, ff = t[k][mk][o], sg[k][mk][o], fov[k][mk][o]
             yy = y[k][mk][o] - (drift(tt, np.zeros(tt.size, int)) if drift is not None else 0.0)
-            stars.append({"t": tt, "y": yy, "sigma": ss, "fov": ff, "source_id": int(sid[k])})
+            rec = {"t": tt, "y": yy, "sigma": ss, "fov": ff, "source_id": int(sid[k])}
+            if window_column:
+                rec["window"] = ((np.asarray(win[k])[mk][o].astype(int) & 1) > 0).astype(np.int8)   # bit 4
+            stars.append(rec)
         out[h] = stars
     return out
 
@@ -502,10 +532,13 @@ def noise_v5_star_fit(ctx, epochs: str = "", flags: str = "", sources: str = "",
                       min_colour: float = MIN_COLOUR, evolved_margin: float = EVOLVED_MARGIN,
                       hold_out_sky: str = HELD_OUT, max_stars: int = 4000, per_bin: int = 40, seed: int = 0,
                       windows: str = CURRENT_WINDOWS, min_epochs: int = 30, inject: bool = False,
-                      white_spread: bool = False, start_run: str = ""):
+                      white_spread: bool = False, start_run: str = "", labels: str = "",
+                      max_teff: float = HOT_CUT_TEFF, window_column: bool = False):
     """One G bin's v5 terms fitted by each quiet star's own likelihood, and judged on the held-out half; with
     ``inject``, on draws under the pair fit's terms at the stars' own times; with ``white_spread``, each star's own
-    white level; with ``start_run``, started at (and judged beside) that run's fit of the bin (module docstring)."""
+    white level; with ``start_run``, started at (and judged beside) that run's fit of the bin; with ``labels``, the cool
+    stars only (``cool_stars``, T_eff < ``max_teff``); with ``window_column``, the fainter AF window's offset per star
+    integrated flat (module docstring)."""
     from ..star_inference import noise_star_fit as nsf
     if not (epochs and flags and sources and instrument and g_edges and theta_run):
         raise ValueError("noise-v5-star-fit needs --epochs, --flags, --sources, --instrument, --g-edges, --theta-run")
@@ -514,10 +547,13 @@ def noise_v5_star_fit(ctx, epochs: str = "", flags: str = "", sources: str = "",
     theta0 = pair["parts"][pair["main"]]
     t0 = time.time()
     halves = _quiet_stars(ctx, epochs, flags, sources, instrument, lo, hi, max_colour, min_colour, evolved_margin,
-                          hold_out_sky, max_stars, windows, min_epochs)
+                          hold_out_sky, max_stars, windows, min_epochs, labels, max_teff, window_column)
     rng = np.random.default_rng(seed + b)
     out = {"bin": b, "g_range": [lo, hi], "theta_run": theta_run, "main": pair["main"], "theta_pairs": theta0,
-           "inject": inject, "white_spread": white_spread, "start_run": start_run,
+           "inject": inject, "white_spread": white_spread, "start_run": start_run, "labels": labels,
+           "max_teff": max_teff if labels else None, "window_column": window_column,
+           "window_stars": [int(sum(1 for s in halves[h] if "window" in s and 0 < np.sum(s["window"]) < len(s["t"])))
+                            for h in (0, 1)],
            "stars": [len(halves[0]), len(halves[1])]}
     start = None
     if start_run:

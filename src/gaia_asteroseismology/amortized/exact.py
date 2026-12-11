@@ -51,8 +51,14 @@ from jax.scipy.stats import norm
 from scipy.special import gammainc
 
 from ..simulation.template_prior import ORDERS_EXPONENT, TemplatePrior
-from ..star_inference.batched_evidence import batch_shapes, pack, stack
-from ..star_inference.multiband import MultibandSolver
+from ..star_inference.batched_evidence import (
+    NO_SHARED_NOISE,
+    batch_shapes,
+    noise_solver,
+    pack,
+    shared_noise,
+    stack,
+)
 from ..star_inference.signal_models import NestedTemplate, sho_term
 from ..star_inference.star_likelihood import BlendMixture, fit_arrays
 from ..stars.band_ratios import DEFAULT_SCATTER
@@ -63,22 +69,19 @@ MODEL = NestedTemplate()
 _I = {n: i for i, n in enumerate(PARAMS)}
 
 
-def _loglike_one(a, theta, noise, outliers, lsp: bool = False, blend: bool = False):
+def _loglike_one(a, theta, noise, outliers, lsp: bool = False, blend: bool = False, shared=NO_SHARED_NOISE):
     """log p(y | θ, r) of one packed star at one draw θ (len(PARAMS),); with ``lsp``, the LSP's term in the kernel;
-    with ``blend``, the stars' blend mixtures (``star_likelihood``, audit F6)."""
+    with ``blend``, the stars' blend mixtures (``star_likelihood``, audit F6); ``shared``: the one noise model (v5,
+    ``batched_evidence.shared_noise``)."""
     kernel = MODEL.kernel((theta[_I["frequency"]], theta[_I["linewidth"]], theta[_I["shape"]],
                            theta[_I["dnu_factor"]]), theta[_I["amplitude"]])
     if lsp:
         kernel = kernel + sho_term(theta[_I["lsp_sigma"]], theta[_I["lsp_frequency"]], theta[_I["lsp_quality"]])
     ratio = jnp.stack([jnp.ones_like(theta[0]), theta[_I["ratio_bp"]], theta[_I["ratio_rp"]]])
-
-    def make(var):
-        return MultibandSolver(kernel, None, a.band, jnp.sqrt(var), ratio, transit=a.transit, times=a.times,
-                               row_mask=a.row_mask, transit_mask=a.transit_mask)
-
     mix = BlendMixture(a.blend_mask, a.blend_log_w, a.blend_var) if blend else None
-    return fit_arrays(make, a.y, a.base, a.sigma, a.out_var, a.rate, a.X, a.prior_var, None, noise,
-                      outliers=outliers, mask=a.row_mask, out_dof=a.out_dof, blend=mix).log_likelihood
+    return fit_arrays(noise_solver(a, kernel, ratio, shared), a.y, a.base, a.sigma, a.out_var, a.rate, a.X,
+                      a.prior_var, None, noise, outliers=outliers, mask=a.row_mask, out_dof=a.out_dof, blend=mix,
+                      scales=shared.scales).log_likelihood
 
 
 def log_likelihood(stars, theta, chunk: int = 64, quantum: int = 16, lsp: bool = False):
@@ -91,26 +94,28 @@ def log_likelihood(stars, theta, chunk: int = 64, quantum: int = 16, lsp: bool =
     arrays = stack([pack(s, n_pad, m_pad, p_pad) for s in stars])
     outliers = any(s.has_outliers for s in stars)
     blend = any(s.blend is not None for s in stars)
-    compiled = _compiled(stars[0].noise, outliers, min(chunk, theta.shape[1]), lsp, blend)
+    shared = shared_noise(stars)
+    compiled = _compiled(stars[0].noise, outliers, min(chunk, theta.shape[1]), lsp, blend, shared)
     return np.asarray(compiled(arrays, jnp.asarray(theta)))
 
 
 _COMPILED: dict = {}
 
 
-def _compiled(noise, outliers: bool, batch: int, lsp: bool = False, blend: bool = False):
+def _compiled(noise, outliers: bool, batch: int, lsp: bool = False, blend: bool = False, shared=NO_SHARED_NOISE):
     """The batched likelihood, compiled once per noise model, outlier switch and batch (then per input shape by JAX):
     a sampler calling ``log_likelihood`` thousands of times must not recompile it each time. The noise model holds
     arrays, so the cache is keyed by its identity, and keeps it alive so that the identity is not reused."""
-    key = (id(noise), outliers, batch, lsp, blend)
+    key = (id(noise), outliers, batch, lsp, blend, shared.key())
     if key not in _COMPILED:
         if len(_COMPILED) > 32:
             _COMPILED.clear()
 
         def one_star(a, th):
-            return jax.lax.map(lambda t: _loglike_one(a, t, noise, outliers, lsp, blend), th, batch_size=batch)
+            return jax.lax.map(lambda t: _loglike_one(a, t, noise, outliers, lsp, blend, shared), th,
+                                batch_size=batch)
 
-        _COMPILED[key] = (noise, jax.jit(jax.vmap(one_star)))
+        _COMPILED[key] = ((noise, shared), jax.jit(jax.vmap(one_star)))
     return _COMPILED[key][1]
 
 

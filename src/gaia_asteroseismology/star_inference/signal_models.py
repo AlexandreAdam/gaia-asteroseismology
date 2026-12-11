@@ -204,15 +204,24 @@ MODELS = {m.name: m for m in (Constant(), OneMode(), SolarLike())}
 
 
 def solver_factory(model, theta, sigma, t, band,
-                   ratio=(1.0, 1.0, 1.0)) -> Callable[..., Solver]:
-    """``variance ↦ Solver`` of the class's signal plus a diagonal noise, for ``star_likelihood.fit_noise``:
+                   ratio=(1.0, 1.0, 1.0), noise_kernel=None, inputs=None) -> Callable[..., Solver]:
+    """``(variance, scale) ↦ Solver`` of the class's signal plus a diagonal noise, for ``star_likelihood.fit_noise``:
     the multiband covariance R K_θ Rᵀ + diag(variance), or white noise for the constant class. ``t``
-    and ``band`` are per-star constants; θ, σ and the variance may be traced."""
+    and ``band`` are per-star constants; θ, σ and the variance may be traced. With ``noise_kernel`` (``scale ↦`` the
+    instrument's correlated noise λ C_corr, v5, or None; ``multiband``) and its ``inputs``, K_θ + λ C_corr in place of
+    K_θ, and λ C_corr alone for the constant class; ``scale`` is λ (the per-star scale mixture's node, 1 by default)."""
     kernel = model.kernel(theta, sigma)
-    if kernel is None:
+    if kernel is None and noise_kernel is None:
         return DiagonalSolver
     t = np.asarray(t, float)
     band = np.asarray(band, np.int64)
     times, transit = transit_index(t)
-    return lambda variance: MultibandSolver(kernel, t, band, jnp.sqrt(variance), ratio,
-                                            transit=transit, times=times)
+
+    def make(variance, scale=1.0):
+        corr = None if noise_kernel is None else noise_kernel(scale)
+        if kernel is None and corr is None:
+            return DiagonalSolver(variance)
+        return MultibandSolver(kernel, t, band, jnp.sqrt(variance), ratio, transit=transit, times=times,
+                               noise_kernel=corr, inputs=inputs)
+
+    return make

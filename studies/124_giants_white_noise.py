@@ -72,6 +72,7 @@ Usage:
     gaia-seismo-jobs submit dr4-noise-v5-calibrate-v0 --context --resources
     STUDY124_RUN=noise-v5-star gaia-seismo-jobs plan studies/124_giants_white_noise.py --machine rusty  # per-star fit
     STUDY124_RUN=noise-v5-star-v1 gaia-seismo-jobs plan studies/124_giants_white_noise.py --machine rusty  # v1: white level
+    STUDY124_RUN=noise-v5-star-v2 gaia-seismo-jobs plan studies/124_giants_white_noise.py --machine rusty  # v2: cool, window
     STUDY124_RUN=quiet-labels gaia-seismo-jobs plan studies/124_giants_white_noise.py --machine rusty  # spectra's log g, E(B-V)
     STUDY124_RUN=quiet-window gaia-seismo-jobs plan studies/124_giants_white_noise.py --machine rusty  # AF window class
     gaia-seismo-jobs submit dr4-quiet-window-v1 --context --resources
@@ -198,6 +199,7 @@ import numpy as np
 
 from gaia_asteroseismology.observations import gaia_renormalisation as renorm
 from gaia_asteroseismology.observations import slow_excess as slow
+from gaia_asteroseismology.tasks import noise_v3 as nv3_cut
 
 sys.path.insert(0, str(Path(__file__).parent))
 import dr4_inputs  # noqa: E402
@@ -275,6 +277,8 @@ def run(local: bool = False):
         return noise_v5_star_run(local)
     if os.environ.get("STUDY124_RUN") == "noise-v5-star-v1":
         return noise_v5_star_v1_run(local)
+    if os.environ.get("STUDY124_RUN") == "noise-v5-star-v2":
+        return noise_v5_star_v2_run(local)
     if os.environ.get("STUDY124_RUN") == "quiet-window":
         return quiet_window_run(local)
     if os.environ.get("STUDY124_RUN") == "quiet-labels":
@@ -2191,6 +2195,69 @@ def noise_v5_star_v1_run(local: bool = False):
                            "fit, judged held out, and injections")
 
 
+NOISE_V5_STAR_V2 = "dr4-noise-v5-star-v2"
+V2_G_EDGES = "9.5,10.8,11.0,11.25,11.6,12.0,12.5,12.85,13.0,13.25,13.5"   # v1's, the G ≈ 13 step's bin split at 12.85
+V5_STAR_V2_TIME = "01:00:00"  # one white level: v0's tasks took 234-707 s on rusty, the window column +8 % a pass
+#                              (laptop, 400 stars of ~100 epochs: 0.12 → 0.13 s)
+V5_STAR_V2_SPREAD_TIME = "03:30:00"   # with the white spread: v1's took 449-4 093 s
+
+
+def noise_v5_star_v2_run(local: bool = False):
+    """v2 of the per-star fit: the instrument from **cool** quiet stars, the fainter AF window as a column
+    (``NOISE_V5_STAR_V2``; ``STUDY124_RUN=noise-v5-star-v2``; PLAN T1.35 (2) (g), which takes in (1); Alexandre,
+    2026-12-10: "make sure we marginalize over the star signal when we fit the instrument", "Yes, cool stars only",
+    "Yes, build v2"). v1 found the stars' white levels in two groups; the group is mostly stars hotter than 6 200 K
+    (vsh, vsg) and, at G ≈ 13, transits read in DR4's fainter AF window class (vsr), and not granulation (the laptop
+    check, runbook: ~0.1 ppt at ~15–20 min, under 6 % of the group's excess). So, on v1's stars and halves:
+
+    * only the stars below the hot-star cut (``noise_v3.cool_stars``: the spectra's T_eff < 6 200 K with a log g,
+      ``dr4-quiet-labels-v0``; the giants are all below 5 500 K);
+    * the epochs re-cleaned with the AF window (``dr4-quiet-window-v1``), each star's fainter-window offset a column
+      integrated flat beside its mean (``noise_star_fit`` v2);
+    * the G bins as v1's with the 12.9 edge moved to 12.85 (bit 4 is on in 11 % of transits at 12.8–12.9, 42 % at
+      12.9–13.0).
+
+    ================  ======================  =================================================================
+    stage             task                    what it does
+    ================  ======================  =================================================================
+    star-fit          noise-v5-star-fit       one white level (v0's model): θ, ν, w, c_o on half 0, started at
+                      --labels                v0's fit; half 1 judged (PIT, held-out log L beside v0's fit and
+                      --window-column         the pair θ, var z by lag)
+    star-fit-spread   the same,               each star its own white level (v1's model), started at v1's fit:
+                      --white-spread          is a spread of white levels still needed?
+    star-inject       the same, --inject      one white level, both halves redrawn under v0's fit (ν 10, w 1 %)
+    ================  ======================  =================================================================
+
+    3 genx jobs, 10 tasks each, 1 core, 6 GB; 1 h (``V5_STAR_V2_TIME``) for star-fit and star-inject (v0's took 4–12
+    min), 3 h 30 for star-fit-spread (v1's took 7–68 min). Worst 55 core-hours, expected ~15; all 30 at once, ~1.2 h. On ceph 30 JSON files
+    (~1.5 MB each with the per-star values). Needs on ceph: ``dr4-quiet-window-v1/quiet-epochs/epochs.npz``,
+    ``dr4-quiet-labels-v0/cut/labels.npz``, ``dr4-noise-v5-star-v0/star-fit/``, ``dr4-noise-v5-star-v1/star-fit/``.
+    **Read** (fixed before the data), per G bin: (1) the injections recover every term within 2 sandwich errors, judged
+    over the set of pulls (mean ~0, sd ~1, the expected count beyond 2σ); (2) star-fit's held-out PIT uniform (KS below
+    its 5 % critical value or 0.03, deciles within 1.3× the mean) and (3) var z by lag over the core stars at λ̄_k
+    within 1 ± 0.1, both outside the saturation feature (G 10.8–12.5, 0.3–3 d); (4) one white-level group left: the
+    outlier class's share w under 5 % in every bin (v0: 12–22 % in 5 bins), and star-fit-spread's τ_W below 0.3 or
+    its held-out log L within 0.05 nats a star of star-fit's. Go: (1)–(4), then star-fit's θ, ν, w are the instrument
+    (PLAN T1.35 (2) (g) writes its table). Else, by what fails: w still large at G ≈ 13 → the window column is not the
+    whole step; w large at bright G among cool stars → the active subgiants (5 100–5 400 K, variability over days): a
+    per-star activity term (a Harvey at days) or a log g bound; τ_W large → two white levels as classes."""
+    from gaia_asteroseismology.tasks import Run, Stage
+    v0 = noise_v5_star_run(local)
+    fit, inj = v0.stages
+    extra = {"labels": f"{QUIET_LABELS}/cut/labels.npz", "max_teff": HOT_CUT_TEFF, "window_column": True}
+    if not local:
+        extra.update({"epochs": f"{QUIET_WINDOW}/quiet-epochs/epochs.npz", "g_edges": V2_G_EDGES})
+    one = {**fit.config, **extra, "start_run": f"{NOISE_V5_STAR}/star-fit"}
+    spread = {**one, "white_spread": True, "start_run": f"{NOISE_V5_STAR_V1}/star-fit"}
+    res = fit.resources if local else {**fit.resources, "time": V5_STAR_V2_TIME, "mem": V5_STAR_MEM}
+    res_spread = fit.resources if local else {**res, "time": V5_STAR_V2_SPREAD_TIME}
+    return Run(NOISE_V5_STAR_V2, (Stage("star-fit", "noise-v5-star-fit", one, fit.count, res),
+                                  Stage("star-fit-spread", "noise-v5-star-fit", spread, fit.count, res_spread),
+                                  Stage("star-inject", "noise-v5-star-fit", {**one, "inject": True}, inj.count, res)),
+               description="Study 124: v2 of the per-star fit, the instrument from cool quiet stars with the AF "
+                           "window as a column; one white level, the white spread beside it, and injections")
+
+
 def _run_bins(run: str, stage: str, pattern: str = "bin_*.json") -> list:
     """A cluster run's per-bin JSON files of one stage, in bin order."""
     return [json.loads(f.read_text()) for f in sorted((support.DATA / "runs" / run / stage).glob(pattern))]
@@ -3582,7 +3649,7 @@ def noise_v1_hot_stars_periodograms(refresh: bool = False, threads: int = 8) -> 
     return out
 
 
-HOT_CUT_TEFF = 6200.0                 # [K]: the cut keeps stars with a spectral T_eff below this (and a label)
+HOT_CUT_TEFF = nv3_cut.HOT_CUT_TEFF    # [K]: the cut keeps stars with a spectral T_eff below this (and a label)
 HOT_SKY_LEVEL = 3                     # HEALPix level of vsh05's maps (nside 8, 54 deg²)
 HOT_SKY_MIN = 20                      # stars a pixel needs (vsh05)
 HOT_REGIONS = (("inner Galaxy", lambda l, b: (np.abs(l) < 30) & (np.abs(b) < 10)),

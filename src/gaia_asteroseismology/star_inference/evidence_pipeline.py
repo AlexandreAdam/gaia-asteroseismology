@@ -99,9 +99,12 @@ def star_data(lc: LightCurve, source: Source | None = None, instrument: Instrume
         lc = lc.in_bands(bands)
     t, band, y, sigma, fov, psi = centred_rows(lc)
     mixture = None
+    epochs, fov_scale = None, 2e-3
+    if instrument is not None and instrument.noise_theta is not None:     # the one noise model, v5 (G only)
+        epochs, fov_scale = _v5_epochs(t, band, sigma, fov, instrument)
     if fov is not None and psi is not None:
         ipd = None if source is None else source.extra.get("ipd_gof_harmonic_amplitude")
-        cols = standard_nuisance(t, band, np.asarray(fov), np.asarray(psi), ipd_amplitude=ipd)
+        cols = standard_nuisance(t, band, np.asarray(fov), np.asarray(psi), ipd_amplitude=ipd, fov_scale=fov_scale)
         if blend is not None:
             mask = np.array([n.startswith(("cos", "sin")) and "psi" in n for n in cols.names], bool)
             if mask.any():
@@ -109,12 +112,26 @@ def star_data(lc: LightCurve, source: Source | None = None, instrument: Instrume
                 with np.errstate(divide="ignore"):
                     mixture = BlendMixture(mask, np.log(w), tau**2)
     elif fov is not None:
-        cols = band_offsets(band) + fov_offsets(band, np.asarray(fov))
+        cols = band_offsets(band) + fov_offsets(band, np.asarray(fov), fov_scale)
     else:
         cols = band_offsets(band)
     return StarData(t, band, y, sigma, cols.X, cols.prior_var,
                     noise=StarNoise() if noise is None else noise,
-                    instrument=InstrumentModel() if instrument is None else instrument, blend=mixture)
+                    instrument=InstrumentModel() if instrument is None else instrument, blend=mixture, epochs=epochs)
+
+
+def _v5_epochs(t, band, sigma, fov, instrument: InstrumentModel):
+    """The one noise model's per-star inputs: its epochs (``instrument_kernel.epoch_inputs``) and the second field's
+    offset prior, √2 τ_o (v5's 2τ_o² for a pair across fields; "fov" off: the usual 2 ppt). v5 was fitted on G: a star
+    with other bands, or without its fields, is refused."""
+    from .instrument_kernel import epoch_inputs
+    if np.any(np.asarray(band) != 0):
+        raise ValueError("the one noise model (v5) is G's: pass bands=('G',)")
+    if fov is None:
+        raise ValueError("the one noise model (v5) needs each epoch's field of view")
+    theta = instrument.noise_theta
+    scale = max(float(np.sqrt(2.0) * theta["tau_o"]), 1e-7) if "fov" in instrument.noise_terms else 2e-3
+    return epoch_inputs(t, sigma, np.asarray(fov)), scale
 
 
 @dataclass

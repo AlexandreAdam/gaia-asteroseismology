@@ -610,6 +610,63 @@ def test_v5_star_v1_run(monkeypatch):
     validate_run(run)
 
 
+def test_v5_star_fit_task_v2_cool_stars_and_the_window(tmp_path, monkeypatch):
+    """v2: ``--labels`` keeps the stars below the hot-star cut (unlabelled stars out), ``--window-column`` reads each
+    epoch's AF window (bit 4) and integrates its offset; an epochs file without ``window`` is refused."""
+    import json
+    opts = _v5_small_bin(tmp_path, monkeypatch, n_star=80)
+    with np.load(opts["epochs"]) as z:
+        arrays = dict(z)
+    rng = np.random.default_rng(3)
+    sid = arrays["source_id"]
+    win = np.where(rng.random(arrays["y"].shape) < 0.3, 1, 0).astype(np.int8) | (2 * rng.integers(0, 2, arrays["y"].shape)).astype(np.int8)
+    arrays["y"] = arrays["y"] + 2e-3 * (win & 1)                      # the fainter window reads off
+    plain = dict(opts, epochs=str(tmp_path / "plain.npz"))
+    np.savez(tmp_path / "plain.npz", **arrays)
+    np.savez(opts["epochs"], **arrays, window=win)
+    teff = np.where(np.arange(sid.size) % 4 == 0, 6500.0, 5200.0)       # a quarter hot
+    teff[1] = np.nan                                                    # one without a label
+    np.savez(tmp_path / "labels.npz", source_id=sid, rvsxp_teff=teff, rvsxp_logg=np.full(sid.size, 3.7))
+    keep = task.cool_stars(sid, str(tmp_path / "labels.npz"))
+    assert keep.sum() == sid.size - sid.size // 4 - 1
+    out = tmp_path / "out"
+    task.noise_v5_star_fit(TaskContext("r", "star-fit", 0, 1, out), **opts, labels=str(tmp_path / "labels.npz"),
+                           window_column=True)
+    res = json.loads((out / "star-fit" / "star_fit_0000.json").read_text())
+    assert sum(res["stars"]) == keep.sum() and res["window_column"] and res["max_teff"] == task.HOT_CUT_TEFF
+    assert min(res["window_stars"]) > 0 and set(res["source_id"]) <= set(sid[keep].tolist())
+    with pytest.raises(ValueError, match="no per-epoch window"):
+        task.noise_v5_star_fit(TaskContext("r", "star-fit", 0, 1, tmp_path / "o2"), **plain, window_column=True)
+
+
+def test_v5_star_v2_run(monkeypatch):
+    """v2: three genx stages (one white level, the spread, injections) on the re-cleaned epochs, cool stars only,
+    the window column, the bins split at 12.85."""
+    import importlib.util
+    from pathlib import Path
+
+    from gaia_asteroseismology.tasks import validate_run
+    monkeypatch.setenv("STUDY124_RUN", "noise-v5-star-v2")
+    spec = importlib.util.spec_from_file_location("s124", Path(__file__).parent.parent / "studies" /
+                                                  "124_giants_white_noise.py")
+    s124 = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(s124)
+    run = s124.run()
+    fit, spread, inj = run.stages
+    assert run.name == "dr4-noise-v5-star-v2" and fit.count == spread.count == inj.count == 10
+    assert [s.name for s in run.stages] == ["star-fit", "star-fit-spread", "star-inject"]
+    for s in run.stages:
+        c = s.config
+        assert c["epochs"] == "dr4-quiet-window-v1/quiet-epochs/epochs.npz" and c["window_column"] is True
+        assert c["labels"] == "dr4-quiet-labels-v0/cut/labels.npz" and c["max_teff"] == 6200.0
+        assert c["g_edges"].split(",")[7] == "12.85" and len(c["g_edges"].split(",")) == 11
+        assert s.resources["partition"] == "genx" and s.resources["cpus_per_task"] == 1 and s.resources["mem"] == "6G"
+    assert spread.config["white_spread"] is True and spread.config["start_run"] == "dr4-noise-v5-star-v1/star-fit"
+    assert fit.config["start_run"] == inj.config["start_run"] == "dr4-noise-v5-star-v0/star-fit"
+    assert inj.config["inject"] is True and "white_spread" not in fit.config
+    validate_run(run)
+
+
 @pytest.mark.slow
 def test_v5_star_v1_read_runs_on_the_task_s_own_files(tmp_path, monkeypatch):
     """Study 124's v1 read (``noise_v5_star_v1_figures``) on files the task writes: v0's fit, v1's fit started from it
