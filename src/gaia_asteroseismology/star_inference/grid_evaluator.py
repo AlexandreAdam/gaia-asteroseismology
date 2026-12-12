@@ -68,7 +68,7 @@ import numpy as np
 
 from ..stars.seismic_prior import T1_V1
 from ..stars.solar_like import large_separation
-from .batched_evidence import _loglike, pack, round_up, shape_of
+from .batched_evidence import NO_SHARED_NOISE, _loglike, pack, round_up, shape_of, shared_noise
 from .class_evidence import laplace_in_box
 from .signal_models import NestedTemplate, NestedTemplateLSP
 from .star_likelihood import StarData
@@ -122,27 +122,29 @@ CHUNK = 16384     # rows of θ a lax.map step: 4.2× faster than 256 on an A100,
 
 
 def _cell(a, theta_vec, u_lo, u_hi, noise, outliers: bool, newton_steps: int, refits: int, model=MODEL,
-          blend: bool = False):
+          blend: bool = False, shared=NO_SHARED_NOISE):
     """(log L, Â, σ_Â) at one θ: Laplace in ln A, the outlier EM re-run at Â ``refits`` times (module docstring).
     ``blend`` (static): the likelihood with the star's blend mixture, and a fourth output, each node's log L less the
-    mixture's at Â, (``BLEND_NODES``,) (module docstring, "Blends")."""
+    mixture's at Â, (``BLEND_NODES``,) (module docstring, "Blends"). ``shared``: the star's one noise model (v5), in
+    every likelihood the cell evaluates, as in L₀ (``batched_evidence.constant_grids``)."""
     theta = tuple(theta_vec[i] for i in range(theta_vec.shape[0]))
     if not outliers:
-        out = laplace_in_box(lambda u: _loglike(a, model, theta, jnp.exp(u), None, noise, False, blend=blend)
+        out = laplace_in_box(lambda u: _loglike(a, model, theta, jnp.exp(u), None, noise, False, blend=blend, shared=shared)
                              .log_likelihood, u_lo, u_hi, newton_steps, AMPLITUDE_START)
         gamma = kappa = None
     else:
         u_at, out = jnp.clip(AMPLITUDE_START, u_lo, u_hi), None
         for _ in range(refits + 1):
-            fit = _loglike(a, model, theta, jnp.exp(u_at), None, noise, True, blend=blend)
+            fit = _loglike(a, model, theta, jnp.exp(u_at), None, noise, True, blend=blend, shared=shared)
             gamma, kappa = jax.lax.stop_gradient(fit.gamma), jax.lax.stop_gradient(fit.kappa)
             out = laplace_in_box(lambda u, g=gamma, k=kappa: _loglike(a, model, theta, jnp.exp(u), g, noise, True, k,
-                                                                      blend=blend).log_likelihood,
+                                                                      blend=blend, shared=shared).log_likelihood,
                                  u_lo, u_hi, newton_steps, u_at)
             u_at = jax.lax.stop_gradient(jnp.log(out[1]))
     if not blend:
         return out
-    at = _loglike(a, model, theta, jax.lax.stop_gradient(out[1]), gamma, noise, outliers, kappa, blend=True)
+    at = _loglike(a, model, theta, jax.lax.stop_gradient(out[1]), gamma, noise, outliers, kappa, blend=True,
+                  shared=shared)
     delta = at.node_log_likelihood - at.log_likelihood
     return (*out, jnp.where(jnp.isfinite(a.blend_log_w), delta, jnp.nan))           # absent nodes: NaN
 
@@ -174,19 +176,20 @@ def forget_compiled():
     jax.clear_caches()
 
 
-def _compiled(noise, outliers: bool, newton_steps: int, refits: int, chunk: int, model=MODEL, blend: bool = False):
+def _compiled(noise, outliers: bool, newton_steps: int, refits: int, chunk: int, model=MODEL, blend: bool = False,
+              shared=NO_SHARED_NOISE):
     """Two compiled functions, cached together: ``rows`` gives (log L, Â, σ_Â) at each row of a flat θ; ``cells`` takes
     θ shaped (cells, n_s, n_q, P) and sums over the nodes on the device (module docstring), returning per cell
     (log L, log L per s node, Â, σ_Â at the best node), so that only these come back to the host. With ``blend``,
     each also returns the blend nodes' offsets (per row; per cell)."""
-    key = (id(noise), outliers, newton_steps, refits, chunk, model.name, blend)
+    key = (id(noise), outliers, newton_steps, refits, chunk, model.name, blend, shared.key())
     if key not in _COMPILED:
         if len(_COMPILED) > 16:
             _COMPILED.clear()
 
         def rows(a, theta, u_lo, u_hi):
             return jax.lax.map(lambda th: _cell(a, th, u_lo, u_hi, noise, outliers, newton_steps, refits, model,
-                                                blend), theta, batch_size=chunk)
+                                                blend, shared), theta, batch_size=chunk)
 
         def cells(a, theta, log_wq, log_ws, u_lo, u_hi):
             n, ns, nq, p = theta.shape
@@ -195,8 +198,8 @@ def _compiled(noise, outliers: bool, newton_steps: int, refits: int, chunk: int,
             delta = out[3].reshape(n, ns, nq, -1) if blend else None
             return node_sums(ll, a_hat, a_sd, log_wq, log_ws, delta)
 
-        _COMPILED[key] = (noise, jax.jit(rows), jax.jit(cells))
-    return _COMPILED[key][1:]
+        _COMPILED[key] = (noise, shared, jax.jit(rows), jax.jit(cells))
+    return _COMPILED[key][2:]
 
 
 def _pad(values: np.ndarray, ladder) -> np.ndarray:
@@ -221,6 +224,7 @@ class CellEvaluator:
         self.arrays = pack(star, round_up(n, quantum), round_up(m, quantum), max(p, 1))
         self.outliers = star.has_outliers
         self.blend = star.blend is not None
+        self.shared = shared_noise([star])           # v5's correlated noise, as in L₀ (empty without v5)
         lq, self.log_wq = gauss_legendre(priors.n_q, *np.log10(priors.q_range))
         self.q = 10 ** lq
         self.s, self.log_ws = gauss_lobatto(priors.n_s, 0.0, 1.0)
@@ -228,15 +232,16 @@ class CellEvaluator:
 
     def _functions(self):
         return _compiled(self.star.noise, self.outliers, self.priors.newton_steps, self.priors.refits, self.chunk,
-                         self.model, self.blend)
+                         self.model, self.blend, self.shared)
 
     def point_function(self):
         """log L at one row of θ = (ν_c, Γ, s, c) as a traceable JAX function: the same as ``likelihoods`` row by
         row, for samplers that trace and vectorize the likelihood themselves (nested sampling, the gold sample)."""
         a, (u_lo, u_hi) = self.arrays, self.priors.u_range
-        noise, outliers, newton, refits, model, blend = (self.star.noise, self.outliers, self.priors.newton_steps,
-                                                         self.priors.refits, self.model, self.blend)
-        return lambda th: _cell(a, th, u_lo, u_hi, noise, outliers, newton, refits, model, blend)[0]
+        noise, outliers, newton, refits, model, blend, shared = (self.star.noise, self.outliers,
+                                                                 self.priors.newton_steps, self.priors.refits,
+                                                                 self.model, self.blend, self.shared)
+        return lambda th: _cell(a, th, u_lo, u_hi, noise, outliers, newton, refits, model, blend, shared)[0]
 
     def likelihoods(self, theta: np.ndarray):
         """(log L, Â, σ_Â) at each row of θ = (ν_c, Γ, s, c[, σ_L, ν_L, Q_L]), (M, 4 or 7); the batch padded to the

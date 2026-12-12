@@ -79,6 +79,28 @@ Go/no-go, fixed before the data, on the 12 stars above 3 µHz:
 
 **v1 failed (2026-12-11, first submission, jobs 7668250–1):** every task stopped at the noise table's drift check: the per-star fits' ``run.json`` is written where a run is planned, not on ceph. The study now reads each table's drift from the local ``run.json`` when it plans, refuses one other than ``DRIFT``, and passes it as ``table_drift``.
 
+**v1's first run was void (2026-12-12, ``numax-profile-v1``, jobs 7668332–3):** both stages ran, and the stars' peaks
+did not move (median −0.71 dex, as in v0). But between the stages, where κ_W doubles for the reddest stars, the cells'
+log L(ν, u) changed by < 0.06 nat anywhere while L₀ moved by up to 18 nat: ``grid_evaluator._cell`` called ``_loglike``
+without ``shared``, so the cells had no v5 kernel and L₀ (``constant_grids``) had it. Under the v5 arms (v0's, v1's, the
+twins') Δ mixed two noise models; v0's ``old`` arm, one model throughout, stands (median −0.90 dex, 2-nat sets ~1.5 dex).
+Fixed: ``CellEvaluator`` carries the star's ``shared_noise`` into every cell (test: ``test_the_adaptive_grid_s_cells_carry_v5``).
+Rerun as ``numax-profile-v1-r1``, the same stages and go/no-go, with v5's terms ablated in ``profile-v3`` (Alexandre,
+2026-12-12: "Instead of old, let's have the ablation with the v5 model, where we test the effect of removing each
+term"): arms ``v5``, ``v5_no_T`` for each of its six terms T (white, fov, weeks, drift, early, large: v5 less T), ``v5_white``
+(all four correlated terms off) and the twin; ``profile-colour`` keeps v5, v5 with the LSP and the twin (v0's LSP
+changed nothing). Added before the data:
+5. Read, no bar: each arm's median offset and 2-nat widths on the 12 stars above 3 µHz. A term whose removal moves the
+   median by more than 0.2 dex from v5's is the term the peaks depend on; none → the plateau does not depend on the
+   noise's terms, and (2) decides on v1-r1's v5.
+6. The controls peak within 0.1 dex under v5 (as (4)); per arm, read beside it.
+
+**v1-r1's run:** 2 GPU jobs. ``profile-v3``: 14 tasks of 1 star, 9 arms, 3 h each; ``profile-colour``: 7 tasks
+of 2 stars, 3 arms, 2.5 h each; 1 A100, 1 CPU, 32 GB. The cells under v5 cost ~6.5× v1's (laptop, one star: 8 rows in
+7.8 s against 1.2 s); v1's arms took 70–100 s a star on the A100, so ~11 min an arm now, ~1.5 h a ``profile-v3`` star
+and ~1.1 h a ``profile-colour`` task. Worst 59.5 GPU-h, expected ~30; 16 GPUs at once, ~3–4 h of wall time. Ceph:
+21 npz, ~10 MB in all.
+
 **v1's run:** 2 GPU jobs (one a stage), each 2 tasks of 7 stars, 1 A100 and 1 CPU, 32 GB, 1 h each (v0's five arms
 took 51–53 min a task; three arms ~35 min). Worst 4 GPU-hours. Ceph: 4 npz of ~2 MB. Needs on ceph v0's inputs and
 ``dr4-noise-v5-star-v3{,-r1}/star-fit/`` and ``dr4-noise-v5-star-v5/star-fit/`` (its colour arm's files).
@@ -88,7 +110,7 @@ Usage:
     gaia-seismo-jobs plan studies/132_numax_profile.py --machine rusty
     gaia-seismo-jobs submit numax-profile-v0 --context --resources
     STUDY132_RUN=v1 gaia-seismo-jobs plan studies/132_numax_profile.py --machine rusty
-    gaia-seismo-jobs submit numax-profile-v1 --context --resources
+    gaia-seismo-jobs submit numax-profile-v1-r1 --context --resources
     python studies/132_numax_profile.py --stars    # the chosen stars
     python studies/132_numax_profile.py --read     # the read: nmp01-02, numbers nmp (after fetch)
 
@@ -126,11 +148,13 @@ PER_TASK = 7
 LATTICE = {"nu_lo": 0.05, "nu_hi": 40.0, "n_x": 120, "n_u": 8}
 RESOURCES = {"partition": "gpu", "constraint": "a100-80gb", "gres": "gpu:1", "cpus_per_task": 1, "mem": "32G",
              "time": "02:00:00", "environment": {"XLA_PYTHON_CLIENT_PREALLOCATE": "false"}}
-NAME_V1 = "numax-profile-v1"
+NAME_V1 = "numax-profile-v1-r1"          # v1 rerun with the grid's cells under v5 (the first, numax-profile-v1, had none)
 V1_TABLES = {"profile-v3": "dr4-noise-v5-star-v3/star-fit,dr4-noise-v5-star-v3-r1/star-fit",
              "profile-colour": "dr4-noise-v5-star-v5/star-fit:colour"}
-V1_ARMS = "v5,v5_lsp,twin"
-V1_TIME = "01:00:00"
+V1_ABLATION = "v5_white,v5_no_white,v5_no_fov,v5_no_weeks,v5_no_drift,v5_no_early,v5_no_large"
+V1_ARMS = {"profile-v3": f"v5,{V1_ABLATION},twin", "profile-colour": "v5,v5_lsp,twin"}    # r1: the ablation in v3's
+V1_PER_TASK = {"profile-v3": 1, "profile-colour": 2}     # stars a task (r1: the cells under v5 cost ~6.5×, laptop)
+V1_TIME = {"profile-v3": "03:00:00", "profile-colour": "02:30:00"}
 
 
 def candidates() -> dict:
@@ -198,13 +222,13 @@ def run_v1(local: bool = False, stars: dict | None = None):
     from gaia_asteroseismology.tasks import Run, Stage
     s = choose() if stars is None else stars
     base = {"lightcurves": LIGHTCURVES, "stage_file": STAGE, "instrument": INSTRUMENT, "drift": DRIFT,
-            "prior": "t1-dr4", "per_task": PER_TASK, **LATTICE, "arms": V1_ARMS,
+            "prior": "t1-dr4", **LATTICE,
             "source_ids": ",".join(str(int(x)) for x in s["source_id"]),
             "truths": ",".join(f"{float(x):.4f}" for x in s["numax"])}
-    count = -(-len(s["source_id"]) // PER_TASK)
-    res = {} if local else {**RESOURCES, "time": V1_TIME}
-    stages = tuple(Stage(name, "numax-profile", {**base, "noise_table": table, "table_drift": table_drift(table)},
-                         count=count, resources=res)
+    n = len(s["source_id"])
+    stages = tuple(Stage(name, "numax-profile", {**base, "arms": V1_ARMS[name], "per_task": V1_PER_TASK[name],
+                                                    "noise_table": table, "table_drift": table_drift(table)},
+                         count=-(-n // V1_PER_TASK[name]), resources={} if local else {**RESOURCES, "time": V1_TIME[name]})
                    for name, table in V1_TABLES.items())
     return Run(NAME_V1, stages, description="Study 132 v1: the likelihood along ν_max on v3's noise and v5's colour arm")
 
@@ -224,7 +248,10 @@ def profiles(name: str = NAME, stage: str = "profile") -> dict:
     cat = {k: np.concatenate([f[k] for f in fs]) for k in ("source_id", "truth", "G", "bp_rp")}
     out = {"nu": per_day_to_microhertz(10 ** fs[0]["x"]), "source_id": cat["source_id"],
            "truth": per_day_to_microhertz(cat["truth"]), "G": cat["G"], "bp_rp": cat["bp_rp"]}
-    for a in ARMS:
+    arms = [k[:-len("_profile")] for k in fs[0] if k.endswith("_profile")]     # v1-r1's ablation arms too
+    for a in arms:
+        if not all(f[f"{a}_have"].all() for f in fs):
+            continue
         out[a] = np.concatenate([f[f"{a}_profile"] - f[f"{a}_log_l0"][:, None] for f in fs])
     o = np.argsort(out["truth"])
     return {k: (v[o] if k != "nu" else v) for k, v in out.items()}

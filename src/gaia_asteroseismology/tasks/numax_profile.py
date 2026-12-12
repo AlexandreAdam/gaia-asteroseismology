@@ -3,7 +3,7 @@
 
 * ``numax-profile``: this index's slice of ``source_ids`` (``per_task`` stars) from ``lightcurves`` (G only, one row
   per transit). Each star's profile (``numax_profile.profile``) on ``n_x`` points of ν_c from ``nu_lo`` to ``nu_hi``
-  [µHz] and ``n_u`` of u over the prior's support (the reader keeps one row per transit), in five arms:
+  [µHz] and ``n_u`` of u over the prior's support (the reader keeps one row per transit), in these arms:
 
       old        the stage's noise of the calibration run (``instrument``: giants-v1's floor and drift), no LSP;
       old_lsp    the same, the LSP held at φ̄ (the run's LSP posterior mean, from ``stage_file``'s draws);
@@ -11,6 +11,10 @@
                  ``noise_table`` (the per-star fit's stage directories, ``DIR:ARM`` for an arm's, ``star_inference.noise_table``),
                  around the drift of ``drift`` (the curve v5 was fitted around), the giants' outlier rate kept;
       v5_lsp     the same with φ̄;
+      v5_white   v5's white part and field offset only (``WHITE_TERMS``): its correlated terms (weeks, drift, early,
+                 large) off;
+      v5_no_T    v5 less its term T (``WITHOUT``; T in white, fov, weeks, drift, early, large): the leave-one-out
+                 ablation, each against v5 (white off: σ² alone; fov off: the usual 2 ppt offset prior);
       twin       the star's twin at its catalogue ν_max (``truths``, µHz), under v5, no LSP (module docstring there).
 
   ``table_drift``: the drift the table's runs were fitted around, for runs whose ``run.json`` is not on the cluster's
@@ -42,7 +46,22 @@ import numpy as np
 
 from .registry import task
 
-ARMS = ("old", "old_lsp", "v5", "v5_lsp", "twin")
+V5_TERMS = ("white", "fov", "weeks", "drift", "early", "large")   # ``instrument_kernel.TERMS`` (a test checks)
+WHITE_TERMS = ("white", "fov")                       # v5_white: v5 without its correlated terms
+WITHOUT = {f"v5_no_{t}": tuple(x for x in V5_TERMS if x != t) for t in V5_TERMS}   # leave-one-out: v5 less one term
+ARMS = ("old", "old_lsp", "v5", "v5_lsp", "v5_white", *WITHOUT, "twin")
+PROFILED = {"old": ("old", False), "old_lsp": ("old", True), "v5": ("v5", False), "v5_lsp": ("v5", True),
+            "v5_white": ("v5_white", False), **{a: (a, False) for a in WITHOUT}}   # arm: (its noise, the LSP held)
+
+
+def arm_stars(lc, src, old, v5, run_arms) -> dict:
+    """The likelihood constants of each noise the arms ``run_arms`` need (module docstring): "old", "v5" (also the
+    twin's), "v5_white", v5 with ``WHITE_TERMS`` only, and each ``v5_no_<term>``, v5 less that term."""
+    from ..star_inference.evidence_pipeline import star_data
+    noises = {"old": old, "v5": v5, "v5_white": replace(v5, noise_terms=WHITE_TERMS),
+              **{a: replace(v5, noise_terms=terms) for a, terms in WITHOUT.items()}}
+    need = {PROFILED[a][0] for a in run_arms if a in PROFILED} | ({"v5"} if "twin" in run_arms else set())
+    return {k: star_data(lc, src, instrument=noises[k], bands=("G",)) for k in need}
 
 
 def _path(ctx, p: str) -> Path:
@@ -77,13 +96,13 @@ def numax_profile(ctx, lightcurves: str = "", source_ids: str = "", truths: str 
                   drift: str = "", noise_table: str = "", stage_file: str = "", prior: str = "t1-dr4", per_task: int = 7,
                   nu_lo: float = 0.05, nu_hi: float = 40.0, n_x: int = 120, n_u: int = 8, seed: int = 132,
                   arms: str = ",".join(ARMS), table_drift: str = ""):
-    """This index's stars, five arms each (module docstring)."""
+    """This index's stars, the arms ``arms`` each (module docstring)."""
     import jax
     jax.config.update("jax_enable_x64", True)
     from ..conventions import microhertz_to_per_day
     from ..observations.hdf5_files import read_lightcurves
     from ..star_inference import numax_profile as npf
-    from ..star_inference.evidence_pipeline import centred_rows, star_data
+    from ..star_inference.evidence_pipeline import centred_rows
     from ..star_inference.grid_evaluator import GridPriors
     from ..star_inference.instrument_fit import InstrumentFit
     from ..star_inference.instrument_model import likelihood_instrument
@@ -130,16 +149,15 @@ def numax_profile(ctx, lightcurves: str = "", source_ids: str = "", truths: str 
         b, outside = table.bin_of(float(src.G))
         g_range = [float(table.lo[b]), float(table.hi[b])]
         v5 = replace(old, noise_theta=table.for_star(float(src.G), float(src.bp_rp)), drift=drift_curve)
-        stars = {"old": star_data(lc, src, instrument=old, bands=("G",)),
-                 "v5": star_data(lc, src, instrument=v5, bands=("G",))}
+        stars = arm_stars(lc, src, old, v5, run_arms)
         out = {}
-        for arm in ARMS[:4]:
+        for arm, (noise, held) in PROFILED.items():
             if arm not in run_arms:
                 continue
-            phi = lsp[sid] if arm.endswith("_lsp") else None
-            if arm.endswith("_lsp") and phi is None:
+            phi = lsp[sid] if held else None
+            if held and phi is None:
                 continue
-            out[arm] = npf.profile(stars[arm.split("_")[0]], priors, x, u, lsp=phi)
+            out[arm] = npf.profile(stars[noise], priors, x, u, lsp=phi)
         a = np.nan
         if "twin" in run_arms:
             a = npf.twin_amplitude(out["v5"], truth)

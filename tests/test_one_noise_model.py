@@ -152,6 +152,31 @@ def test_the_three_paths_agree():
                                              epochs=stars[1].epochs)])
 
 
+
+@pytest.mark.parametrize("scale", [False, True])
+def test_the_adaptive_grid_s_cells_carry_v5(scale):
+    """``grid_evaluator.CellEvaluator`` (the adaptive grid, the ν_max profile): a cell's likelihood under v5 is the
+    per-star path's, with v5's correlated terms (and the λ mixture), as its L₀ is. Before 2026-12-12 the cells dropped
+    them (``_loglike`` without ``shared``) while L₀ kept them. The amplitude box is made tiny, so that the cell's
+    Laplace integral over ln A is the likelihood at A."""
+    from gaia_asteroseismology.star_inference import batched_evidence as bev
+    from gaia_asteroseismology.star_inference.grid_evaluator import CellEvaluator, GridPriors
+    from gaia_asteroseismology.star_inference.signal_models import NestedTemplate
+
+    rng = np.random.default_rng(12)
+    t, sigma, fov = star(rng, 70)
+    amp = 2e-3
+    y = rng.multivariate_normal(np.zeros(t.size), dense(t, sigma, fov, signal=MODELS["mode"].kernel((0.3, 0.03), amp)))
+    s = star_data(t, sigma, fov, y, scale=scale)
+    ev = CellEvaluator(s, GridPriors(amplitude_range=(amp, amp * (1 + 1e-7))), chunk=4)
+    got = float(ev.likelihoods(np.array([[0.3, 0.03, 0.0, 1.0]]))[0][0])
+    ref = float(s.loglike(NestedTemplate(), (0.3, 0.03, 0.0, 1.0), amp))
+    assert got == pytest.approx(ref, abs=1e-2)                  # the Laplace step at the box edge: ~2e-3
+    assert float(bev.constant_grids([s])[0].log_likelihood[0]) == pytest.approx(s.constant_loglike(), abs=1e-6)
+    no_v5 = StarData(s.t, s.band, s.y, s.sigma, s.X, s.prior_var)
+    assert abs(float(CellEvaluator(no_v5, ev.priors, chunk=4).likelihoods(np.array([[0.3, 0.03, 0.0, 1.0]]))[0][0])
+               - ref) > 1.0                                    # the terms matter here: the test can tell
+
 def test_saturation_rows_drop_r_above_3_and_shape_the_rest():
     """The per-star fit v3's cut and shape (``object_nuisance.saturation_rows``): r against the star's median."""
     from gaia_asteroseismology.star_inference.noise_star_fit import SATURATION_R0

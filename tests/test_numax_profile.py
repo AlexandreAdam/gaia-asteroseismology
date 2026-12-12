@@ -60,7 +60,7 @@ def test_the_study_s_run_is_one_gpu_stage_of_seven_stars_a_task():
     assert s.config["stage_file"].endswith("merge/stars.h5")
 
 
-def test_v1_is_two_gpu_stages_one_per_noise_table_three_arms(monkeypatch):
+def test_v1_is_two_gpu_stages_one_per_noise_table_the_ablation_in_v3_s(monkeypatch):
     spec = importlib.util.spec_from_file_location("s132", ROOT / "studies" / "132_numax_profile.py")
     m = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(m)
@@ -68,11 +68,14 @@ def test_v1_is_two_gpu_stages_one_per_noise_table_three_arms(monkeypatch):
     monkeypatch.setenv("STUDY132_RUN", "v1")
     monkeypatch.setattr(m, "table_drift", lambda table: m.DRIFT)
     run = m.run(stars=stars)
-    assert run.name == "numax-profile-v1"
+    assert run.name == "numax-profile-v1-r1"
     assert [s.name for s in run.stages] == ["profile-v3", "profile-colour"]
     for s in run.stages:
-        assert s.count == 2 and s.config["arms"] == "v5,v5_lsp,twin" and s.config["table_drift"] == m.DRIFT
-        assert s.resources["gres"] == "gpu:1" and s.resources["cpus_per_task"] == 1 and s.resources["time"] == "01:00:00"
+        assert s.config["arms"] == m.V1_ARMS[s.name] and s.config["table_drift"] == m.DRIFT
+        assert s.resources["gres"] == "gpu:1" and s.resources["cpus_per_task"] == 1
+        assert s.resources["time"] == m.V1_TIME[s.name] and s.config["per_task"] == m.V1_PER_TASK[s.name]
+    assert [s.count for s in run.stages] == [14, 7]
+    assert "v5_no_weeks" in run.stages[0].config["arms"] and "old" not in run.stages[0].config["arms"].split(",")
     assert run.stages[0].config["noise_table"].endswith("-r1/star-fit")
     assert run.stages[1].config["noise_table"].endswith("star-fit:colour")
     monkeypatch.setenv("STUDY132_RUN", "v9")
@@ -87,3 +90,34 @@ def test_the_task_refuses_unknown_arms_and_a_twin_without_v5():
         task.numax_profile(None, arms="v5,v6", **common)
     with pytest.raises(ValueError, match="needs v5"):
         task.numax_profile(None, arms="twin", **common)
+
+
+def test_the_ablation_arms_are_v5_less_its_terms():
+    """v1-r1's ablation: ``v5_no_T`` is v5 less its term T, ``v5_white`` v5 without its correlated terms (the same
+    rows and columns); each arm builds only the noises it needs."""
+    import jax
+    jax.config.update("jax_enable_x64", True)
+    from gaia_asteroseismology.observations.lightcurve import LightCurve
+    from gaia_asteroseismology.star_inference.instrument_model import InstrumentModel
+    from gaia_asteroseismology.tasks import numax_profile as task
+    theta = {"s": 1.8, "j": 4e-4, "kappa_w": 5e-4, "ell_w": 25.0, "drift": 3e-10, "tau_o": 3e-4, "nu": 5.0,
+             "white_big": 1e-3, "kappa_e1": 1.5e-3, "kappa_e2": 7e-4, "ell_e": 20.0, "kappa_r": 1.2e-3, "ell_r": 5.0,
+             "model": "v5"}
+    rng = np.random.default_rng(3)
+    v = np.sort(rng.uniform(1670, 3600, 40))
+    t = np.sort(np.r_[v, v + 106.5 / 1440])
+    f_ref = 1e5
+    lc = LightCurve.from_arrays(1, t, f_ref * (1 + 1e-3 * rng.standard_normal(t.size)), np.full(t.size, f_ref * 8e-4),
+                                "G", fov=np.where(np.isin(t, v), 1, 2), psi=rng.uniform(0, np.pi, t.size))
+    old, v5 = InstrumentModel(), InstrumentModel(noise_theta=theta)
+    from gaia_asteroseismology.star_inference.instrument_kernel import TERMS
+    assert task.V5_TERMS == TERMS
+    s = task.arm_stars(lc, None, old, v5, ["old", "v5", "v5_white", "v5_no_weeks", "v5_no_fov", "twin"])
+    assert set(s) == {"old", "v5", "v5_white", "v5_no_weeks", "v5_no_fov"}
+    assert s["v5_no_weeks"].instrument.noise_terms == ("white", "fov", "drift", "early", "large")
+    assert s["v5_no_fov"].prior_var[1] != s["v5"].prior_var[1]                  # the field offset's prior: 2 ppt
+    assert set(task.arm_stars(lc, None, old, v5, ["v5_white"])) == {"v5_white"}
+    w, f = s["v5_white"], s["v5"]
+    assert np.array_equal(w.y, f.y) and np.array_equal(w.X, f.X) and np.array_equal(w.prior_var, f.prior_var)
+    assert w.instrument.noise_terms == task.WHITE_TERMS
+    assert abs(w.constant_loglike() - f.constant_loglike()) > 1.0     # the correlated terms are off in one only
