@@ -77,6 +77,8 @@ Go/no-go, fixed before the data, on the 12 stars above 3 µHz:
    to under 0.3 dex for ≥ 6 of 12 would mean the noise also hid information, and is read star by star.
 4. The controls (0.3–1 µHz) peak within 0.1 dex in both stages, or the set-up is wrong.
 
+**v1 failed (2026-12-11, first submission, jobs 7668250–1):** every task stopped at the noise table's drift check: the per-star fits' ``run.json`` is written where a run is planned, not on ceph. The study now reads each table's drift from the local ``run.json`` when it plans, refuses one other than ``DRIFT``, and passes it as ``table_drift``.
+
 **v1's run:** 2 GPU jobs (one a stage), each 2 tasks of 7 stars, 1 A100 and 1 CPU, 32 GB, 1 h each (v0's five arms
 took 51–53 min a task; three arms ~35 min). Worst 4 GPU-hours. Ceph: 4 npz of ~2 MB. Needs on ceph v0's inputs and
 ``dr4-noise-v5-star-v3{,-r1}/star-fit/`` and ``dr4-noise-v5-star-v5/star-fit/`` (its colour arm's files).
@@ -181,6 +183,16 @@ def run(local: bool = False, stars: dict | None = None):
                description="Study 132: the likelihood along ν_max on 14 Kepler/TESS giants, two noises, LSP, twins")
 
 
+def table_drift(table: str) -> str:
+    """The drift ``table``'s runs were fitted around, read here from their ``run.json`` (written where they were
+    planned; the cluster's storage has none) and checked to be ``DRIFT``, for the task to declare (v1 failed without)."""
+    from gaia_asteroseismology.star_inference.noise_table import run_drift
+    drifts = {run_drift(support.DATA / "runs" / d) for d in table.split(",") if d.strip()}
+    if drifts != {DRIFT}:
+        raise ValueError(f"{table}: fitted around {sorted(drifts)}, not {DRIFT}")
+    return DRIFT
+
+
 def run_v1(local: bool = False, stars: dict | None = None):
     """v1: the same stars under v3's θ and v5's colour arm's, three arms (module docstring)."""
     from gaia_asteroseismology.tasks import Run, Stage
@@ -191,7 +203,8 @@ def run_v1(local: bool = False, stars: dict | None = None):
             "truths": ",".join(f"{float(x):.4f}" for x in s["numax"])}
     count = -(-len(s["source_id"]) // PER_TASK)
     res = {} if local else {**RESOURCES, "time": V1_TIME}
-    stages = tuple(Stage(name, "numax-profile", {**base, "noise_table": table}, count=count, resources=res)
+    stages = tuple(Stage(name, "numax-profile", {**base, "noise_table": table, "table_drift": table_drift(table)},
+                         count=count, resources=res)
                    for name, table in V1_TABLES.items())
     return Run(NAME_V1, stages, description="Study 132 v1: the likelihood along ν_max on v3's noise and v5's colour arm")
 

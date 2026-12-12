@@ -13,6 +13,8 @@
       v5_lsp     the same with φ̄;
       twin       the star's twin at its catalogue ν_max (``truths``, µHz), under v5, no LSP (module docstring there).
 
+  ``table_drift``: the drift the table's runs were fitted around, for runs whose ``run.json`` is not on the cluster's
+  storage (the study checks it against them when it plans; ``noise_table.run_drift``).
   ``arms`` (a comma list) runs only those (the twin needs v5); the others are written as NaN and ``*_have`` false.
   A star brighter or fainter than the table's bins takes the nearest bin's θ (recorded). Writes
   ``profile_<index>.npz``: per star and arm the profile, L₀ and the lattice's log L and Â.
@@ -74,7 +76,7 @@ def lsp_means(stage_path, source_ids) -> dict:
 def numax_profile(ctx, lightcurves: str = "", source_ids: str = "", truths: str = "", instrument: str = "",
                   drift: str = "", noise_table: str = "", stage_file: str = "", prior: str = "t1-dr4", per_task: int = 7,
                   nu_lo: float = 0.05, nu_hi: float = 40.0, n_x: int = 120, n_u: int = 8, seed: int = 132,
-                  arms: str = ",".join(ARMS)):
+                  arms: str = ",".join(ARMS), table_drift: str = ""):
     """This index's stars, five arms each (module docstring)."""
     import jax
     jax.config.update("jax_enable_x64", True)
@@ -107,7 +109,7 @@ def numax_profile(ctx, lightcurves: str = "", source_ids: str = "", truths: str 
     x, u = npf.lattice(microhertz_to_per_day(nu_lo), microhertz_to_per_day(nu_hi), n_x, sp.stage_u, n_u)
     fitted = InstrumentFit.from_npz(_path(ctx, instrument))
     from ..star_inference.noise_table import NoiseTable
-    table = NoiseTable.from_runs([_path(ctx, d) for d in noise_table.split(",") if d.strip()])
+    table = NoiseTable.from_runs([_path(ctx, d) for d in noise_table.split(",") if d.strip()], declared_drift=table_drift)
     table.check_drift(drift)
     drift_curve = InstrumentFit.from_npz(_path(ctx, drift)).drift_curve()
     if drift_curve is None:

@@ -101,3 +101,29 @@ def test_theta_with_a_term_the_stage_lacks_is_refused(tmp_path):
     _arm_files(d, "visit", [(0, (9.5, 10.8), {"s": 1, "kappa_v": 3e-4})])
     with pytest.raises(ValueError, match="kappa_v"):
         NoiseTable.from_runs(f"{d}:visit")
+
+
+def test_a_run_without_run_json_takes_its_files_or_the_declared_drift(tmp_path):
+    d = _stage(tmp_path, "v3", [(0, (9.5, 10.8), 0)])
+    (tmp_path / "v3" / "run.json").unlink()                       # as on the cluster's storage
+    with pytest.raises(ValueError, match="no run.json"):
+        NoiseTable.from_runs([d]).check_drift(DRIFT)
+    NoiseTable.from_runs([d], declared_drift=DRIFT).check_drift(DRIFT)
+    with pytest.raises(ValueError, match="fitted around"):
+        NoiseTable.from_runs([d], declared_drift="other/instrument.npz").check_drift(DRIFT)
+    f = d / "star_fit_0000.json"
+    f.write_text(json.dumps({**json.loads(f.read_text()), "instrument": DRIFT}))
+    assert NoiseTable.from_runs([d], declared_drift="ignored/instrument.npz").drift == DRIFT   # the files' own
+
+
+def test_run_json_and_the_files_must_agree_and_run_drift_needs_run_json(tmp_path):
+    from gaia_asteroseismology.star_inference.noise_table import run_drift
+    d = _stage(tmp_path, "v3", [(0, (9.5, 10.8), 0)])
+    assert run_drift(f"{d}:colour") == DRIFT
+    f = d / "star_fit_0000.json"
+    f.write_text(json.dumps({**json.loads(f.read_text()), "instrument": "other/instrument.npz"}))
+    with pytest.raises(ValueError, match="different drifts"):
+        NoiseTable.from_runs([d])
+    (tmp_path / "v3" / "run.json").unlink()
+    with pytest.raises(FileNotFoundError):
+        run_drift(d)

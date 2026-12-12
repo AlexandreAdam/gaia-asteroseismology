@@ -66,11 +66,12 @@ def test_v1_is_two_gpu_stages_one_per_noise_table_three_arms(monkeypatch):
     spec.loader.exec_module(m)
     stars = {"source_id": np.arange(14), "numax": np.linspace(0.5, 18, 14)}
     monkeypatch.setenv("STUDY132_RUN", "v1")
+    monkeypatch.setattr(m, "table_drift", lambda table: m.DRIFT)
     run = m.run(stars=stars)
     assert run.name == "numax-profile-v1"
     assert [s.name for s in run.stages] == ["profile-v3", "profile-colour"]
     for s in run.stages:
-        assert s.count == 2 and s.config["arms"] == "v5,v5_lsp,twin"
+        assert s.count == 2 and s.config["arms"] == "v5,v5_lsp,twin" and s.config["table_drift"] == m.DRIFT
         assert s.resources["gres"] == "gpu:1" and s.resources["cpus_per_task"] == 1 and s.resources["time"] == "01:00:00"
     assert run.stages[0].config["noise_table"].endswith("-r1/star-fit")
     assert run.stages[1].config["noise_table"].endswith("star-fit:colour")

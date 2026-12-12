@@ -704,7 +704,7 @@ def noise_v5_star_fit(ctx, epochs: str = "", flags: str = "", sources: str = "",
         halves = {h: _third(halves[h], thirds, sub) for h in (0, 1)}
     rng = np.random.default_rng(seed + b + 100 * sub)
     out = {"bin": b, "g_range": [lo, hi], "theta_run": theta_run, "main": pair["main"], "theta_pairs": theta0,
-           "inject": inject, "white_spread": white_spread, "start_run": start_run, "labels": labels,
+           "instrument": instrument, "inject": inject, "white_spread": white_spread, "start_run": start_run, "labels": labels,
            "max_teff": max_teff if labels else None, "window_column": window_column,
            "window_stars": [int(sum(1 for s in halves[h] if "window" in s and 0 < np.sum(s["window"]) < len(s["t"])))
                             for h in (0, 1)],
