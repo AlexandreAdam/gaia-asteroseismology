@@ -11,6 +11,14 @@ read from one or more of the fit's stage directories, the later replacing the ea
 bins, ``dr4-noise-v5-star-v3-r1``). θ was fitted around one drift curve (the stage's ``instrument`` option, from the
 run's ``run.json``): a star's likelihood must subtract the same curve, and ``check_drift`` refuses another.
 
+A directory may name one arm of the v5 fit (``DIR:ARM``, its ``star_fit_<b>_<ARM>.json``; without one, the plain
+``star_fit_<b>.json``). The colour arm's θ carries the weeks term's slope with colour, γ; a star of colour c then takes
+
+    κ_W(c) = κ_W γ^{c − c₀},      c₀ = ``noise_star_fit.COLOUR_REF``,
+
+folded into its θ (``for_star`` needs c, and the stage's kernel sees a plain κ_W). θ with a term the stage's kernel
+does not have (v4's K_sat, v5's visit, day and ψ terms) is refused.
+
 Symbols
 -------
 ==============  ==========  ===============================================================
@@ -19,6 +27,8 @@ symbol          code        meaning
 G               ``G``       the star's mean G magnitude
 G_b             ``edges``   the bins' edges
 θ_b             ``theta``   bin b's fitted θ (v5's names, ``noise_parts.NAMES_V5``, with ν)
+c               ``colour``  the star's BP − RP
+γ               ``slope_w`` the weeks term's change per magnitude of BP − RP (the colour arm)
 ==============  ==========  ===============================================================
 
 Reference: the model and the code (notes/model), Chapter B3, "The instrument level" (the one noise model).
@@ -30,6 +40,10 @@ from dataclasses import dataclass
 from pathlib import Path
 
 import numpy as np
+
+from .noise_star_fit import COLOUR_REF, V5_TERMS
+
+UNSUPPORTED = ("kappa_s", "ell_s", *(k for k in V5_TERMS if k != "slope_w"))   # terms the stage's kernel lacks
 
 
 @dataclass(frozen=True)
@@ -45,18 +59,25 @@ class NoiseTable:
     @classmethod
     def from_runs(cls, dirs) -> NoiseTable:
         """The bins of ``dirs`` (stage directories of ``star_fit_*.json``; a str is split at commas), later
-        directories replacing earlier ones bin by bin. Refuses overlapping bins of different ranges, and runs
-        fitted around different drifts."""
+        directories replacing earlier ones bin by bin; ``DIR:ARM`` reads that arm's files. Refuses overlapping bins of
+        different ranges, runs fitted around different drifts, and θ with a term the stage's kernel lacks."""
         if isinstance(dirs, (str, Path)):
             dirs = [d for d in str(dirs).split(",") if d.strip()]
         bins, drifts = {}, set()
-        for d in map(Path, dirs):
-            files = sorted(d.glob("star_fit_*.json"))
+        for entry in map(str, dirs):
+            d, _, arm = entry.partition(":")
+            d = Path(d)
+            pattern = f"star_fit_[0-9][0-9][0-9][0-9]_{arm}.json" if arm else "star_fit_[0-9][0-9][0-9][0-9].json"
+            files = sorted(d.glob(pattern))
             if not files:
-                raise FileNotFoundError(f"{d}: no star_fit_*.json")
+                raise FileNotFoundError(f"{d}: no {pattern}")
             for p in files:
                 f = json.loads(p.read_text())
-                bins[int(f["bin"])] = (tuple(float(v) for v in f["g_range"]), dict(f["fit"]["theta"]), str(p))
+                theta = dict(f["fit"]["theta"])
+                extra = [k for k in UNSUPPORTED if theta.get(k, 0.0) > 0]
+                if extra:
+                    raise ValueError(f"{p}: θ has {extra}, which the stage's kernel does not model")
+                bins[int(f["bin"])] = (tuple(float(v) for v in f["g_range"]), theta, str(p))
             drifts.add(_run_drift(d))
         drifts.discard("")
         if len(drifts) > 1:
@@ -77,9 +98,16 @@ class NoiseTable:
             return int(inside[0]), False
         return int(np.argmin(np.minimum(np.abs(G - lo), np.abs(G - hi)))), True
 
-    def for_star(self, G: float) -> dict:
-        """θ of the bin holding G (the nearest beyond the bins)."""
-        return self.theta[self.bin_of(float(G))[0]]
+    def for_star(self, G: float, colour: float | None = None) -> dict:
+        """θ of the bin holding G (the nearest beyond the bins); with the colour arm's γ, κ_W at the star's BP − RP
+        ``colour`` (module docstring), which it then needs."""
+        theta = dict(self.theta[self.bin_of(float(G))[0]])
+        gamma = theta.pop("slope_w", 0.0)
+        if gamma > 0:
+            if colour is None or not np.isfinite(colour):
+                raise ValueError("this table's θ changes with colour: for_star needs the star's BP − RP")
+            theta["kappa_w"] = theta["kappa_w"] * gamma ** (float(colour) - COLOUR_REF)
+        return theta
 
     def check_drift(self, drift: str):
         """Refuse a drift other than the one θ was fitted around (compared as paths' trailing parts)."""

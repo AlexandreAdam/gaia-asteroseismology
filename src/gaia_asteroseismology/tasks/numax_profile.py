@@ -7,12 +7,13 @@
 
       old        the stage's noise of the calibration run (``instrument``: giants-v1's floor and drift), no LSP;
       old_lsp    the same, the LSP held at φ̄ (the run's LSP posterior mean, from ``stage_file``'s draws);
-      v5         the one noise model, θ of the star's G bin from ``noise_table`` (the per-star fit's stage directories,
-                 ``star_inference.noise_table``),
+      v5         the one noise model, θ of the star's G bin (and, for a colour arm's table, its BP − RP) from
+                 ``noise_table`` (the per-star fit's stage directories, ``DIR:ARM`` for an arm's, ``star_inference.noise_table``),
                  around the drift of ``drift`` (the curve v5 was fitted around), the giants' outlier rate kept;
       v5_lsp     the same with φ̄;
       twin       the star's twin at its catalogue ν_max (``truths``, µHz), under v5, no LSP (module docstring there).
 
+  ``arms`` (a comma list) runs only those (the twin needs v5); the others are written as NaN and ``*_have`` false.
   A star brighter or fainter than the table's bins takes the nearest bin's θ (recorded). Writes
   ``profile_<index>.npz``: per star and arm the profile, L₀ and the lattice's log L and Â.
 
@@ -72,7 +73,8 @@ def lsp_means(stage_path, source_ids) -> dict:
 @task("numax-profile")
 def numax_profile(ctx, lightcurves: str = "", source_ids: str = "", truths: str = "", instrument: str = "",
                   drift: str = "", noise_table: str = "", stage_file: str = "", prior: str = "t1-dr4", per_task: int = 7,
-                  nu_lo: float = 0.05, nu_hi: float = 40.0, n_x: int = 120, n_u: int = 8, seed: int = 132):
+                  nu_lo: float = 0.05, nu_hi: float = 40.0, n_x: int = 120, n_u: int = 8, seed: int = 132,
+                  arms: str = ",".join(ARMS)):
     """This index's stars, five arms each (module docstring)."""
     import jax
     jax.config.update("jax_enable_x64", True)
@@ -87,6 +89,11 @@ def numax_profile(ctx, lightcurves: str = "", source_ids: str = "", truths: str 
     if not (lightcurves and source_ids and truths and instrument and drift and noise_table and stage_file):
         raise ValueError("numax-profile needs --lightcurves, --source-ids, --truths, --instrument, --drift, "
                          "--noise-table and --stage-file")
+    run_arms = [a.strip() for a in arms.split(",") if a.strip()]
+    if not run_arms or set(run_arms) - set(ARMS):
+        raise ValueError(f"--arms {arms!r}: a comma list of {ARMS}")
+    if "twin" in run_arms and "v5" not in run_arms:
+        raise ValueError("the twin's amplitude is read from the v5 arm: --arms with twin needs v5")
     ids = [int(v) for v in source_ids.split(",")]
     nu_true = _floats(truths)
     if len(ids) != len(nu_true):
@@ -120,18 +127,22 @@ def numax_profile(ctx, lightcurves: str = "", source_ids: str = "", truths: str 
         old = fitted.instrument_for(sid, src.G, src.bp_rp, base)
         b, outside = table.bin_of(float(src.G))
         g_range = [float(table.lo[b]), float(table.hi[b])]
-        v5 = replace(old, noise_theta=table.theta[b], drift=drift_curve)
+        v5 = replace(old, noise_theta=table.for_star(float(src.G), float(src.bp_rp)), drift=drift_curve)
         stars = {"old": star_data(lc, src, instrument=old, bands=("G",)),
                  "v5": star_data(lc, src, instrument=v5, bands=("G",))}
         out = {}
         for arm in ARMS[:4]:
+            if arm not in run_arms:
+                continue
             phi = lsp[sid] if arm.endswith("_lsp") else None
             if arm.endswith("_lsp") and phi is None:
                 continue
             out[arm] = npf.profile(stars[arm.split("_")[0]], priors, x, u, lsp=phi)
-        a = npf.twin_amplitude(out["v5"], truth)
-        tw = npf.twin(stars["v5"], centred_rows(lc)[4], truth, a, priors.q_range, rng)
-        out["twin"] = npf.profile(tw, priors, x, u)
+        a = np.nan
+        if "twin" in run_arms:
+            a = npf.twin_amplitude(out["v5"], truth)
+            tw = npf.twin(stars["v5"], centred_rows(lc)[4], truth, a, priors.q_range, rng)
+            out["twin"] = npf.profile(tw, priors, x, u)
         rows.append({"source_id": sid, "truth": truth, "G": float(src.G), "bp_rp": float(src.bp_rp),
                      "bin": b, "g_range": g_range, "outside_bins": outside, "twin_amplitude": a,
                      "lsp": None if lsp[sid] is None else np.asarray(lsp[sid]).tolist(), "out": out,

@@ -1,6 +1,7 @@
 """The one noise model's θ by G bin (``star_inference.noise_table``) and the stage's use of it."""
 import json
 
+import numpy as np
 import pytest
 
 from gaia_asteroseismology.star_inference.instrument_model import InstrumentModel
@@ -66,3 +67,37 @@ def test_the_stage_needs_both_options_and_sets_theta_and_drift(tmp_path):
     inst = task.with_noise(InstrumentModel(), 10.9, (t, curve))
     assert inst.noise_theta == {"s": 1} and inst.drift is curve
     assert task.with_noise(InstrumentModel(), 10.9, None).noise_theta is None
+
+
+def _arm_files(d, arm, bins):
+    for b, g, theta in bins:
+        (d / f"star_fit_{b:04d}_{arm}.json").write_text(json.dumps({"bin": b, "g_range": g, "fit": {"theta": theta}}))
+
+
+def test_an_arm_s_files_are_read_apart_from_the_plain_fit_s(tmp_path):
+    d = _stage(tmp_path, "v5", [(0, (9.5, 10.8), 0)])
+    _arm_files(d, "colour", [(0, (9.5, 10.8), {"s": 7, "kappa_w": 1e-3, "slope_w": 1.0})])
+    _arm_files(d, "visit", [(0, (9.5, 10.8), {"s": 8})])
+    assert NoiseTable.from_runs([d]).for_star(10.0) == {"s": 0}
+    assert NoiseTable.from_runs(f"{d}:colour").for_star(10.0, 1.4)["s"] == 7
+    with pytest.raises(FileNotFoundError):
+        NoiseTable.from_runs(f"{d}:psi")
+
+
+def test_the_colour_arm_s_slope_scales_kappa_w_by_the_star_s_colour(tmp_path):
+    d = _stage(tmp_path, "v5", [(0, (9.5, 10.8), 0)])
+    _arm_files(d, "colour", [(0, (9.5, 10.8), {"kappa_w": 1e-3, "slope_w": 2.0})])
+    t = NoiseTable.from_runs(f"{d}:colour")
+    assert t.for_star(10.0, 1.0) == {"kappa_w": 1e-3}                    # at the reference colour, κ_W itself
+    assert t.for_star(10.0, 2.0)["kappa_w"] == pytest.approx(2e-3)        # γ^(c − c₀)
+    assert t.for_star(10.0, 0.5)["kappa_w"] == pytest.approx(1e-3 / np.sqrt(2))
+    with pytest.raises(ValueError, match="BP − RP"):
+        t.for_star(10.0)
+    assert "slope_w" in t.theta[0]                                        # the table keeps γ; the star's θ folds it
+
+
+def test_theta_with_a_term_the_stage_lacks_is_refused(tmp_path):
+    d = _stage(tmp_path, "v5", [(0, (9.5, 10.8), 0)])
+    _arm_files(d, "visit", [(0, (9.5, 10.8), {"s": 1, "kappa_v": 3e-4})])
+    with pytest.raises(ValueError, match="kappa_v"):
+        NoiseTable.from_runs(f"{d}:visit")

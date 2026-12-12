@@ -185,7 +185,7 @@ def draw_tokens(challenge, with_file: bool = False):
     jitter = jitter_by_source(challenge.truth)
     table = getattr(challenge, "noise_table", None)
     stars = [tokens(lc, src, theta[int(src.source_id)], jitter.get(int(src.source_id), 0.0),
-                    instrument=None if table is None else InstrumentModel(noise_theta=table.for_star(src.G)))
+                    instrument=None if table is None else InstrumentModel(noise_theta=table.for_star(src.G, src.bp_rp)))
              for lc, src in zip(lcf.lightcurves, lcf.sources, strict=True)]
     return (stars, lcf) if with_file else stars
 

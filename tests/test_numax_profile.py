@@ -1,4 +1,4 @@
-"""The profile along ν_max (``star_inference.numax_profile``, ``tasks.numax_profile``; study 132): the lattice, the twin's refusal, the θ of a star's G bin, the LSP's mean, the study's run."""
+"""The profile along ν_max (``star_inference.numax_profile``, ``tasks.numax_profile``; study 132): the lattice, the twin's refusal, the θ of a star's G bin, the LSP's mean, the study's runs, the arms' refusals."""
 import importlib.util
 from pathlib import Path
 
@@ -58,3 +58,31 @@ def test_the_study_s_run_is_one_gpu_stage_of_seven_stars_a_task():
     assert s.resources["gres"] == "gpu:1" and s.resources["cpus_per_task"] == 1
     assert len(s.config["source_ids"].split(",")) == len(s.config["truths"].split(",")) == 14
     assert s.config["stage_file"].endswith("merge/stars.h5")
+
+
+def test_v1_is_two_gpu_stages_one_per_noise_table_three_arms(monkeypatch):
+    spec = importlib.util.spec_from_file_location("s132", ROOT / "studies" / "132_numax_profile.py")
+    m = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(m)
+    stars = {"source_id": np.arange(14), "numax": np.linspace(0.5, 18, 14)}
+    monkeypatch.setenv("STUDY132_RUN", "v1")
+    run = m.run(stars=stars)
+    assert run.name == "numax-profile-v1"
+    assert [s.name for s in run.stages] == ["profile-v3", "profile-colour"]
+    for s in run.stages:
+        assert s.count == 2 and s.config["arms"] == "v5,v5_lsp,twin"
+        assert s.resources["gres"] == "gpu:1" and s.resources["cpus_per_task"] == 1 and s.resources["time"] == "01:00:00"
+    assert run.stages[0].config["noise_table"].endswith("-r1/star-fit")
+    assert run.stages[1].config["noise_table"].endswith("star-fit:colour")
+    monkeypatch.setenv("STUDY132_RUN", "v9")
+    with pytest.raises(ValueError, match="v0 or v1"):
+        m.run(stars=stars)
+
+
+def test_the_task_refuses_unknown_arms_and_a_twin_without_v5():
+    common = {"lightcurves": "l", "source_ids": "1", "truths": "1", "instrument": "i", "drift": "d", "noise_table": "n",
+              "stage_file": "s"}
+    with pytest.raises(ValueError, match="comma list"):
+        task.numax_profile(None, arms="v5,v6", **common)
+    with pytest.raises(ValueError, match="needs v5"):
+        task.numax_profile(None, arms="twin", **common)

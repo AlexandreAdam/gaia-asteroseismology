@@ -1834,6 +1834,10 @@ design document. Every remedy counts only if its rows of study 07 return to the 
         task `numax-profile`): 14 of the calibration run's stars, five arms (giants-v1, v5, each with the LSP at φ̄, and a twin
         at the catalogue's ν_max), the go/no-go in the study docstring; 1 GPU job, worst 4 GPU-h. Found on the way: 9 % of the
         cleaned giants carry a transit twice (runbook); **decided 2026-12-11**: the reader keeps the smaller error (rule 6).
+        **Read 2026-12-11**: a plateau above 3 µHz for stars and twins alike; the twins unbiased (median 0.00 dex), the
+        stars low (−0.71). **v1 planned 2026-12-11** (your words: "Yes, plan it"): `numax-profile-v1`, the same stars on
+        v3's θ and on v5's colour arm (κ_W by BP − RP), to submit after v5's read; go if the stars' median moves to
+        within 0.2 dex of the twins'.
       - [ ] (5) **The grid's budget**: 242 of 244 grid-pilot stars stopped at 30 min and none settled. On ~10 pilot
         stars with the current noise (one timed on the laptop first, then a small cluster check), the grid run to
         settling: the time it needs, and how far ν_max's posterior at 30 min is from the settled one. Sets the
@@ -2438,6 +2442,7 @@ The *Forward constraints* section of [design/M1_core_objects.md](design/M1_core_
 | 2026-12-11 | T1.35 (2) (c), (e′): **v3 adopted as the one noise model in the stage** (your words: "Adopt v3, plan v4"): `star_inference.noise_table` (θ by G bin from the per-star fit's runs, the drift checked), `star-stage --noise-table --noise-drift`, `numax-profile` on the table; the saturation column and the r > 3 cut in `evidence_pipeline.star_data` (`object_nuisance`); `dr4_inputs.NOISE["star-v3"]` CURRENT; model book B3. v4 (`dr4-noise-v5-star-v4`, 6f8b4d0) submitted, jobs 7665977–81. |
 | 2026-12-11 | T1.35 (2) (f): **the stream and the ladder plant the one noise model** (your words: "Yes, start (f)"): `instrument_kernel.draw_noise`, `ChallengeConfig.noise_table` and preset `calibrated_v5`, `rehearsal-survey --noise-table`, `train-posterior --noise-table`, `star-stage --noise-drift none`; model book B9. |
 | 2026-12-11 | T1.35: **v4 and the νmax profile read; v5 of the per-star fit built** (your words: "Yes add a colour arm, and add two sections describing these results in details"): v4 a no-go (K_sat's memory at a bound, var z at 0.3–3 d unchanged), v3 stays; the weeks term measured from the pairs (wkt01) and by colour (wkt02: κ_W +13–45 % red over blue at G 11.25–13, flat above 13); study 132's read (nmp01–02: above 3 µHz the likelihood is flat below the truth, twins too); DR4 book sections; `noise_star_fit` v5 (visit, day, ψ, colour arms; ψ split held out), `noise-v5-star-fit --arms --scan-law --start-arm`, study 124 `noise-v5-star-v5` planned offline (2 genx jobs, 60 tasks). |
+| 2026-12-11 | T1.35 (4): **the ν_max profile v1 planned** (your words: "Yes, plan it"): `numax-profile-v1` (study 132, `STUDY132_RUN=v1`), v0's 14 stars on v3's θ and on v5's colour arm, arms v5, v5 + LSP, twin; 2 GPU jobs, worst 4 GPU-h; to submit after v5's read. `NoiseTable` reads one arm (`DIR:ARM`), folds the colour slope into κ_W per star (`for_star(G, colour)`; stage, stream, challenge pass BP − RP) and refuses θ with terms the stage lacks; the profile task takes `--arms`. The v5 fit's submission recorded in the runbook. |
 
 ## Parking lot
 Ideas not yet scheduled:

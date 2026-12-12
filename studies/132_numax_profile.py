@@ -54,10 +54,39 @@ arms of 960 cells at ~44 ms a cell (study 47) is ~4 min plus compilation, so ~45
 Ceph: 2 npz of ~3 MB. Needs on ceph: the calibration run's ``pilot/pilot.h5`` and ``merge/stars.h5``, giants-v1's
 instrument, ``dr4-quiet-refit-v2/unflagged``'s drift and ``dr4-noise-v5-star-v2/star-fit/``.
 
+**The read of v0 (2026-12-11):** above 3 µHz the likelihood is a plateau a decade wide, for the stars and their
+twins alike: the twins peak at the catalogue on average (median 0.00 dex) but within 0.1 dex for only 5 of 12, so
+Gaia's sampling alone leaves ν_max there weakly bound. The stars under v5 lean low (median −0.71 dex), the LSP held or
+not: the star's light curve holds something its twin, drawn under the same θ, does not. v0's θ was the per-star fit
+v2's, with one κ_W for all colours, and the weeks term is 13–45 % larger in the reddest third at G 11.25–13 (v4's
+colour thirds); slow noise the model lacks reads as power at low ν_c.
+
+**v1 (``numax-profile-v1``, ``STUDY132_RUN=v1``): the same 14 stars on the adopted noise.** Two stages, the arms
+v5, v5 with the LSP, and the twin (the old noise is v0's, unchanged):
+- ``profile-v3``: θ from the per-star fit v3 (``dr4-noise-v5-star-v3`` with bins 6 and 9 from ``-r1``), adopted
+  2026-12-11;
+- ``profile-colour``: θ from the per-star fit v5's colour arm (``dr4-noise-v5-star-v5/star-fit:colour``), κ_W at each
+  star's BP − RP (κ_W γ^{c − 1}; the quiet stars reach BP − RP 1.8, three of the 14 are redder, by up to 0.25 mag).
+
+Go/no-go, fixed before the data, on the 12 stars above 3 µHz:
+1. The bias is the noise's if the stars' median offset moves from −0.71 dex to within 0.2 dex of the twins' in either
+   stage; the colour's if only ``profile-colour`` moves it.
+2. If neither moves it (median below −0.5 dex in both), the slow excess is not the weeks term's colour, and the
+   decision on ν_max above 3 µHz (T1 limited, or a prior) is taken on v0's plateau.
+3. The widths: the 2-nat sets are expected to stay a decade wide (the twins'); a stage that narrows the stars' sets
+   to under 0.3 dex for ≥ 6 of 12 would mean the noise also hid information, and is read star by star.
+4. The controls (0.3–1 µHz) peak within 0.1 dex in both stages, or the set-up is wrong.
+
+**v1's run:** 2 GPU jobs (one a stage), each 2 tasks of 7 stars, 1 A100 and 1 CPU, 32 GB, 1 h each (v0's five arms
+took 51–53 min a task; three arms ~35 min). Worst 4 GPU-hours. Ceph: 4 npz of ~2 MB. Needs on ceph v0's inputs and
+``dr4-noise-v5-star-v3{,-r1}/star-fit/`` and ``dr4-noise-v5-star-v5/star-fit/`` (its colour arm's files).
+
 Usage:
 
     gaia-seismo-jobs plan studies/132_numax_profile.py --machine rusty
     gaia-seismo-jobs submit numax-profile-v0 --context --resources
+    STUDY132_RUN=v1 gaia-seismo-jobs plan studies/132_numax_profile.py --machine rusty
+    gaia-seismo-jobs submit numax-profile-v1 --context --resources
     python studies/132_numax_profile.py --stars    # the chosen stars
     python studies/132_numax_profile.py --read     # the read: nmp01-02, numbers nmp (after fetch)
 
@@ -95,6 +124,11 @@ PER_TASK = 7
 LATTICE = {"nu_lo": 0.05, "nu_hi": 40.0, "n_x": 120, "n_u": 8}
 RESOURCES = {"partition": "gpu", "constraint": "a100-80gb", "gres": "gpu:1", "cpus_per_task": 1, "mem": "32G",
              "time": "02:00:00", "environment": {"XLA_PYTHON_CLIENT_PREALLOCATE": "false"}}
+NAME_V1 = "numax-profile-v1"
+V1_TABLES = {"profile-v3": "dr4-noise-v5-star-v3/star-fit,dr4-noise-v5-star-v3-r1/star-fit",
+             "profile-colour": "dr4-noise-v5-star-v5/star-fit:colour"}
+V1_ARMS = "v5,v5_lsp,twin"
+V1_TIME = "01:00:00"
 
 
 def candidates() -> dict:
@@ -129,7 +163,12 @@ def choose(c: dict | None = None, seed: int = SEED) -> dict:
 
 
 def run(local: bool = False, stars: dict | None = None):
-    """The profiles (module docstring)."""
+    """The profiles (module docstring); with ``STUDY132_RUN=v1``, v1's (``run_v1``)."""
+    import os
+    if os.environ.get("STUDY132_RUN") == "v1":
+        return run_v1(local, stars)
+    if os.environ.get("STUDY132_RUN", "") not in ("", "v0"):
+        raise ValueError(f"STUDY132_RUN={os.environ['STUDY132_RUN']!r}: v0 or v1")
     from gaia_asteroseismology.tasks import Run, Stage
     s = choose() if stars is None else stars
     n = len(s["source_id"])
@@ -142,17 +181,32 @@ def run(local: bool = False, stars: dict | None = None):
                description="Study 132: the likelihood along ν_max on 14 Kepler/TESS giants, two noises, LSP, twins")
 
 
+def run_v1(local: bool = False, stars: dict | None = None):
+    """v1: the same stars under v3's θ and v5's colour arm's, three arms (module docstring)."""
+    from gaia_asteroseismology.tasks import Run, Stage
+    s = choose() if stars is None else stars
+    base = {"lightcurves": LIGHTCURVES, "stage_file": STAGE, "instrument": INSTRUMENT, "drift": DRIFT,
+            "prior": "t1-dr4", "per_task": PER_TASK, **LATTICE, "arms": V1_ARMS,
+            "source_ids": ",".join(str(int(x)) for x in s["source_id"]),
+            "truths": ",".join(f"{float(x):.4f}" for x in s["numax"])}
+    count = -(-len(s["source_id"]) // PER_TASK)
+    res = {} if local else {**RESOURCES, "time": V1_TIME}
+    stages = tuple(Stage(name, "numax-profile", {**base, "noise_table": table}, count=count, resources=res)
+                   for name, table in V1_TABLES.items())
+    return Run(NAME_V1, stages, description="Study 132 v1: the likelihood along ν_max on v3's noise and v5's colour arm")
+
+
 ARMS = ("old", "old_lsp", "v5", "v5_lsp", "twin")
 FLAT = 2.0            # nat: the profile's set within this of its maximum
 
 
-def profiles() -> dict:
-    """The fetched profiles (``profile/``), the two tasks' stars together, ordered by catalogue ν_max: ``nu`` the
+def profiles(name: str = NAME, stage: str = "profile") -> dict:
+    """The fetched profiles (run ``name``'s ``stage``), the two tasks' stars together, ordered by catalogue ν_max: ``nu`` the
     lattice [µHz], ``truth`` [µHz], ``G``, and per arm Δ(ν) = log L(ν) − log L₀ (stars × lattice)."""
     from gaia_asteroseismology.conventions import per_day_to_microhertz
-    files = sorted((support.DATA / "runs" / NAME / "profile").glob("profile_*.npz"))
+    files = sorted((support.DATA / "runs" / name / stage).glob("profile_*.npz"))
     if not files:
-        raise FileNotFoundError(f"{NAME}/profile/ not fetched")
+        raise FileNotFoundError(f"{name}/{stage}/ not fetched")
     fs = [dict(np.load(f, allow_pickle=False)) for f in files]
     cat = {k: np.concatenate([f[k] for f in fs]) for k in ("source_id", "truth", "G", "bp_rp")}
     out = {"nu": per_day_to_microhertz(10 ** fs[0]["x"]), "source_id": cat["source_id"],

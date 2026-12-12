@@ -158,13 +158,14 @@ def one_noise_model(ctx, noise_table: str, noise_drift: str):
     return table, curve
 
 
-def with_noise(inst, G: float, noise):
-    """``inst`` with the one noise model at G's bin (``one_noise_model``'s pair), or unchanged without one."""
+def with_noise(inst, G: float, noise, colour: float | None = None):
+    """``inst`` with the one noise model at G's bin and the star's BP − RP ``colour`` (``one_noise_model``'s pair),
+    or unchanged without one."""
     if noise is None:
         return inst
     import dataclasses
     table, curve = noise
-    return dataclasses.replace(inst, noise_theta=table.for_star(G), drift=curve)
+    return dataclasses.replace(inst, noise_theta=table.for_star(G, colour), drift=curve)
 
 
 def stage_tokens(lc, src, inst, thermometer: dict | None = None):
@@ -272,7 +273,7 @@ def npe_is_stars(model, unit, *, fitted, priors, box, key, is_draws: int, head_d
         sid, inst = int(src.source_id), None
         try:
             inst = with_noise(fitted.instrument_for(sid, src.G, src.bp_rp, base) if fitted is not None else base,
-                              src.G, noise)
+                              src.G, noise, src.bp_rp)
             star = star_data(lc, src, instrument=inst, bands=("G",), blend=star_blend(src, thermometer, blend_prior))
             if len(star.y) < ss.MIN_ROWS:
                 results[j] = ss.StarResult(sid, "short", {"seconds": 0.0})
@@ -543,7 +544,7 @@ def star_stage(ctx, lightcurves: str = "", instrument: str = "", method: str = "
             sid, inst = int(src.source_id), None
             try:                                       # the instrument too: a star it cannot serve fails alone (D3)
                 inst = with_noise(fitted.instrument_for(sid, src.G, src.bp_rp, base) if fitted is not None else base,
-                                  src.G, noise)
+                                  src.G, noise, src.bp_rp)
                 star = star_data(lc, src, instrument=inst, bands=("G",), blend=star_blend(src, thermo, blend_prior))
                 results = [ss.analyse(star, sid, method=method, priors=priors, lsp=not no_lsp, lsp_points=lsp_points,
                                       lsp_bands=lsp_bands, lsp_merge=lsp_merge, max_cells=max_cells,

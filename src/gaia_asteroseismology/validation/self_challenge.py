@@ -382,7 +382,7 @@ def draw_challenge(config: ChallengeConfig, rng) -> Challenge:
                               error_row_scatter=config.error_row_scatter)
         rows = dict(data.rows)
         if config.noise_table is not None:                  # the one noise model, at the rows' errors and fields
-            extra.update(plant_one_noise_model(rows, config.noise_table, g_mag[j], rng))
+            extra.update(plant_one_noise_model(rows, config.noise_table, g_mag[j], rng, colour=src.bp_rp))
         band = rows["band"].astype(np.int64)
         f_ref = 10 ** (-0.4 * (g_mag[j] + np.asarray(offsets)[band]
                                - GAIA_DR3.zero_point(band)))
@@ -451,15 +451,15 @@ class _Silent:
 SILENT = _Silent()
 
 
-def plant_one_noise_model(rows: dict, table, G: float, rng) -> dict:
+def plant_one_noise_model(rows: dict, table, G: float, rng, colour: float | None = None) -> dict:
     """Add one star's noise from the one noise model to its rows (relative flux, G only; in place): θ of its G bin
-    (``table.for_star``) at the rows' times, errors and fields (``instrument_kernel.draw_noise``). Returns the truth's
+    and BP − RP ``colour`` (``table.for_star``) at the rows' times, errors and fields (``instrument_kernel.draw_noise``). Returns the truth's
     columns: λ and the bin."""
     from ..star_inference.instrument_kernel import draw_noise
     if np.any(np.asarray(rows["band"]) != 0):
         raise ValueError("the one noise model is G's: rows of another band")
     b, _ = table.bin_of(float(G))
-    noise, lam = draw_noise(table.theta[b], rows["time"], rows["error"], rows["fov"], rng)
+    noise, lam = draw_noise(table.for_star(G, colour), rows["time"], rows["error"], rows["fov"], rng)
     rows["value"] = np.asarray(rows["value"], float) + noise
     return {"noise_lambda": lam, "noise_bin": b}
 
