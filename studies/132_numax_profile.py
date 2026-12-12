@@ -59,7 +59,7 @@ Usage:
     gaia-seismo-jobs plan studies/132_numax_profile.py --machine rusty
     gaia-seismo-jobs submit numax-profile-v0 --context --resources
     python studies/132_numax_profile.py --stars    # the chosen stars
-    (the read, against the go/no-go above, is written once profile/ is fetched)
+    python studies/132_numax_profile.py --read     # the read: nmp01-02, numbers nmp (after fetch)
 
 Reference: the DR4 book (notes/dr4_book), "Along the branch"; the model and the code (notes/model), Chapter B11,
 "The adaptive grid"; PLAN T1.35 (4).
@@ -142,11 +142,130 @@ def run(local: bool = False, stars: dict | None = None):
                description="Study 132: the likelihood along ν_max on 14 Kepler/TESS giants, two noises, LSP, twins")
 
 
+ARMS = ("old", "old_lsp", "v5", "v5_lsp", "twin")
+FLAT = 2.0            # nat: the profile's set within this of its maximum
+
+
+def profiles() -> dict:
+    """The fetched profiles (``profile/``), the two tasks' stars together, ordered by catalogue ν_max: ``nu`` the
+    lattice [µHz], ``truth`` [µHz], ``G``, and per arm Δ(ν) = log L(ν) − log L₀ (stars × lattice)."""
+    from gaia_asteroseismology.conventions import per_day_to_microhertz
+    files = sorted((support.DATA / "runs" / NAME / "profile").glob("profile_*.npz"))
+    if not files:
+        raise FileNotFoundError(f"{NAME}/profile/ not fetched")
+    fs = [dict(np.load(f, allow_pickle=False)) for f in files]
+    cat = {k: np.concatenate([f[k] for f in fs]) for k in ("source_id", "truth", "G", "bp_rp")}
+    out = {"nu": per_day_to_microhertz(10 ** fs[0]["x"]), "source_id": cat["source_id"],
+           "truth": per_day_to_microhertz(cat["truth"]), "G": cat["G"], "bp_rp": cat["bp_rp"]}
+    for a in ARMS:
+        out[a] = np.concatenate([f[f"{a}_profile"] - f[f"{a}_log_l0"][:, None] for f in fs])
+    o = np.argsort(out["truth"])
+    return {k: (v[o] if k != "nu" else v) for k, v in out.items()}
+
+
+def summary(P: dict, arm: str) -> list:
+    """Per star under one arm: the peak [µHz], Δ at the catalogue's ν_max, the maximum's height above it, the set within
+    ``FLAT`` nat of the maximum [µHz], and Δ's best below half the catalogue's value less Δ at it."""
+    lx = np.log10(P["nu"])
+    rows = []
+    for D, tr in zip(P[arm], P["truth"], strict=True):
+        k = int(np.nanargmax(D))
+        at = float(np.interp(np.log10(tr), lx, D))
+        near = P["nu"][D >= D[k] - FLAT]
+        rows.append({"peak": float(P["nu"][k]), "at_truth": at, "gap": float(D[k] - at),
+                     "lo": float(near.min()), "hi": float(near.max()),
+                     "low_excess": float(np.nanmax(D[P["nu"] < tr / 2]) - at)})
+    return rows
+
+
+def read(write: bool = True) -> dict:
+    """The profiles against the go/no-go (module docstring), the DR4 book's section "The likelihood along ν_max"
+    (Alexandre, 2026-12-11: "I do want to see the likelihood"). nmp01: each star's Δ(ν) under v5, the giants-v1 noise
+    and its twin, each relative to its own maximum. nmp02: per star, the set within 2 nat of the maximum against the
+    catalogue's ν_max. Numbers ``nmp``."""
+    import matplotlib.pyplot as plt
+    import plot_style as ps
+    P = profiles()
+    S = {a: summary(P, a) for a in ARMS}
+    n = len(P["truth"])
+    above = [i for i in range(n) if P["truth"][i] > 3.0]
+    ctrl = [i for i in range(n) if P["truth"][i] < 1.0]
+    show = (("v5", "the star, v5", "k", 2.0, "-"), ("old", "the star, giants-v1", ps.COLOURS[1], 1.2, "--"),
+            ("twin", "its twin", ps.COLOURS[3], 2.0, "-"))
+    if write:
+        with ps.style():
+            fig, axes = plt.subplots(4, 4, figsize=(ps.WIDTH, ps.WIDTH * 1.05), sharex=True, sharey=True)
+            for ax, i in zip(axes.flat, range(n)):
+                for arm, lab, c, lw, ls in show:
+                    ax.plot(P["nu"], P[arm][i] - np.nanmax(P[arm][i]), color=c, lw=lw, ls=ls, label=lab)
+                ax.axvline(P["truth"][i], color=ps.COLOURS[0], lw=1.5)
+                ax.axhline(-FLAT, color="0.6", lw=0.8, ls=":")
+                ax.set_xscale("log")
+                ax.set_ylim(-15, 1)
+                ax.text(0.04, 0.06, f"{P['truth'][i]:.1f}\\,µHz", transform=ax.transAxes, fontsize=9)
+            for ax in axes.flat[n:]:
+                ax.axis("off")
+            axes.flat[-1].legend(*axes.flat[0].get_legend_handles_labels(), frameon=False, loc="center", fontsize=9)
+            for ax in axes[-1]:
+                ax.set_xlabel("$\\nu_{\\max}$ [µHz]")
+            for ax in axes[:, 0]:
+                ax.set_ylabel("$\\Delta\\log L$ [nat]")
+            fig.tight_layout()
+            ps.save(fig, "nmp01_profiles.pdf", write)
+
+            fig, ax = plt.subplots(figsize=(ps.WIDTH * 0.75, 4.2))
+            for j, i in enumerate(range(n)):
+                for arm, c, dy in (("v5", "k", 0.15), ("twin", ps.COLOURS[3], -0.15)):
+                    s = S[arm][i]
+                    ax.plot([s["lo"], s["hi"]], [j + dy] * 2, color=c, lw=3, solid_capstyle="butt",
+                            label=("the star, v5" if arm == "v5" else "its twin") if j == 0 else None)
+                    ax.plot(s["peak"], j + dy, "o", color=c, ms=4)
+                ax.plot(P["truth"][i], j, "*", color=ps.COLOURS[0], ms=11,
+                        label="catalogue $\\nu_{\\max}$" if j == 0 else None)
+            ax.set_xscale("log")
+            ax.set_yticks(range(n), [f"{t:.1f}" for t in P["truth"]], fontsize=9)
+            ax.set(xlabel="$\\nu_{\\max}$ within 2 nat of the best [µHz]", ylabel="catalogue $\\nu_{\\max}$ [µHz]",
+                   xlim=(0.04, 50))
+            ax.legend(frameon=False, fontsize=9, loc="lower right")
+            fig.tight_layout()
+            ps.save(fig, "nmp02_flat_sets.pdf", write)
+
+    def count(arm, test):
+        return sum(test(S[arm][i], P["truth"][i]) for i in above)
+    nums = {"nmpStars": str(n), "nmpAbove": str(len(above)), "nmpFlat": f"{FLAT:g}"}
+    for arm, w in zip(ARMS, ("Old", "OldLsp", "Five", "FiveLsp", "Twin"), strict=True):
+        nums[f"nmp{w}Peak"] = str(count(arm, lambda s, t: abs(np.log10(s["peak"] / t)) < 0.1))
+        nums[f"nmp{w}Low"] = str(count(arm, lambda s, t: s["low_excess"] > 2))
+        nums[f"nmp{w}Weak"] = str(count(arm, lambda s, t: s["at_truth"] < 2))
+        nums[f"nmp{w}Ctrl"] = str(sum(abs(np.log10(S[arm][i]["peak"] / P["truth"][i])) < 0.1 for i in ctrl))
+        nums[f"nmp{w}Offset"] = f"{np.median([np.log10(S[arm][i]['peak'] / P['truth'][i]) for i in above]):+.2f}"
+    gaps = [S["v5"][i]["gap"] for i in above]
+    nums.update({"nmpGapLo": f"{min(gaps):.1f}", "nmpGapHi": f"{max(gaps):.1f}",
+                 "nmpGapMedian": f"{np.median(gaps):.1f}",
+                 "nmpAtLo": f"{min(S['v5'][i]['at_truth'] for i in above):.0f}",
+                 "nmpAtHi": f"{max(S['v5'][i]['at_truth'] for i in above):.0f}",
+                 "nmpReachLow": str(sum(S["v5"][i]["lo"] < P["truth"][i] / 5 for i in above)),
+                 "nmpTwinReachLow": str(sum(S["twin"][i]["lo"] < P["truth"][i] / 5 for i in above))})
+    for w, i in zip("ABCDEFGHIJKLMN", range(n), strict=False):
+        v, tw = S["v5"][i], S["twin"][i]
+        nums.update({f"nmp{w}Truth": f"{P['truth'][i]:.2f}", f"nmp{w}G": f"{P['G'][i]:.2f}",
+                     f"nmp{w}At": f"{v['at_truth']:.0f}", f"nmp{w}Gap": f"{v['gap']:.1f}",
+                     f"nmp{w}Set": f"{v['lo']:.2g}--{v['hi']:.3g}", f"nmp{w}TwinSet": f"{tw['lo']:.2g}--{tw['hi']:.3g}",
+                     f"nmp{w}TwinAt": f"{tw['at_truth']:.0f}"})
+    if write:
+        support.replace_numbers("nmp", nums)
+    return nums
+
+
 def main() -> None:
     p = argparse.ArgumentParser(description=__doc__.split("\n\n")[0], formatter_class=argparse.RawTextHelpFormatter)
     p.add_argument("--stars", action="store_true", help="print the chosen stars")
+    p.add_argument("--read", action="store_true", help="the read: figures nmp01-02 and numbers nmp (after fetch)")
     a = p.parse_args()
-    if a.stars:
+    if a.read:
+        for k, v in read().items():
+            print(k, v)
+    elif a.stars:
         s = choose()
         for i in range(len(s["source_id"])):
             print(f"{s['source_id'][i]}  {s['catalogue'][i]:6}  ν_max {s['numax'][i]:6.2f} µHz  G {s['G'][i]:.2f}")

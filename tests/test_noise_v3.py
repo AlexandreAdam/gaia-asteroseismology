@@ -972,3 +972,52 @@ def test_v5_star_v4_run(monkeypatch):
     assert st["star-fit-margin"].config["margin_band"] == "0.5,1.0"
     assert st["star-fit-margin"].config["bins"] == "0,1,2,3,4"
     validate_run(run)
+
+
+def test_v5_star_fit_task_arms(tmp_path, monkeypatch):
+    """v5: ``--arms a,b`` gives index i bin i // 2 and arm i mod 2 (its own file, its terms free); the inject stage
+    starts from the "all"-like arm's file through ``--start-arm``; the ψ arms refuse to run without a scan law."""
+    opts = _v5_small_bin(tmp_path, monkeypatch, n_star=60, n_ep=60)
+    with np.load(opts["epochs"]) as z:
+        arrays = dict(z)
+    arrays["bp_rp"] = np.random.default_rng(9).uniform(0.9, 1.4, arrays["y"].shape[0])
+    np.savez(opts["epochs"], **arrays)
+    out = tmp_path / "v5"
+    task.noise_v5_star_fit(TaskContext("v5", "star-fit", 0, 2, out), **opts, arms="visit,colour")
+    task.noise_v5_star_fit(TaskContext("v5", "star-fit", 1, 2, out), **opts, arms="visit,colour")
+    vis = json.loads((out / "star-fit" / "star_fit_0000_visit.json").read_text())
+    col = json.loads((out / "star-fit" / "star_fit_0000_colour.json").read_text())
+    assert vis["arm"] == "visit" and "kappa_v" in vis["fit"]["free"] and "slope_w" not in vis["fit"]["free"]
+    assert col["arm"] == "colour" and 0.2 <= col["fit"]["theta"]["slope_w"] <= 5.0
+    inj = tmp_path / "inj"
+    task.noise_v5_star_fit(TaskContext("i", "star-inject", 0, 1, inj), **opts, inject=True, arms="colour",
+                           start_run=str(out / "star-fit"), start_arm="colour")
+    res = json.loads((inj / "star-inject" / "star_inject_0000_colour.json").read_text())
+    assert res["start_file"].endswith("star_fit_0000_colour.json")
+    assert res["truth"]["slope_w"] == pytest.approx(col["fit"]["theta"]["slope_w"])
+    with pytest.raises(ValueError, match="scan-law"):
+        task.noise_v5_star_fit(TaskContext("x", "x", 0, 1, tmp_path / "x"), **opts, arms="psi")
+    with pytest.raises(ValueError, match="arms"):
+        task.noise_v5_star_fit(TaskContext("x", "x", 0, 1, tmp_path / "x"), **opts, arms="weeks")
+
+
+def test_v5_star_v5_run(monkeypatch):
+    """v5: 2 genx jobs of 1 core: star-fit (50: 10 bins × 5 arms) from v3's fits with the scan law; star-inject (10)
+    after it, from its "all" arm."""
+    from gaia_asteroseismology.tasks import validate_run
+    run = _s124(monkeypatch, "noise-v5-star-v5").run()
+    st = {s.name: s for s in run.stages}
+    assert run.name == "dr4-noise-v5-star-v5" and {k: s.count for k, s in st.items()} == {"star-fit": 50,
+                                                                                          "star-inject": 10}
+    for s in run.stages:
+        c = s.config
+        assert s.resources["partition"] == "genx" and s.resources["cpus_per_task"] == 1
+        assert c["scan_law"] == "dr4-mirror-late-v0/scan-law/scan_law.npz" and c["saturation_column"] is True
+        assert c["periods_run"] == "dr4-noise-v5-star-v3/periods,dr4-noise-v5-star-v3-r1/periods"
+        assert not c.get("sat_kernel")
+    assert st["star-fit"].config["arms"] == "visit,day,psi,colour,all"
+    assert st["star-fit"].config["start_run"] == "dr4-noise-v5-star-v3/star-fit,dr4-noise-v5-star-v3-r1/star-fit"
+    inj = st["star-inject"]
+    assert inj.depends_on == ("star-fit",) and inj.config["inject"] is True and inj.config["arms"] == "all"
+    assert inj.config["start_run"] == "dr4-noise-v5-star-v5/star-fit" and inj.config["start_arm"] == "all"
+    validate_run(run)

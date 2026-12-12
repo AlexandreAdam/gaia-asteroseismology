@@ -99,6 +99,7 @@ Usage:
     python studies/124_giants_white_noise.py noise-refit-v5-figures   # rvf01-rvf04: the refit v5, held out, every bin
     python studies/124_giants_white_noise.py noise-v5-star-figures    # vsf01-vsf04: v5 as each star's likelihood
     python studies/124_giants_white_noise.py noise-v5-star-v3-figures # vtr01-vtr02: v3 beside v2, what did it
+    python studies/124_giants_white_noise.py noise-v5-star-v4-figures # wkt01-02, vfo01: v4 read, the weeks term
     python studies/124_giants_white_noise.py noise-v5-star-v1-figures # vso01-vso04: v1, the read and ω̄ (after fetch)
     python studies/124_giants_white_noise.py noise-v1-scan-figures    # vsp01-vsp03: v1's noisier group against ψ
     python studies/124_giants_white_noise.py noise-v1-group-identity  # vsg01: the noisier group by the spectra's labels
@@ -291,6 +292,8 @@ def run(local: bool = False):
         return noise_v5_star_v3_r1_run(local)
     if os.environ.get("STUDY124_RUN") == "noise-v5-star-v4":
         return noise_v5_star_v4_run(local)
+    if os.environ.get("STUDY124_RUN") == "noise-v5-star-v5":
+        return noise_v5_star_v5_run(local)
     if os.environ.get("STUDY124_RUN") == "quiet-window":
         return quiet_window_run(local)
     if os.environ.get("STUDY124_RUN") == "quiet-labels":
@@ -2468,6 +2471,74 @@ def noise_v5_star_v4_run(local: bool = False):
                     "the weeks term in colour thirds, and the stars 0.5-1 mag above the main sequence")
 
 
+NOISE_V5_STAR_V5 = "dr4-noise-v5-star-v5"
+V5_ARMS = "visit,day,psi,colour,all"   # ``noise_star_fit.ARMS``: one task per G bin and arm
+V5_FIT_TIME = "01:00:00"      # laptop, 1 thread (2026-12-11): bin 3, "all", 1 318 + 1 353 stars, 92 s, 85 evaluations,
+                              # 2.3 GB; the largest bins ~3× the stars, rusty ~2.6× slower a pass: ≲ 15 min
+V5_SCAN_LAW = "dr4-mirror-late-v0/scan-law/scan_law.npz"
+
+
+def noise_v5_star_v5_run(local: bool = False):
+    """v5 of the per-star fit: terms on every epoch, from the epoch photometry alone (``NOISE_V5_STAR_V5``;
+    ``STUDY124_RUN=noise-v5-star-v5``; PLAN T1.35; Alexandre, 2026-12-11: "we'll try to have a model that works on the
+    epoch level photometry, so let's try to see if per visit random offset term. Also could a term that depends on psi
+    somehow work?", then "Yes add a colour arm"). v4 (``dr4-noise-v5-star-v4``) was a no-go: K_sat's memory went to a
+    bound, its gains were at G > 12.85 where nothing saturates, and var z at 0.3–3 d stayed 1.03–1.11 at G 10.8–12;
+    the excess at a day is not on the epochs the error ratio flags (the on-board gate has no flag). v4's colour thirds
+    found κ_W 13–45 % larger in the reddest third at G 11.25–13, flat above 13. On v3's stars, bins, cuts, periods and
+    saturation column, started at v3's star-fit (bins 6 and 9 from ``-r1``), no K_sat, each epoch's scan angle ψ from
+    DR4's commanded scan law (``V5_SCAN_LAW``), five arms per bin (``noise_star_fit`` v5):
+
+    * **visit**: one random offset per visit (epochs chained by gaps < 0.5 d), κ_v;
+    * **day**: (κ_d² + κ_df² 1[same field]) e^{−τ/ℓ_d}, ℓ_d in 0.05–10 d, on every epoch;
+    * **psi**: cos 2kψ, sin 2kψ (k = 1–3) per field with amplitudes of prior variance τ_ψ²;
+    * **colour**: κ_W(c) = κ_W γ^{c − 1}, one slope γ per bin;
+    * **all**: the four together.
+
+    ================  ======================  =================================================================
+    stage             task                    what it does
+    ================  ======================  =================================================================
+    star-fit          noise-v5-star-fit       each arm on half 0 (50 tasks: 10 bins × 5 arms), started at v3's
+                      --arms --scan-law       fit; half 1 judged: PIT, log L beside v3's θ, var z by lag with
+                                              the new terms' part, and the ψ split (pairs ≥ 60 d apart at
+                                              matched |Δψ| < 20° against crossed > 60°)
+    star-inject       the same, --inject      both halves redrawn under "all"'s fitted θ (after star-fit) at
+                      --arms all              the stars' own times, fields and ψ, the periods cut applied to the
+                                              draws; recovers κ_v, κ_d, κ_df, ℓ_d, τ_ψ, γ beside the rest
+    ================  ======================  =================================================================
+
+    2 genx jobs, 60 tasks of 1 core, 6 GB; time per task ``V5_FIT_TIME`` from the laptop's timing. On ceph ~60 JSON
+    files (~1.5 MB each with per-star values), no new epochs. Needs on ceph: v3's inputs, ``dr4-noise-v5-star-v3{,-r1}/
+    star-fit/`` and ``…/periods/``, and ``V5_SCAN_LAW``. Fetch ``star-fit/`` and ``star-inject/``.
+
+    **Go/no-go** (fixed before the data), per G bin, for the best arm by held-out log L: (1) held-out var z within
+    1 ± 0.1 in every lag bin, G 10.8–12 at 0.3–3 d included; (2) the PIT: KS below its 5 % critical value or 0.03;
+    (3) w under 5 %; (4) the injections recover every term within 2 sandwich errors (pull mean ~0, sd ~1), no new
+    term's memory at a bound. Go: that arm's terms join the noise table (``dr4_inputs``) and, being quasiseparable
+    (visit, day) or a few columns (ψ) or a per-star scale (colour), the stage's kernel and the stream's draws.
+    Read, no bar: (5) which arm takes the 0.3–3 d excess at G 10.8–12, and in "all" which of κ_v, κ_d, κ_df, τ_ψ carry it
+    (a visit offset alone cannot reach 0.3–3 d: a visit spans ≲ 6 h; a day term or ψ can); (6) the ψ split: matched
+    and crossed var z apart under v3 and together under the ψ arm → the instrument's path; (7) γ by G: one slope across
+    the gate's G and up to 13 → the instrument's colour calibration (then carried to the giants with sxg04's rise),
+    γ at G 11.25–13 only → read with the stars. Else, by what fails: every arm's var z still high at 0.3–3 d → the
+    excess is a property of the stars crossed on consecutive days (the scan law's nodes), to test by ecliptic latitude."""
+    from gaia_asteroseismology.tasks import Run, Stage
+    v3 = {st.name: st for st in noise_v5_star_v3_run(local).stages}
+    fit, inj = v3["star-fit"], v3["star-inject"]
+    runs = f"{NOISE_V5_STAR_V3},{NOISE_V5_STAR_V3_R1}"
+    common = {"periods_run": ",".join(f"{r}/periods" for r in runs.split(",")), "scan_law": V5_SCAN_LAW}
+    start = ",".join(f"{r}/star-fit" for r in runs.split(","))
+    res = fit.resources if local else {**fit.resources, "time": V5_FIT_TIME}
+    n_arms = len(V5_ARMS.split(","))
+    return Run(NOISE_V5_STAR_V5, (
+        Stage("star-fit", "noise-v5-star-fit", {**fit.config, **common, "start_run": start, "arms": V5_ARMS},
+              n_arms * fit.count, res),
+        Stage("star-inject", "noise-v5-star-fit",
+              {**inj.config, **common, "arms": "all", "start_run": f"{NOISE_V5_STAR_V5}/star-fit", "start_arm": "all"},
+              inj.count, res, ("star-fit",))),
+        description="Study 124: v5 of the per-star fit: visit, day, scan-angle and colour terms on every epoch")
+
+
 V3_ATTRIBUTION = support.DATA / "runs" / "noise-v3-attribution-local"   # the steps' held-out reads (laptop, seconds)
 V3_STEPS = (("v2", "v2", {}),
             ("periods", "periodic stars out", {"periods": True}),
@@ -2657,6 +2728,226 @@ def noise_v5_star_v3_figures(write: bool = True) -> dict:
                  "vtrRatioDroppedAll": num(sum(d["ratio_dropped"] for d in v3))})
     if write:
         support.replace_numbers("vtr", nums)
+    return nums
+
+
+WEEKS_EXCESS = support.DATA / "runs" / "weeks-excess-local"   # the slow excess by lag and colour (laptop, cached)
+
+
+def _v4_bin(b: int, stage: str = "star-fit", name: str = "star_fit", tag: str = "") -> dict:
+    return json.loads((support.DATA / "runs" / NOISE_V5_STAR_V4 / stage / f"{name}_{b:04d}{tag}.json").read_text())
+
+
+def weeks_excess(bins=range(10), recompute: bool = False, per_bin: int = 40) -> list:
+    """The slow part of the quiet stars' noise measured directly (DR4 book, "What the weeks term is"): for each held-out
+    star of v3's sample (its cuts, periods and columns; the stars v3 put in its outlier class, r_k ≥ ½, out), pairs of epochs by lag (``noise_parts.star_pairs_v3``,
+    ``per_bin`` a lag bin), the window's and saturation's parts taken out, and each pair's d² less its variance under
+    v3's θ without the slow terms (κ_W = D = 0): the excess E(τ) = ⟨d² − V_fast⟩, which a white noise would keep at 0 and
+    the weeks term and the drift make 2κ_W²(1 − e^{−τ/ℓ_W}) + 2Dτ. By BP − RP third (v4's colour stage's edges), with
+    the stars' bootstrap error. Laptop, ~1 min a bin; cached in ``WEEKS_EXCESS``."""
+    from types import SimpleNamespace
+
+    from gaia_asteroseismology.star_inference import noise_parts as npt
+    from gaia_asteroseismology.star_inference import noise_star_fit as nsf
+    cfg = next(st.config for st in noise_v5_star_v3_run().stages if st.name == "star-fit")
+    edges = [float(v) for v in cfg["g_edges"].split(",")]
+    ctx = SimpleNamespace(output_root=str(support.DATA / "runs" / "x"))
+    L = np.asarray(npt.LAG_EDGES)
+    out = []
+    for b in bins:
+        path = WEEKS_EXCESS / f"bin_{b:04d}.json"
+        if path.exists() and not recompute:
+            out.append(json.loads(path.read_text()))
+            continue
+        v3 = _v3_bin(b)
+        theta = v3["fit"]["theta"]
+        fast = {**theta, "kappa_w": 0.0, "drift": 0.0}
+        cedges = _v4_bin(b, "star-fit-colour", tag="_colour0")["colour_edges"]
+        run = NOISE_V5_STAR_V3_R1 if str(b) in V3_R1_BINS.split(",") else NOISE_V5_STAR_V3
+        halves = nv3_cut._quiet_stars(ctx, cfg["epochs"], cfg["flags"], cfg["sources"], cfg["instrument"],
+                                      edges[b], edges[b + 1], nv3_cut.MAX_COLOUR, nv3_cut.MIN_COLOUR,
+                                      nv3_cut.EVOLVED_MARGIN, nv3_cut.HELD_OUT, 4000, cfg["windows"], 30,
+                                      cfg["labels"], cfg["max_teff"], True, True, V3_MAX_RATIO,
+                                      f"{run}/periods/periods_{b:04d}.npz", {})
+        rng = np.random.default_rng(b)
+        outlier = {int(i) for i, r in zip(v3["source_id"], v3["star_r"], strict=True) if r >= 0.5}
+        n_all = len(halves[1])
+        halves[1] = [s for s in halves[1] if s["source_id"] not in outlier]   # the outlier class out, as v3's pairs
+        third = np.digitize([s["bp_rp"] for s in halves[1]], cedges)
+        sums = np.zeros((len(halves[1]), len(L) - 1))
+        counts = np.zeros_like(sums)
+        for k, s in enumerate(halves[1]):
+            P = npt.star_pairs_v3(np.asarray(s["t"]), nsf._columns_corrected(s), np.asarray(s["sigma"]), rng,
+                                  per_bin=per_bin, fov=np.asarray(s["fov"]))
+            ex = P["d"] ** 2 - npt.pair_variance(fast, P)
+            lb = np.digitize(P["lag"], L) - 1
+            ok = (lb >= 0) & (lb < len(L) - 1)
+            np.add.at(sums[k], lb[ok], ex[ok])
+            np.add.at(counts[k], lb[ok], 1)
+        row = {"bin": b, "g_range": edges[b:b + 2], "colour_edges": cedges, "lag_edges": L.tolist(),
+               "outliers_out": n_all - len(halves[1]),
+               "theta": {k: theta[k] for k in ("kappa_w", "ell_w", "drift")}, "thirds": []}
+        for c in range(4):                      # 0–2 the thirds, 3 every star
+            sel = np.ones(third.size, bool) if c == 3 else third == c
+            S, N = sums[sel], counts[sel]
+            mean = S.sum(0) / np.maximum(N.sum(0), 1)
+            boot = []
+            for _ in range(200):
+                i = rng.integers(0, sel.sum(), sel.sum())
+                boot.append(S[i].sum(0) / np.maximum(N[i].sum(0), 1))
+            row["thirds"].append({"stars": int(sel.sum()), "excess": mean.tolist(),
+                                  "error": np.std(boot, axis=0).tolist(), "pairs": N.sum(0).astype(int).tolist()})
+        WEEKS_EXCESS.mkdir(parents=True, exist_ok=True)
+        path.write_text(json.dumps(row))
+        out.append(row)
+    return out
+
+
+WEEKS_PANELS = (0, 3, 5, 6, 7, 9)     # G bins shown in wkt01
+
+
+def noise_v5_star_v4_figures(write: bool = True) -> dict:
+    """The per-star fit v4 read, and the weeks term from first principles (DR4 book, "The per-star fit v4, and what the
+    weeks term is"; Alexandre, 2026-12-11: "add two sections describing these results in detail … for the weeks term I
+    am somewhat confused about this colour dependence … I still don't understand why this term even exists"). wkt01:
+    the slow excess measured from the held-out pairs (``weeks_excess``), by lag, in BP − RP thirds, for six G bins, with
+    v3's weeks term and drift. wkt02: κ_W and ℓ_W by colour third against G (v4's colour stage), and the margin band's
+    thirds. vfo01: held-out var z by G and lag, v3 and v4. Numbers ``wkt`` and ``vfo``."""
+    import matplotlib.pyplot as plt
+
+    from gaia_asteroseismology.star_inference import noise_parts as npt
+    ex = weeks_excess()
+    v3 = [_v3_bin(b) for b in range(10)]
+    v4 = [_v4_bin(b) for b in range(10)]
+    col = [[_v4_bin(b, "star-fit-colour", tag=f"_colour{c}") for c in range(3)] for b in range(10)]
+    mar = [json.loads(p.read_text()) for p in sorted((support.DATA / "runs" / NOISE_V5_STAR_V4 / "star-fit-margin")
+                                                    .glob("star_fit_*.json"))]
+    L = np.asarray(npt.LAG_EDGES)
+    mid = np.sqrt(L[:-1] * L[1:])
+    labels = [f"{d['g_range'][0]:g}--{d['g_range'][1]:g}" for d in v3]
+    G = np.array([np.mean(d["g_range"]) for d in v3])
+    third_c = [ps.COLOURS[0], "0.45", ps.COLOURS[3]]
+    third_l = ["bluest third", "middle third", "reddest third"]
+
+    def vz(h):
+        return [None if v is None else float(v) for v in h["by_lag"]["lam_post"]["var_z"]]
+    keep = [k for k in range(len(L) - 1) if any(vz(d["held_out"])[k] is not None for d in v4)]
+
+    def lagtxt(x):
+        return f"{x * 24:g}\\,h" if x < 1 else f"{x:g}\\,d"
+    lag_labels = [f"{lagtxt(L[k])}--{lagtxt(L[k + 1])}" for k in keep]
+    if write:
+        with ps.style():
+            fig, axes = plt.subplots(2, 3, figsize=(ps.WIDTH, ps.WIDTH * 0.62), sharex=True)
+            tt = np.geomspace(0.05, 3000, 200)
+            for ax, b in zip(axes.flat, WEEKS_PANELS, strict=True):
+                r = ex[b]
+                for c in range(3):
+                    t = r["thirds"][c]
+                    y, e = 1e6 * np.array(t["excess"]), 1e6 * np.array(t["error"])
+                    ok = np.array(t["pairs"]) >= 200
+                    ax.errorbar(mid[ok] * (0.92 + 0.08 * c), y[ok], e[ok], color=third_c[c], marker="o", ms=3.5,
+                                lw=1.2, capsize=0, label=third_l[c])
+                th = r["theta"]
+                model = 2 * th["kappa_w"] ** 2 * (1 - np.exp(-tt / th["ell_w"])) + 2 * th["drift"] * tt
+                ax.plot(tt, 1e6 * model, color="k", lw=1.5, ls="--", label="v3's weeks term and drift")
+                ax.axhline(0, color="0.6", lw=0.8)
+                ax.set_xscale("log")
+                ax.set_title(f"$G$ {labels[b]}", fontsize=11)
+            for ax in axes[-1]:
+                ax.set_xlabel("time between epochs [d]")
+            for ax in axes[:, 0]:
+                ax.set_ylabel("excess variance [ppt$^2$]")
+            axes.flat[0].legend(frameon=False, fontsize=8, loc="upper left")
+            fig.tight_layout()
+            ps.save(fig, "wkt01_slow_excess_by_colour.pdf", write)
+
+            fig, axes = plt.subplots(1, 2, figsize=(ps.WIDTH, 3.4))
+            for c in range(3):
+                kw = [1e3 * col[b][c]["fit"]["values"]["kappa_w"] for b in range(10)]
+                kwe = [1e3 * (col[b][c]["fit"]["errors"]["kappa_w"] or 0) for b in range(10)]
+                lw_ = [col[b][c]["fit"]["values"]["ell_w"] for b in range(10)]
+                lwe = [col[b][c]["fit"]["errors"]["ell_w"] or 0 for b in range(10)]
+                axes[0].errorbar(G + 0.03 * (c - 1), kw, kwe, color=third_c[c], marker="o", ms=4, lw=1.5,
+                                 label=third_l[c])
+                axes[1].errorbar(G + 0.03 * (c - 1), lw_, lwe, color=third_c[c], marker="o", ms=4, lw=1.5)
+                mg = [np.mean(m["g_range"]) for m in mar]
+                axes[0].plot(mg, [1e3 * m["colour_third_fits"][c]["fit"]["values"]["kappa_w"] for m in mar],
+                             color=third_c[c], marker="s", mfc="none", ls=":", ms=5,
+                             label="0.5--1 mag above the main sequence" if c == 1 else None)
+            for ax in axes:
+                ax.axvline(13.0, color="0.6", lw=0.8, ls=":")
+                ax.set_xlabel("$G$ [mag]")
+            axes[0].set_ylabel("weeks term $\\kappa_W$ [ppt]")
+            axes[1].set(ylabel="its memory $\\ell_W$ [d]", ylim=(0, 60))
+            axes[0].legend(frameon=False, fontsize=8, loc="upper left")
+            fig.tight_layout()
+            ps.save(fig, "wkt02_weeks_term_by_colour.pdf", write)
+
+            fig, axes = plt.subplots(2, 1, figsize=(ps.WIDTH, ps.WIDTH * 0.95), sharex=True)
+            for ax, rows, title in ((axes[0], [[vz(d["held_out"])[k] for k in keep] for d in v3], "v3"),
+                                    (axes[1], [[vz(d["held_out"])[k] for k in keep] for d in v4],
+                                     "v4: v3 and the day-scale saturation term")):
+                im = _var_u_map(ax, rows, labels, lag_labels, title)
+                ax.set_ylabel("$G$ [mag]")
+                fig.colorbar(im, ax=ax, label="held-out var $z$")
+            axes[1].set_xlabel("time between epochs")
+            ps.save(fig, "vfo01_heldout_v3_v4.pdf", write)
+
+    day = [k for k in keep if V3_DAY[0] <= L[k] < V3_DAY[1]]
+
+    def mean_at(h, ks):
+        v = [vz(h)[k] for k in ks if vz(h)[k] is not None]
+        return float(np.mean(v)) if v else float("nan")
+    nums = {}
+    for w, b in zip("ABCDEFGHIJ", range(10), strict=True):
+        d, th = v4[b], v4[b]["fit"]["theta"]
+        kw = [1e3 * col[b][c]["fit"]["values"]["kappa_w"] for c in range(3)]
+        nums.update({f"vfo{w}G": labels[b], f"vfo{w}KappaS": f"{1e3 * th['kappa_s']:.2f}",
+                     f"vfo{w}EllS": f"{th['ell_s']:.2g}", f"vfo{w}DayThree": f"{mean_at(v3[b]['held_out'], day):.2f}",
+                     f"vfo{w}DayFour": f"{mean_at(d['held_out'], day):.2f}",
+                     f"vfo{w}Gain": f"{d['held_out']['loglike'] - d['held_out_start']['loglike']:.0f}",
+                     f"vfo{w}Ks": f"{d['held_out']['ks']:.3f}", f"vfo{w}KsCrit": f"{d['held_out']['ks_critical_5pc']:.3f}",
+                     f"vfo{w}W": f"{d['fit']['w']:.3f}",
+                     f"vfo{w}Blue": f"{kw[0]:.2f}", f"vfo{w}Mid": f"{kw[1]:.2f}", f"vfo{w}Red": f"{kw[2]:.2f}",
+                     f"vfo{w}Rise": f"{100 * (kw[2] / kw[0] - 1):+.0f}",
+                     f"vfo{w}EllBlue": f"{col[b][0]['fit']['values']['ell_w']:.0f}",
+                     f"vfo{w}EllRed": f"{col[b][2]['fit']['values']['ell_w']:.0f}",
+                     f"vfo{w}Edges": f"{ex[b]['colour_edges'][0]:.2f}, {ex[b]['colour_edges'][1]:.2f}"})
+    at_bound = sum(bool(d["fit"]["at_bound"].get("ell_s")) for d in v4)
+    faint = [b for b in range(10) if v4[b]["g_range"][0] >= 12.85]
+    gains = [v4[b]["held_out"]["loglike"] - v4[b]["held_out_start"]["loglike"] for b in range(10)]
+    mid_b = [b for b in range(10) if 10.8 <= v4[b]["g_range"][0] < 12.0]
+    rise = [kw for kw in [100 * (col[b][2]["fit"]["values"]["kappa_w"] / col[b][0]["fit"]["values"]["kappa_w"] - 1)
+                          for b in range(10)]]
+    inj = [_v4_bin(b, "star-inject", "star_inject") for b in range(10)]
+    ps_k = [(i["fit"]["values"]["kappa_s"] - i["truth"]["kappa_s"]) / i["fit"]["errors"]["kappa_s"] for i in inj
+            if i["fit"]["errors"].get("kappa_s")]
+    # the measured excess at 30–300 d, every star, and the blue → red ratio there
+    longk = [k for k in range(len(L) - 1) if 30 <= L[k] < 300]
+    lt = [[float(np.mean([r["thirds"][c]["excess"][k] for k in longk])) for c in range(4)] for r in ex]
+    shortk = [k for k in range(len(L) - 1) if L[k] < 0.3 and ex[0]["thirds"][3]["pairs"][k] >= 200]
+    st = [float(np.mean([r["thirds"][3]["excess"][k] for k in shortk])) for r in ex]
+    nums.update({"vfoEllSBound": str(at_bound), "vfoGainFaintLo": f"{min(gains[b] for b in faint):.0f}",
+                 "vfoGainFaintHi": f"{max(gains[b] for b in faint):.0f}",
+                 "vfoGainLo": f"{min(gains):.0f}", "vfoGainHi": f"{max(gains):.0f}",
+                 "vfoDayFourLo": f"{min(mean_at(v4[b]['held_out'], day) for b in mid_b):.2f}",
+                 "vfoDayFourHi": f"{max(mean_at(v4[b]['held_out'], day) for b in mid_b):.2f}",
+                 "vfoKsFail": str(sum(d["held_out"]["ks"] > max(d["held_out"]["ks_critical_5pc"], 0.03) for d in v4)),
+                 "vfoWover": str(sum(d["fit"]["w"] > 0.05 for d in v4)),
+                 "vfoPullKappaSSd": f"{np.std(ps_k):.1f}", "vfoPullKappaSMax": f"{max(ps_k, key=abs):+.1f}",
+                 "vfoRiseLo": f"{min(rise[3:8]):.0f}", "vfoRiseHi": f"{max(rise[3:8]):.0f}",
+                 "vfoRiseFaintLo": f"{min(rise[8:]):+.0f}", "vfoRiseFaintHi": f"{max(rise[8:]):+.0f}",
+                 "wktLongLo": f"{1e6 * min(r[3] for r in lt[:8]):.2f}", "wktLongHi": f"{1e6 * max(r[3] for r in lt[:8]):.2f}",
+                 "wktLongFaintLo": f"{1e6 * min(r[3] for r in lt[8:]):.2f}",
+                 "wktLongFaintHi": f"{1e6 * max(r[3] for r in lt[8:]):.2f}",
+                 "wktShortAbs": f"{1e6 * max(abs(x) for x in st):.2f}",
+                 "wktRedBlueLo": f"{min(r[2] / r[0] for r in lt[3:8]):.1f}",
+                 "wktRedBlueHi": f"{max(r[2] / r[0] for r in lt[3:8]):.1f}",
+                 "wktStars": f"{sum(r['thirds'][3]['stars'] for r in ex):,}".replace(",", "\\,")})
+    if write:
+        support.replace_numbers("vfo", {k: v for k, v in nums.items() if k.startswith("vfo")})
+        support.replace_numbers("wkt", {k: v for k, v in nums.items() if k.startswith("wkt")})
     return nums
 
 
@@ -9849,6 +10140,8 @@ if __name__ == "__main__":
         print(json.dumps(noise_v5_star_figures(), indent=1))
     elif sys.argv[1:2] == ["noise-v5-star-v3-figures"]:   # vtr01–02: v3 beside v2, held out, and what did it
         print(json.dumps(noise_v5_star_v3_figures(), indent=1))
+    elif sys.argv[1:2] == ["noise-v5-star-v4-figures"]:   # wkt01–02, vfo01: v4's read, the weeks term by colour
+        print(json.dumps(noise_v5_star_v4_figures(), indent=1))
     elif sys.argv[1:2] == ["noise-refit-v5-figures"]:   # rvf01–03: the refit v5 read, every G and lag bin held out
         print(json.dumps(noise_refit_v5_figures(), indent=1))
     elif sys.argv[1:2] == ["instrument-events"]:        # evt01: the common drift against Gaia's events

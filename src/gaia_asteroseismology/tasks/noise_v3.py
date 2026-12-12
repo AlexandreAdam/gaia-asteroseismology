@@ -471,7 +471,7 @@ def _quiet_stars(ctx, epochs, flags, sources, instrument, lo, hi, max_colour, mi
                  hold_out_sky, max_stars, windows, min_epochs, labels: str = "", max_teff: float = HOT_CUT_TEFF,
                  window_column: bool = False, saturation_column: bool = False, max_ratio: float = 0.0,
                  periods: str = "", counts: dict | None = None, r0: float | None = None,
-                 band: tuple[float, float] | None = None) -> dict:
+                 band: tuple[float, float] | None = None, scan_law: str = "") -> dict:
     """G bin [lo, hi)'s evolved quiet stars as records for a per-star likelihood, by half ({0: fitted, 1: held out}):
     ``t`` sorted, ``y`` with instrument I's drift removed, ``sigma``, ``fov`` (epochs with a known field only, the
     common windows out), ``source_id``; at most ``max_stars`` a half, at least ``min_epochs`` epochs. With ``labels``,
@@ -481,8 +481,10 @@ def _quiet_stars(ctx, epochs, flags, sources, instrument, lo, hi, max_colour, mi
     ``saturation_column``, each epoch's ``saturation`` shape f(r) (v3); with ``periods`` (a ``noise-v5-periods``
     file), the stars it found periodic left out. ``counts``, if given, gains ``periodic`` (stars left out) and
     ``ratio_dropped`` (epochs). ``r0``: the saturation shape's onset (default ``SATURATION_R0``); ``band``: the
-    stars in that band above the main sequence (``evolved_band``) instead of ``evolved_margin``. Each record also
-    carries its ``bp_rp``."""
+    stars in that band above the main sequence (``evolved_band``) instead of ``evolved_margin``; ``scan_law``: each
+    epoch's scan angle ``psi`` [rad] from that commanded scan law (``observations.scan_law``) at the star's position (the
+    sources file's ``ra``, ``dec``), a star with an epoch off the scan circle left out (counted in ``counts`` as
+    ``psi_missing``). Each record also carries its ``bp_rp``."""
     from ..observations.common_dimming import KEPT, in_common_windows
     from ..star_inference.instrument_fit import InstrumentFit
     from ..star_inference.noise_star_fit import saturation_shape
@@ -508,6 +510,20 @@ def _quiet_stars(ctx, epochs, flags, sources, instrument, lo, hi, max_colour, mi
                 raise ValueError(f"{epochs} has no per-epoch window: re-clean with the AF window (dr4-quiet-window-v1)")
             win = f["window"][rows]
     drift = InstrumentFit.from_npz(_path(ctx, instrument)).drift_curve()
+    law, u = None, None
+    if scan_law:
+        from ..coordinates import radec_to_ecliptic_unit_vector
+        from ..observations.scan_law import ScanLaw
+        from .slow_excess import scan_angles
+        law = ScanLaw.read(_path(ctx, scan_law))
+        with np.load(_path(ctx, sources), allow_pickle=False) as q:
+            qs = np.asarray(q["source_id"], np.int64)
+            j = np.searchsorted(qs, sid, sorter=np.argsort(qs))
+            o = np.argsort(qs)[np.clip(j, 0, qs.size - 1)]
+            if not np.all(qs[o] == sid):
+                raise ValueError(f"{sources}: {int(np.sum(qs[o] != sid))} stars without a position")
+            u = radec_to_ecliptic_unit_vector(np.asarray(q["ra"], float)[o], np.asarray(q["dec"], float)[o])
+    missing = 0
     halves = {0: [], 1: []}
     for k, h in enumerate(_half(sid)):
         if len(halves[h]) < max_stars:
@@ -533,10 +549,18 @@ def _quiet_stars(ctx, epochs, flags, sources, instrument, lo, hi, max_colour, mi
                 rec["window"] = fainter_window(np.asarray(win[k])[mk][keep][o]).astype(np.int8)   # bit 4; −1 neither
             if saturation_column:
                 rec["saturation"] = fs[keep][o]
+            if law is not None:
+                psi = scan_angles(law, tt, np.repeat(u[k][None], tt.size, 0))
+                if not np.all(np.isfinite(psi)):
+                    missing += 1
+                    continue
+                rec["psi"] = psi
             stars.append(rec)
         out[h] = stars
     if counts is not None:
         counts["ratio_dropped"] = dropped
+        if scan_law:
+            counts["psi_missing"] = missing
     return out
 
 
@@ -633,25 +657,37 @@ def noise_v5_star_fit(ctx, epochs: str = "", flags: str = "", sources: str = "",
                       white_spread: bool = False, start_run: str = "", labels: str = "",
                       max_teff: float = HOT_CUT_TEFF, window_column: bool = False,
                       saturation_column: bool = False, max_ratio: float = 0.0, periods_run: str = "",
-                      sat_kernel: bool = False, r0: str = "", colour_thirds: bool = False, margin_band: str = ""):
+                      sat_kernel: bool = False, r0: str = "", colour_thirds: bool = False, margin_band: str = "",
+                      arms: str = "", scan_law: str = "", start_arm: str = ""):
     """One G bin's v5 terms fitted by each quiet star's own likelihood, and judged on the held-out half; with
     ``inject``, on draws under the pair fit's terms at the stars' own times; with ``white_spread``, each star's own
     white level; with ``start_run``, started at (and judged beside) that run's fit of the bin; with ``labels``, the cool
     stars only (``cool_stars``, T_eff < ``max_teff``); with ``window_column``, the fainter AF window's offset per star
     integrated flat; with ``saturation_column``, ``max_ratio`` and ``periods_run``, v3's saturation column, epoch cut
     and periodic stars out; with ``sat_kernel``, ``r0``, ``colour_thirds`` and ``margin_band``, v4's day-scale
-    saturation term, the onset r₀, the colour thirds and the evolved-margin band (module docstring)."""
+    saturation term, the onset r₀, the colour thirds and the evolved-margin band; with ``arms`` (v5: a comma list of
+    ``noise_star_fit.ARMS``, one task per bin and arm), each arm's terms free, the stars' scan angles from ``scan_law``
+    (needed by "psi" and "all"); ``start_arm``: the start run's file of that arm (module docstring)."""
     from ..star_inference import noise_star_fit as nsf
     if not (epochs and flags and sources and instrument and g_edges and theta_run):
         raise ValueError("noise-v5-star-fit needs --epochs, --flags, --sources, --instrument, --g-edges, --theta-run")
     r0s = [float(x) for x in str(r0).split(",") if x]
+    arm_list = [a for a in str(arms).split(",") if a]
+    unknown = [a for a in arm_list if a not in nsf.ARMS]
+    if unknown:
+        raise ValueError(f"--arms {unknown}: not among {sorted(nsf.ARMS)}")
+    if arm_list and (len(r0s) > 1 or colour_thirds or margin_band or sat_kernel):
+        raise ValueError("--arms takes no --r0 list, --colour-thirds, --margin-band or --sat-kernel")
+    if any(a in ("psi", "all") for a in arm_list) and not scan_law:
+        raise ValueError("the psi arms need --scan-law")
     if colour_thirds and (len(r0s) > 1 or margin_band or inject or white_spread):
         raise ValueError("--colour-thirds takes one r0, and no --margin-band, --inject or --white-spread")
     if colour_thirds and not start_run:
         raise ValueError("--colour-thirds holds the rest at --start-run's fit: give one")
-    per = 3 if colour_thirds else max(len(r0s), 1)
+    per = 3 if colour_thirds else len(arm_list) if arm_list else max(len(r0s), 1)
     b, lo, hi = _bin_of(ctx, g_edges, bins, per)
     sub = ctx.index % per
+    arm = arm_list[sub] if arm_list else ""
     r0_used = r0s[sub % len(r0s)] if r0s else None
     band = tuple(float(x) for x in margin_band.split(",")) if margin_band else None
     pair = json.loads(_path(ctx, f"{theta_run}/bin_{b:04d}.json").read_text())
@@ -661,7 +697,7 @@ def noise_v5_star_fit(ctx, epochs: str = "", flags: str = "", sources: str = "",
     periods = _run_file(ctx, periods_run, f"periods_{b:04d}.npz") if periods_run else ""
     halves = _quiet_stars(ctx, epochs, flags, sources, instrument, lo, hi, max_colour, min_colour, evolved_margin,
                           hold_out_sky, max_stars, windows, min_epochs, labels, max_teff, window_column,
-                          saturation_column, max_ratio, periods, counts, r0_used, band)
+                          saturation_column, max_ratio, periods, counts, r0_used, band, scan_law)
     thirds = None
     if colour_thirds:
         thirds = colour_thirds_of(halves[0] + halves[1])
@@ -678,10 +714,11 @@ def noise_v5_star_fit(ctx, epochs: str = "", flags: str = "", sources: str = "",
                                 for h in (0, 1)],
            "sat_kernel": sat_kernel, "r0": r0_used if r0_used is not None else nsf.SATURATION_R0,
            "colour_thirds": colour_thirds, "colour_third": sub if colour_thirds else None,
-           "colour_edges": None if thirds is None else thirds.tolist(), "margin_band": list(band) if band else None}
+           "colour_edges": None if thirds is None else thirds.tolist(), "margin_band": list(band) if band else None,
+           "arm": arm, "scan_law": scan_law}
     start = None
     if start_run:
-        start_file = _run_file(ctx, start_run, f"star_fit_{b:04d}.json")       # files named by G bin
+        start_file = _run_file(ctx, start_run, f"star_fit_{b:04d}{'_' + start_arm if start_arm else ''}.json")
         prev = json.loads(_path(ctx, start_file).read_text())
         if prev["bin"] != b:
             raise ValueError(f"{start_file} is bin {prev['bin']}, not {b}")
@@ -711,9 +748,10 @@ def noise_v5_star_fit(ctx, epochs: str = "", flags: str = "", sources: str = "",
                       c0=float(np.clip(start["c_out"], 1.5, 1e7)), sat_kernel=sat_kernel, held=_held_but(start))
     elif start:
         fit = nsf.fit(halves[0], start["theta"], nu0=start["nu"], w0=float(np.clip(start["w"], 1e-4, 0.5)),
-                      c0=float(np.clip(start["c_out"], 2.0, 1e6)), white_spread=white_spread, sat_kernel=sat_kernel)
+                      c0=float(np.clip(start["c_out"], 2.0, 1e6)), white_spread=white_spread, sat_kernel=sat_kernel,
+                      arm=arm)
     else:
-        fit = nsf.fit(halves[0], theta0, white_spread=white_spread, sat_kernel=sat_kernel)
+        fit = nsf.fit(halves[0], theta0, white_spread=white_spread, sat_kernel=sat_kernel, arm=arm)
     out["fit"] = {k: v for k, v in fit.items() if k not in ("r_out", "star_omega")}
     out["fit_outliers"] = float(np.mean(np.array(fit["r_out"]) >= 0.5)) if fit["r_out"] else None
     held = nsf.evaluate(halves[1], fit["theta"], fit["nu"], fit["w"], fit["c_out"], rng, per_bin=per_bin,
@@ -743,7 +781,8 @@ def noise_v5_star_fit(ctx, epochs: str = "", flags: str = "", sources: str = "",
     out["seconds"] = round(time.time() - t0, 1)
     ctx.output_dir.mkdir(parents=True, exist_ok=True)
     name = "star_inject" if inject else "star_fit"
-    tag = (f"_colour{sub}" if colour_thirds else f"_r0{round(100 * r0_used):03d}" if len(r0s) > 1 else "")
+    tag = (f"_colour{sub}" if colour_thirds else f"_{arm}" if arm else
+           f"_r0{round(100 * r0_used):03d}" if len(r0s) > 1 else "")
     (ctx.output_dir / f"{name}_{b:04d}{tag}.json").write_text(json.dumps(out, indent=1))   # by G bin (and sub-task)
     return {"bin": b, "stars": out["stars"], "converged": fit["converged"]}
 

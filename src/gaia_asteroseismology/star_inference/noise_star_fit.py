@@ -103,8 +103,40 @@ stays linear. With κ_s = 0 it is v3 exactly. Its gradient keeps the form above:
 
     ∂ log p/∂ ln κ_s = 2 κ_s² Σ_ij A_ij f_i f_j e^{−τ_ij/ℓ_s},     ∂ log p/∂ ln ℓ_s = κ_s² Σ_ij A_ij f_i f_j e^{−τ_ij/ℓ_s} τ_ij/ℓ_s.
 
-The held-out pairs' variance gains κ_s² (f_i² + f_j² − 2 f_i f_j e^{−τ/ℓ_s}) (``_saturation_pairs``). Any of θ, ν, w,
-c_o may be **held** at the start (``held``: fixed bounds), as the colour thirds do (κ_W, ℓ_W refitted, the rest held).
+Any of θ, ν, w, c_o may be **held** at the start (``held``: fixed bounds), as the colour thirds do (κ_W, ℓ_W
+refitted, the rest held).
+
+**v5: terms on every epoch, from the epochs alone** (2026-12-11; Alexandre: "a model that works on the epoch level
+photometry", a per-visit offset and a term in the scan angle). K_sat and the large-error term act only on the epochs
+the error ratio flags, but at G ≈ 11–12 the on-board readout (TDI gate, window class) is chosen per transit from the
+Sky Mapper's magnitude, flips for stars near a threshold, is calibrated apart, and carries no flag; a visit's transits
+repeat its geometry, and passages days apart see the star at nearly the same scan angle ψ (median |Δψ| 2° at
+0.3–1 d, 7° at 1–3 d, 22° at 3–10 d, random beyond). Three terms, each an **arm** (``ARMS``) added to v3's S_k:
+
+    visit:  K_v(i, j) = κ_v² 1[v(i) = v(j)],      v(i) the visit: epochs chained by gaps under ``VISIT_GAP``,
+    day:    K_d(i, j) = (κ_d² + κ_df² 1[F(i) = F(j)]) e^{−|t_i − t_j|/ℓ_d},     ℓ_d in 0.05–10 d,
+    ψ:      K_ψ(i, j) = τ_ψ² 1[F(i) = F(j)] Σ_{k=1}^{3} cos 2k(ψ_i − ψ_j),
+
+the last the covariance of cos 2kψ, sin 2kψ columns per field with amplitudes of prior variance τ_ψ² (the giants'
+stage's ``object_nuisance.scan_harmonics``, so the stage's ψ prior can come from here). The visit offset makes
+covariance only within a visit (≲ 6 h); the day term reaches passages days apart and, as ℓ_d → 0.05 d, becomes a
+visit offset; the ψ term also ties epochs years apart at the same ψ. They differ in the held-out pairs at lags of
+60 d and more (``PSI_SPLIT``): pairs at matched scan angles (|Δψ| < 20°) against crossed (> 60°; ψ repeats every 180°, so |Δψ| ≤ 90°), the stt03 test, by
+each pair's z under the fit. A fourth arm, **colour** (v4's colour thirds: κ_W 13–45 % larger in the reddest third at
+G 11.25–13), lets the weeks term's amplitude change with the star's BP − RP c_k,
+
+    κ_W(c_k) = κ_W γ^{c_k − c₀},    c₀ = ``COLOUR_REF``,    γ in 0.2–5 (1: flat),
+
+so that one slope per G bin says whether the dependence is the instrument's (the same across the gate's G, continuing
+the giants' rise beyond BP − RP 1.6) or the stars'. "all" fits the four together, so the data share the excess out. Each is zero at its
+floor, where S_k is v3's. Gradients keep the form above (K_d's mask M = 1 or 1[F(i) = F(j)]):
+
+    ∂/∂ ln κ_v = 2 κ_v² Σ A ∘ V,   ∂/∂ ln κ_d(f) = 2 κ_d(f)² Σ A ∘ M ∘ E,   ∂/∂ ln ℓ_d = Σ A ∘ (κ_d² + κ_df² M) E τ/ℓ_d,
+    ∂/∂ ln τ_ψ = 2 τ_ψ² Σ A ∘ Ψ,     ∂/∂ ln γ = 2 (c_k − c₀) κ_W(c_k)² Σ A ∘ e^{−τ/ℓ_W},
+
+with V, E, Ψ the matrices above before their amplitudes. The held-out pairs' variance gains K_aa + K_bb − 2 K_ab of the
+terms beyond v5's pair variance (K_sat, K_v, K_d, K_ψ; ``_extra_kernel``) at each pair's epochs a, b
+(``_pair_indices``), and κ_W is the star's κ_W(c_k).
 
 Symbols
 -------
@@ -128,6 +160,15 @@ code                math        meaning
 ``pit``             u_k         the star's probability integral transform
 ``kappa_s``         κ_s         the day-scale saturation term's amplitude (v4)
 ``ell_s``           ℓ_s         its memory [d] (v4)
+``kappa_v``         κ_v         the visit offset's amplitude (v5)
+``kappa_d``         κ_d         the day term's amplitude shared by the fields (v5)
+``kappa_df``        κ_df        its amplitude within a field (v5)
+``ell_d``           ℓ_d         its memory [d] (v5)
+``tau_psi``         τ_ψ         the scan-angle harmonics' amplitude (v5)
+``slope_w``         γ           the weeks term's change per magnitude of BP − RP (v5)
+``colour``          c_k − c₀    the star's BP − RP less ``COLOUR_REF`` (v5)
+``psi``             ψ_i         the epoch's scan angle [rad] (v5)
+``visit``           v(i)        the epoch's visit (v5)
 ``held``            —           the fitted quantities held at their start values
 ``tau_w``           τ_W         the spread of ln ω between stars (v1)
 ``omega``           ω_k         the star's white level (v1); ω̄_k its posterior mean
@@ -156,7 +197,20 @@ SAT_START = {"kappa_s": 5e-4, "ell_s": 1.0}   # where v4 starts when the start r
 BOUNDS = {"s": (0.05, 50.0), "j": (1e-6, 0.05), "kappa_w": (1e-6, 0.05), "ell_w": npt.ELL_W_RANGE,
           "drift": (1e-15, 1e-6), "tau_o": (1e-6, 0.05), "white_big": (1e-6, 0.05), "kappa_e1": (1e-6, 0.05),
           "kappa_e2": (1e-6, 0.05), "ell_e": npt.ELL_E_RANGE, "kappa_r": (1e-6, 0.05), "ell_r": npt.ELL_R_RANGE,
-          "kappa_s": (1e-6, 0.05), "ell_s": (0.1, 10.0)}
+          "kappa_s": (1e-6, 0.05), "ell_s": (0.1, 10.0), "kappa_v": (1e-6, 0.05), "kappa_d": (1e-6, 0.05),
+          "kappa_df": (1e-6, 0.05), "ell_d": (0.05, 10.0), "tau_psi": (1e-6, 0.05), "slope_w": (0.2, 5.0)}
+FREE_V = ("kappa_v",)                     # v5: the visit offset
+FREE_D = ("kappa_d", "kappa_df", "ell_d")  # v5: the day term, shared and within a field
+FREE_P = ("tau_psi",)                     # v5: the scan-angle harmonics
+FREE_C = ("slope_w",)                     # v5: the weeks term's change with colour
+ARMS = {"visit": FREE_V, "day": FREE_D, "psi": FREE_P, "colour": FREE_C,
+        "all": FREE_V + FREE_D + FREE_P + FREE_C}
+V5_TERMS = FREE_V + FREE_D + FREE_P + FREE_C     # in the order θ's names take them
+V5_START = {"kappa_v": 3e-4, "kappa_d": 3e-4, "kappa_df": 3e-4, "ell_d": 1.0, "tau_psi": 3e-4, "slope_w": 1.0}
+COLOUR_REF = 1.0           # BP − RP where κ_W(c) = κ_W
+VISIT_GAP = 0.5            # d: epochs closer than this are one visit (a visit spans ≲ 0.25 d; the next is days away)
+PSI_HARMONICS = 3          # k = 1 … 3, as the giants' stage's ``scan_harmonics``
+PSI_SPLIT = {"min_lag": 60.0, "matched": 20.0, "crossed": 60.0}   # d, deg, deg: |Δψ| mod 180° is at most 90°
 EXTRA_BOUNDS = ((np.log(0.5), np.log(200.0)), (-12.0, 0.0), (np.log(1.5), np.log(1e7)))   # ln(ν − 2), logit w, ln c_o
 TAU_BOUNDS = (np.log(0.01), np.log(2.0))   # ln τ_W
 WHITE = ("s", "j", "white_big")            # the terms ω scales
@@ -188,6 +242,9 @@ class Chunk:
         self.fs = np.zeros((B, N))                     # every epoch's saturation shape, for K_sat (v4)
         cols = np.zeros((B, N, 2))                     # the columns beside the mean: window (v2), saturation (v3)
         self.tau = np.zeros((B, N, N))
+        self.same, self.visit, self.psi = (np.zeros((B, N, N)) for _ in range(3))   # v5: same field, visit, Ψ
+        self.has_psi = np.zeros(B, bool)
+        self.colour = np.array([float(stars[i].get("bp_rp", COLOUR_REF)) - COLOUR_REF for i in index])   # c_k − c₀
         for a, i in enumerate(index):
             s = stars[i]
             k = len(s["t"])
@@ -218,6 +275,19 @@ class Chunk:
                         cols[a, :k, c] = 0.0
             t = np.asarray(s["t"], float)
             self.tau[a, :k, :k] = np.abs(t[:, None] - t[None, :])
+            self.same[a, :k, :k] = fov[:, None] == fov[None, :]
+            vis = np.r_[0, np.cumsum(np.diff(t) >= VISIT_GAP)]
+            self.visit[a, :k, :k] = vis[:, None] == vis[None, :]
+            psi = s.get("psi")
+            if psi is not None:                       # the scan-angle harmonics' covariance within a field (v5)
+                psi = np.asarray(psi, float)
+                if not np.all(np.isfinite(psi)):
+                    raise ValueError(f"star {s.get('source_id')}: scan angle not finite at "
+                                     f"{int(np.sum(~np.isfinite(psi)))} epochs")
+                dp = psi[:, None] - psi[None, :]
+                self.psi[a, :k, :k] = self.same[a, :k, :k] * sum(np.cos(2 * h * dp)
+                                                                 for h in range(1, PSI_HARMONICS + 1))
+                self.has_psi[a] = True
         used = np.abs(cols).sum(axis=1) > 0
         self.p = 1.0 + used.sum(axis=1)                  # columns integrated flat: the mean, the window, saturation
         self.X = np.concatenate([self.v[:, :, None], cols], axis=2)
@@ -269,6 +339,8 @@ def _cov(th: dict, ch: Chunk, with_r: bool, omega=1.0):
 def _cov_corr(th: dict, ch: Chunk, with_r: bool):
     """The correlated part of S (padding: identity on the diagonal) and the kernels; ``K["wd"]`` the white diagonal."""
     Kw = np.exp(-ch.tau / th["ell_w"])
+    if "slope_w" in th:                                # v5: κ_W(c_k)² = κ_W² γ^{2(c_k − c₀)}
+        Kw = Kw * (th["slope_w"] ** (2 * ch.colour))[:, None, None]
     Ke = np.exp(-ch.tau / th["ell_e"])
     e = th["kappa_e1"] * ch.e1 + th["kappa_e2"] * ch.e2
     S = (th["kappa_w"] ** 2 * Kw + th["drift"] * ik.DRIFT_MEMORY * ch.ed + _outer(e) * Ke
@@ -281,10 +353,20 @@ def _cov_corr(th: dict, ch: Chunk, with_r: bool):
     if "ell_s" in th:                                  # v4: K_sat
         Ks = np.exp(-ch.tau / th["ell_s"])
         S = S + th["kappa_s"] ** 2 * _outer(ch.fs) * Ks
+    if "kappa_v" in th:                                # v5: the visit offset
+        S = S + th["kappa_v"] ** 2 * ch.visit
+    Kd = None
+    if "ell_d" in th:                                  # v5: the day term
+        Kd = np.exp(-ch.tau / th["ell_d"])
+        S = S + (th["kappa_d"] ** 2 + th["kappa_df"] ** 2 * ch.same) * Kd
+    if "tau_psi" in th:                                # v5: the scan-angle harmonics
+        if not ch.has_psi.all():
+            raise ValueError("the ψ term needs every star's scan angles (records' 'psi')")
+        S = S + th["tau_psi"] ** 2 * ch.psi
     S = S * ch.vv
     wd = th["s"] * ch.sig2 + th["j"] ** 2 + th["white_big"] ** 2 * (ch.b1 + ch.b2)
     S[:, ch.diag, ch.diag] += 1.0 - ch.v
-    return S, {"w": Kw, "e": Ke, "r": Kr, "s": Ks, "e_amp": e, "wd": wd}
+    return S, {"w": Kw, "e": Ke, "r": Kr, "s": Ks, "d": Kd, "e_amp": e, "wd": wd}
 
 
 def _dS_dot(name: str, A, th: dict, ch: Chunk, K: dict):
@@ -317,6 +399,19 @@ def _dS_dot(name: str, A, th: dict, ch: Chunk, K: dict):
         f = 2 * th["kappa_s"] ** 2 if name == "kappa_s" else th["kappa_s"] ** 2
         AK = A * K["s"] * (1.0 if name == "kappa_s" else ch.tau / th["ell_s"])
         return f * np.einsum("bij,bi,bj->b", AK, ch.fs, ch.fs)
+    if name == "slope_w":
+        return 2 * ch.colour * th["kappa_w"] ** 2 * np.sum(A * K["w"] * ch.vv, axis=(1, 2))
+    if name == "kappa_v":
+        return 2 * th["kappa_v"] ** 2 * np.sum(A * ch.visit * ch.vv, axis=(1, 2))
+    if name == "kappa_d":
+        return 2 * th["kappa_d"] ** 2 * np.sum(A * K["d"] * ch.vv, axis=(1, 2))
+    if name == "kappa_df":
+        return 2 * th["kappa_df"] ** 2 * np.sum(A * K["d"] * ch.same * ch.vv, axis=(1, 2))
+    if name == "ell_d":
+        amp = th["kappa_d"] ** 2 + th["kappa_df"] ** 2 * ch.same
+        return np.sum(A * amp * K["d"] * ch.tau / th["ell_d"] * ch.vv, axis=(1, 2))
+    if name == "tau_psi":
+        return 2 * th["tau_psi"] ** 2 * np.sum(A * ch.psi * ch.vv, axis=(1, 2))
     raise KeyError(name)
 
 
@@ -350,7 +445,7 @@ def _complete(th: dict, with_r: bool, nu: float) -> dict:
     out["nu"] = nu
     if not with_r:
         out["kappa_r"], out["ell_r"] = 0.0, 1.0
-    for k in FREE_S:                                   # v4's term, where it was fitted
+    for k in FREE_S + V5_TERMS:                        # v4's and v5's terms, where they were fitted
         if k in th:
             out[k] = th[k]
     out["model"] = "v5"
@@ -358,8 +453,10 @@ def _complete(th: dict, with_r: bool, nu: float) -> dict:
 
 
 def names_for(theta: dict, with_r: bool) -> tuple:
-    """The θ names a fit or an evaluation uses: ``FREE``, ``FREE_R`` with κ_r, ``FREE_S`` where θ has κ_s > 0."""
-    return FREE + (FREE_R if with_r else ()) + (FREE_S if theta.get("kappa_s", 0.0) > 0 else ())
+    """The θ names a fit or an evaluation uses: ``FREE``, ``FREE_R`` with κ_r, ``FREE_S`` where θ has κ_s > 0, and
+    v5's terms (``V5_TERMS``) that θ has."""
+    return (FREE + (FREE_R if with_r else ()) + (FREE_S if theta.get("kappa_s", 0.0) > 0 else ())
+            + tuple(k for k in V5_TERMS if theta.get(k, 0.0) > 0))
 
 
 def _logsumexp(a, axis=0):
@@ -476,19 +573,23 @@ def _start(theta0: dict, names, nu0: float, w0: float, c0: float, tau0: float | 
 
 def fit(stars: list, theta0: dict, with_r: bool | None = None, nu0: float = 10.0, w0: float = 0.01,
         c0: float = 100.0, maxiter: int = 500, errors: bool = True, white_spread: bool = False,
-        tau0: float = 0.3, sat_kernel: bool = False, held=()) -> dict:
+        tau0: float = 0.3, sat_kernel: bool = False, held=(), arm: str = "") -> dict:
     """The per-star fit (module docstring) of ``stars`` (dicts of sorted ``t``, ``y``, ``sigma``, ``fov``), started at
     ``theta0`` (the pair fit's); κ_r, ℓ_r free if ``with_r`` (default: ``theta0`` has κ_r > 0); each star's own white
     level ω_k (spread τ_W, started at ``tau0``) if ``white_spread``. Returns θ, ν, w, c_o, τ_W, their sandwich and
     Hessian errors (with ``errors``), the fit's state and each star's r_k and posterior mean ω_k. With ``sat_kernel``
     (v4), κ_s and ℓ_s free too (started at ``theta0``'s or ``SAT_START``); ``held`` names the quantities kept at their
-    start (no errors for them)."""
+    start (no errors for them). ``arm`` (v5, ``ARMS``): its terms free too, started at ``theta0``'s or ``V5_START``."""
     from scipy.optimize import minimize
     if with_r is None:
         with_r = bool(theta0.get("kappa_r", 0.0))
     if sat_kernel:
         theta0 = {**theta0, **{k: v for k, v in SAT_START.items() if not theta0.get("kappa_s", 0.0) > 0}}
-    names = FREE + (FREE_R if with_r else ()) + (FREE_S if sat_kernel else ())
+    if arm and arm not in ARMS:
+        raise ValueError(f"arm {arm!r}: not among {sorted(ARMS)}")
+    extra = ARMS[arm] if arm else ()
+    theta0 = {**theta0, **{k: V5_START[k] for k in extra if not theta0.get(k, 0.0) > 0}}
+    names = FREE + (FREE_R if with_r else ()) + (FREE_S if sat_kernel else ()) + tuple(k for k in V5_TERMS if k in extra)
     chs = chunks(stars)
     x0, bounds = _start(theta0, names, nu0, w0, c0, tau0 if white_spread else None, held)
     res = minimize(lambda x: _pass(x, names, chs, with_r), x0, jac=True, method="L-BFGS-B", bounds=bounds,
@@ -498,7 +599,7 @@ def fit(stars: list, theta0: dict, with_r: bool | None = None, nu0: float = 10.0
     out = {"theta": _complete(th, with_r, nu), "nu": nu, "w": w, "c_out": c_out, "tau_w": tau,
            "white_spread": white_spread, "nll": float(res.fun), "converged": bool(res.success),
            "iterations": int(res.nit), "evaluations": int(res.nfev), "stars": len(stars), "with_r": with_r,
-           "free": labels, "held": list(held), "sat_kernel": sat_kernel}
+           "free": labels, "held": list(held), "sat_kernel": sat_kernel, "arm": arm}
     at_bound = [bool(min(abs(v - lo), abs(v - hi)) < 1e-3) for v, (lo, hi) in zip(res.x, bounds, strict=True)]
     out["at_bound"] = {k: a for k, a in zip(labels, at_bound, strict=True)}
     _, _, rows = _pass(res.x, names, chs, with_r, per_star=True)
@@ -614,23 +715,46 @@ def evaluate(stars: list, theta: dict, nu: float, w: float, c_out: float, rng, p
     full = _complete(theta, with_r, nu)
     edges = np.asarray(npt.LAG_EDGES)
     zs = {"one": [], "lam_post": []}
-    lags = []
-    sat = full.get("kappa_s", 0.0) > 0
+    lags, dpsi = [], []
+    extra = full.get("kappa_s", 0.0) > 0 or any(full.get(k, 0.0) > 0 for k in ("kappa_v", "ell_d", "tau_psi"))
     for k, s in enumerate(stars):
         if r[k] >= 0.5:
             continue
-        before = copy.deepcopy(rng) if sat else None         # the same pairs again, for K_sat's part (v4)
+        has_psi = s.get("psi") is not None
+        before = copy.deepcopy(rng) if (extra or has_psi) else None   # the same pairs again, for their epochs
         P = npt.star_pairs_v3(np.asarray(s["t"]), _columns_corrected(s), np.asarray(s["sigma"]), rng,
                               per_bin=per_bin, fov=np.asarray(s["fov"]))
-        V_sat = _saturation_pairs(s, full, before, per_bin) if sat else 0.0
-        V = npt.pair_variance(full, P) + V_sat
+        th_k = full
+        if full.get("slope_w", 0.0) > 0:               # v5: the star's own κ_W(c_k)
+            th_k = {**full, "kappa_w": full["kappa_w"] * full["slope_w"] ** (s.get("bp_rp", COLOUR_REF) - COLOUR_REF)}
+        V_extra = 0.0
+        if before is not None:
+            a, b = _pair_indices(s, before, per_bin)
+            if extra:
+                Kx = _extra_kernel(s, full)
+                V_extra = Kx[a, a] + Kx[b, b] - 2 * Kx[a, b]
+            if has_psi:
+                ps_ = np.asarray(s["psi"], float)
+                dd = np.abs(np.rad2deg(ps_[a] - ps_[b])) % 180
+                dpsi.append(np.minimum(dd, 180 - dd))
+        elif any(s.get("psi") is not None for s in stars):
+            raise ValueError("some stars have scan angles and some not")
+        V = npt.pair_variance(th_k, P) + V_extra
         zs["one"].append(P["d"] / np.sqrt(V))
         if tau_w > 0:
-            V = npt.pair_variance({**full, "s": full["s"] * om[k], "j": full["j"] * np.sqrt(om[k]),
-                                   "white_big": full["white_big"] * np.sqrt(om[k])}, P) + V_sat
+            V = npt.pair_variance({**th_k, "s": th_k["s"] * om[k], "j": th_k["j"] * np.sqrt(om[k]),
+                                   "white_big": th_k["white_big"] * np.sqrt(om[k])}, P) + V_extra
         zs["lam_post"].append(P["d"] / np.sqrt(lam[k] * V))
         lags.append(P["lag"])
     lb = np.digitize(np.concatenate(lags), edges) - 1 if lags else np.array([], int)
+    psi_split = None
+    if dpsi:                                           # v5: the stt03 test on the held-out pairs (``PSI_SPLIT``)
+        z, dp, lg = np.concatenate(zs["lam_post"]), np.concatenate(dpsi), np.concatenate(lags)
+        far = lg >= PSI_SPLIT["min_lag"]
+        mt, cr = far & (dp < PSI_SPLIT["matched"]), far & (dp > PSI_SPLIT["crossed"])
+        psi_split = {**PSI_SPLIT, "matched_var_z": float(np.var(z[mt])) if mt.sum() >= 50 else None,
+                     "crossed_var_z": float(np.var(z[cr])) if cr.sum() >= 50 else None,
+                     "matched_pairs": int(mt.sum()), "crossed_pairs": int(cr.sum())}
     by_lag = {}
     for name, z in zs.items():
         z = np.concatenate(z) if z else np.array([])
@@ -644,26 +768,43 @@ def evaluate(stars: list, theta: dict, nu: float, w: float, c_out: float, rng, p
     return {"stars": K, "loglike": float(lp.sum()), "loglike_per_star": float(lp.mean()) if K else None,
             "outliers": float(np.mean(r >= 0.5)) if K else None, "pit_deciles": hist.tolist(), "ks": ks,
             "ks_critical_5pc": float(1.36 / np.sqrt(K)) if K else None, "lag_edges": list(npt.LAG_EDGES),
-            "by_lag": by_lag, "star_lp": lp.tolist(), "star_r": r.tolist(), "star_m": m.tolist(),
+            "by_lag": by_lag, "psi_split": psi_split, "star_lp": lp.tolist(), "star_r": r.tolist(), "star_m": m.tolist(),
             "star_n": n.astype(int).tolist(), "star_lam_post": lam.tolist(), "star_omega": om.tolist(),
             "star_pit": pit.tolist()}
 
 
-def _saturation_pairs(star: dict, theta: dict, rng, per_bin: int) -> np.ndarray:
-    """K_sat's part of the variance of the pairs ``noise_parts.star_pairs_v3`` draws for ``star`` from a generator in
-    ``rng``'s state (module docstring, v4): κ_s² (f_a² + f_b² − 2 f_a f_b e^{−τ/ℓ_s}). The pairs' epochs a, b are read
-    back exactly by drawing the same pairs of the epochs' indices i and of i² (b − a and b² − a² give a + b)."""
+def _pair_indices(star: dict, rng, per_bin: int) -> tuple[np.ndarray, np.ndarray]:
+    """The epochs a, b of the pairs ``noise_parts.star_pairs_v3`` draws for ``star`` from a generator in ``rng``'s
+    state, read back exactly by drawing the same pairs of the epochs' indices i and of i² (b − a and b² − a² give
+    a + b)."""
     t, sig, fov = np.asarray(star["t"], float), np.asarray(star["sigma"], float), np.asarray(star["fov"])
     i = np.arange(t.size, dtype=float)
-    f = np.asarray(star.get("saturation", np.zeros(t.size)), float)
     r2 = copy.deepcopy(rng)
     d1 = npt.star_pairs_v3(t, i, sig, rng, per_bin=per_bin, fov=fov)["d"]
-    P2 = npt.star_pairs_v3(t, i ** 2, sig, r2, per_bin=per_bin, fov=fov)
-    total = P2["d"] / d1
-    a = np.rint((total - d1) / 2).astype(int)
-    b = np.rint((total + d1) / 2).astype(int)
-    fa, fb = f[a], f[b]
-    return theta["kappa_s"] ** 2 * (fa ** 2 + fb ** 2 - 2 * fa * fb * np.exp(-P2["lag"] / theta["ell_s"]))
+    total = npt.star_pairs_v3(t, i ** 2, sig, r2, per_bin=per_bin, fov=fov)["d"] / d1
+    return np.rint((total - d1) / 2).astype(int), np.rint((total + d1) / 2).astype(int)
+
+
+def _extra_kernel(star: dict, theta: dict) -> np.ndarray:
+    """The covariance of ``star``'s epochs from the terms beyond v5's pair variance (module docstring, v4 and v5):
+    K_sat + K_v + K_d + K_ψ, the white part and the rest left out, for the held-out pairs' variance."""
+    th = {k: theta[k] for k in ("kappa_s", "ell_s", *V5_TERMS) if theta.get(k, 0.0) > 0}
+    th.pop("slope_w", None)
+    if "ell_d" in th:
+        th.setdefault("kappa_d", 0.0)
+        th.setdefault("kappa_df", 0.0)
+    ch = Chunk([star], [0])
+    k = len(star["t"])
+    S = np.zeros((1, ch.v.shape[1], ch.v.shape[1]))
+    if "ell_s" in th:
+        S = S + th["kappa_s"] ** 2 * _outer(ch.fs) * np.exp(-ch.tau / th["ell_s"])
+    if "kappa_v" in th:
+        S = S + th["kappa_v"] ** 2 * ch.visit
+    if "ell_d" in th:
+        S = S + (th["kappa_d"] ** 2 + th["kappa_df"] ** 2 * ch.same) * np.exp(-ch.tau / th["ell_d"])
+    if "tau_psi" in th:
+        S = S + th["tau_psi"] ** 2 * ch.psi
+    return S[0, :k, :k]
 
 
 def projections(stars: list, theta: dict, nu: float, with_r: bool | None = None):

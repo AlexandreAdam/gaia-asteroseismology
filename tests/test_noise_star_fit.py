@@ -376,13 +376,15 @@ def test_gradient_with_the_saturation_kernel_matches_differences():
         assert g[i] == pytest.approx(num, rel=1e-3, abs=1e-3), (i, g[i], num)
 
 
-def test_the_saturation_pairs_variance_is_the_kernels():
-    """The held-out pairs' K_sat part reads back each pair's epochs exactly (two epochs at one time included): it is
+def test_the_extra_pairs_variance_is_the_kernels():
+    """The held-out pairs' extra part reads back each pair's epochs exactly (two epochs at one time included): it is
     K_ii + K_jj − 2 K_ij of S's K_sat, against the epochs found by brute force."""
     rng = np.random.default_rng(24)
     s = _saturated(rng, 1)[0]
     s["t"][5] = s["t"][4]
-    V = nsf._saturation_pairs(s, THETA_V4, np.random.default_rng(3), 40)
+    a, b = nsf._pair_indices(s, np.random.default_rng(3), 40)
+    Kx = nsf._extra_kernel(s, THETA_V4)
+    V = Kx[a, a] + Kx[b, b] - 2 * Kx[a, b]
     f, t, k = s["saturation"], s["t"], THETA_V4
     K = k["kappa_s"] ** 2 * np.outer(f, f) * np.exp(-np.abs(t[:, None] - t[None, :]) / k["ell_s"])
     want = [K[i, i] + K[j, j] - 2 * K[i, j] for i, j in _pair_epochs(s, 3)]
@@ -412,3 +414,110 @@ def test_held_quantities_stay_at_their_start():
     assert out["nu"] == pytest.approx(6.0) and out["w"] == pytest.approx(0.1) and out["c_out"] == pytest.approx(100.0)
     assert out["theta"]["kappa_w"] != pytest.approx(2e-4, rel=1e-3) and out["errors"]["s"] is None
     assert out["errors"]["kappa_w"] is not None and out["held"] == list(held)
+
+
+THETA_V5 = {**THETA, "kappa_v": 4e-4, "kappa_d": 3e-4, "kappa_df": 5e-4, "ell_d": 1.5, "tau_psi": 3e-4,
+            "slope_w": 1.6}
+NAMES_V5 = nsf.FREE + nsf.V5_TERMS
+
+
+def _v5_stars(rng, k=8, theta=THETA_V5):
+    """Stars with visits days apart (passages of 2–3 transits), scan angles and colours, drawn under ``theta``."""
+    out = []
+    for _ in range(k):
+        groups = np.sort(rng.uniform(1670, 3600, int(rng.integers(12, 20))))
+        t = np.concatenate([g + np.array([0.0, 0.074, 0.25])[: int(rng.integers(1, 4))] for g in groups])
+        t = np.sort(np.r_[t, groups[:4] + 1.3])                         # some passages a day apart
+        fov = np.where(rng.random(t.size) < 0.5, 1, 2)
+        psi = np.mod(0.3 * t / 63.0 + rng.normal(0, 0.02, t.size), np.pi)
+        out.append({"t": t, "sigma": 8e-4 * rng.uniform(0.8, 1.2, t.size), "fov": fov, "y": np.zeros(t.size),
+                    "psi": psi, "bp_rp": float(rng.uniform(0.8, 1.3))})
+    return nsf.simulate(out, theta, 6.0, 0.1, 100.0, rng)
+
+
+def test_v5_terms_are_their_kernels():
+    """v5: S gains κ_v² 1[same visit] + (κ_d² + κ_df² 1[same field]) e^{−τ/ℓ_d} + τ_ψ² ΦΦᵀ (Φ the cos/sin 2kψ columns
+    per field, as the giants' stage's) over v3's, and the weeks term is scaled by γ^{2(c − c₀)}."""
+    from gaia_asteroseismology.star_inference.object_nuisance import scan_harmonics
+    rng = np.random.default_rng(31)
+    s = _v5_stars(rng, 1)[0]
+    ch = nsf.Chunk([s], [0])
+    n = len(s["t"])
+    t, fov = s["t"], s["fov"]
+    tau = np.abs(t[:, None] - t[None, :])
+    same = fov[:, None] == fov[None, :]
+    vis = np.r_[0, np.cumsum(np.diff(t) >= nsf.VISIT_GAP)]
+    Phi = scan_harmonics(np.zeros(n, np.int64), fov, s["psi"], 1.0, nsf.PSI_HARMONICS).X
+    q = THETA_V5["slope_w"] ** (2 * (s["bp_rp"] - nsf.COLOUR_REF))
+    want = (THETA_V5["kappa_v"] ** 2 * (vis[:, None] == vis[None, :])
+            + (THETA_V5["kappa_d"] ** 2 + THETA_V5["kappa_df"] ** 2 * same) * np.exp(-tau / THETA_V5["ell_d"])
+            + THETA_V5["tau_psi"] ** 2 * Phi @ Phi.T + (q - 1) * THETA["kappa_w"] ** 2 * np.exp(-tau / THETA["ell_w"]))
+    got = nsf._cov(THETA_V5, ch, False)[0][0, :n, :n] - nsf._cov(THETA, ch, False)[0][0, :n, :n]
+    assert got == pytest.approx(want, abs=1e-15)
+
+
+def test_v5_at_its_floor_is_v3():
+    """Every v5 term at zero (γ = 1): each star's log p and v3's gradient are v3's."""
+    ss = _v5_stars(np.random.default_rng(32))
+    x3 = nsf._x_of(THETA, nsf.FREE, 6.0, 0.1, 100.0)
+    floor = {**THETA, **{k: 1e-300 for k in nsf.V5_TERMS}, "ell_d": 1.0, "slope_w": 1.0}
+    x5 = nsf._x_of(floor, NAMES_V5, 6.0, 0.1, 100.0)
+    f3, g3 = nsf._pass(x3, nsf.FREE, nsf.chunks(ss), False)
+    f5, g5 = nsf._pass(x5, NAMES_V5, nsf.chunks(ss), False)
+    p = len(nsf.FREE)
+    assert f5 == pytest.approx(f3, rel=1e-12) and g5[:p] == pytest.approx(g3[:p], rel=1e-9)
+
+
+def test_gradient_with_the_v5_terms_matches_differences():
+    rng = np.random.default_rng(33)
+    ss = _v5_stars(rng)
+    chs = nsf.chunks(ss, size=4)
+    x = nsf._x_of(THETA_V5, NAMES_V5, 6.0, 0.1, 100.0) + rng.normal(0, 0.05, len(NAMES_V5) + 3)
+    f, g = nsf._pass(x, NAMES_V5, chs, False)
+    for i in range(x.size):
+        h = 1e-4
+        xp, xm = x.copy(), x.copy()
+        xp[i] += h
+        xm[i] -= h
+        num = (nsf._pass(xp, NAMES_V5, chs, False)[0] - nsf._pass(xm, NAMES_V5, chs, False)[0]) / (2 * h)
+        assert g[i] == pytest.approx(num, rel=1e-3, abs=1e-3), (NAMES_V5 + ("nu", "w", "c"))[i]
+
+
+def test_the_psi_term_needs_scan_angles_and_arms_are_checked():
+    ss = _v5_stars(np.random.default_rng(34), 3)
+    for s in ss:
+        s.pop("psi")
+    with pytest.raises(ValueError, match="scan angles"):
+        nsf._pass(nsf._x_of(THETA_V5, NAMES_V5, 6.0, 0.1, 100.0), NAMES_V5, nsf.chunks(ss), False)
+    with pytest.raises(ValueError, match="arm"):
+        nsf.fit(ss, THETA, arm="weeks")
+
+
+def test_v5_held_out_pairs_and_the_psi_split():
+    """The held-out pairs' variance carries the v5 terms at the pairs' own epochs (the star's own κ_W(c)), and the ψ
+    split counts pairs ≥ 60 d apart by |Δψ|."""
+    from gaia_asteroseismology.star_inference import noise_parts as npt
+    rng = np.random.default_rng(35)
+    ss = _v5_stars(rng, 6)
+    out = nsf.evaluate(ss, THETA_V5, 6.0, 0.1, 100.0, np.random.default_rng(4))
+    sp = out["psi_split"]
+    assert sp["matched_pairs"] + sp["crossed_pairs"] > 0 and sp["min_lag"] == 60.0
+    s = ss[0]
+    a, b = nsf._pair_indices(s, np.random.default_rng(3), 40)
+    assert list(zip(a.tolist(), b.tolist(), strict=True)) == _pair_epochs(s, 3)
+    Kx = nsf._extra_kernel(s, THETA_V5)
+    full = {**nsf._complete(THETA_V5, False, 6.0), "drift": 0.0}    # the pairs' 2Dτ is the drift's limit only
+    P = npt.star_pairs_v3(s["t"], s["y"], s["sigma"], np.random.default_rng(3), per_bin=40, fov=s["fov"])
+    S = nsf._cov(full, nsf.Chunk([s], [0]), False)[0][0, :len(s["t"]), :len(s["t"])]
+    dense = S[a, a] + S[b, b] - 2 * S[a, b]
+    kw = THETA["kappa_w"] * THETA_V5["slope_w"] ** (s["bp_rp"] - nsf.COLOUR_REF)
+    pairs = npt.pair_variance({**full, "kappa_w": kw}, P) + Kx[a, a] + Kx[b, b] - 2 * Kx[a, b]
+    assert pairs == pytest.approx(dense, rel=1e-9)
+
+
+def test_fit_with_an_arm_frees_its_terms():
+    ss = _v5_stars(np.random.default_rng(36), 20)
+    out = nsf.fit(ss, THETA, nu0=6.0, w0=0.1, c0=100.0, arm="visit", maxiter=30, errors=False)
+    assert out["arm"] == "visit" and "kappa_v" in out["free"] and "kappa_d" not in out["free"]
+    assert out["theta"]["kappa_v"] > 0 and "tau_psi" not in out["theta"]
+    assert nsf.names_for(out["theta"], False) == nsf.FREE + ("kappa_v",)

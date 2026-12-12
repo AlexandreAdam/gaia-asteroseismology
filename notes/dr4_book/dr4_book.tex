@@ -5288,6 +5288,164 @@ out in every bin, and right from 3\,d on at every $G$. Its weak place is $G$ 10.
 beside $f(r)$, or $r_0$ by $G$), and whether the weeks term is the instrument's or the calibrators' own, which decides
 how the calibrators are chosen.
 
+\section{The per-star fit v4, and what the weeks term is (study 124, 2026-12-11)}\label{sec:drb_v4_star}
+This section has two parts. The first says why the noise model has a ``weeks term'' at all, from the data, with no
+model in between. The second reads v4 (\texttt{dr4-noise-v5-star-v4}): a day-scale saturation term that did not work,
+and the weeks term split by colour, which grows with colour at $G$ 11.25--13.
+
+\subsection*{Why there is a weeks term}
+\paragraph{What a pair of epochs measures.} Take two epochs $i$ and $j$ of one quiet star, a time $\tau$ apart, and their
+difference $d=y_i-y_j$. If each epoch's error were its own and independent of every other (white noise), the variance of
+$d$ would be the sum of the two epochs' variances, the same at every $\tau$. Suppose instead that each epoch also
+carries an offset $o(t)$ that changes slowly, with covariance $\kappa^2 e^{-\tau/\ell}$ between two times $\tau$ apart.
+Then
+\begin{equation}
+\mathrm{Var}(d) = V_{\rm white} + 2\kappa^2\left(1-e^{-\tau/\ell}\right):
+\end{equation}
+two epochs much closer than $\ell$ share the offset and it cancels in their difference; two epochs much further apart do
+not share it, and it adds $2\kappa^2$. So the \emph{excess} of $\mathrm{Var}(d)$ over the white part, against $\tau$, is
+the fingerprint of anything slow: zero at short lags, rising around $\tau\approx\ell$, flat beyond. The drift (a random
+walk, $2D\tau$) keeps rising.
+
+\paragraph{The measurement} (Figure~\ref{fig:wkt01}). For the held-out half of v3's quiet stars (\wktStars{} stars,
+the stars v3 put in its outlier class left out), up to 40 pairs per star in each lag bin, each pair's $d^2$ less its
+variance under v3 \emph{without} its slow terms (every white, early-mission, large-error and field term kept; the
+window's and saturation's offsets taken out first). Averaged over stars, that is the excess above. It is what the data
+say before any slow term is fitted:
+\begin{itemize}
+\item within a day or so it is zero (within \wktShortAbs\,ppt$^2$ in every bin): the fast part of the model is right
+there;
+\item from about 10\,d to about 100\,d it rises, at every $G$, and then keeps rising slowly to the longest lags. That
+rise between 10 and 100\,d is the weeks term: the stars' measured flux carries an offset of about half a ppt (the rise
+is \wktLongLo--\wktLongHi\,ppt$^2$ at 30--300\,d below $G$ 13, \wktLongFaintLo--\wktLongFaintHi{} above)
+that stays for weeks and then changes;
+\item the slow rise beyond is the drift.
+\end{itemize}
+The dashed line is v3's fitted weeks term and drift; it follows the measurement. Nothing in the white part can make
+this shape, because the white part does not know how far apart two epochs are.
+
+\begin{figure}[htbp]
+\centering
+\drbFigure{1}{wkt01_slow_excess_by_colour}
+\caption{wkt01. The slow part of the quiet stars' noise, measured: the variance of the difference of two epochs, less
+what the white part of v3 predicts, against the time between them, for six $G$ bins, the held-out stars in three
+$BP-RP$ thirds (bootstrap errors over stars). Dashed: v3's weeks term and drift. Zero within a day, a rise between
+about 10 and 100 days, a slow rise beyond.}\label{fig:wkt01}
+\end{figure}
+
+\paragraph{Why anything in Gaia would last for weeks.} Two kinds of cause fit (Section~\ref{sec:drb_slow_origin}).
+\emph{Gaia's scanning}: a star is seen in groups of transits; within a group the transits nearly repeat their path
+across the focal plane (scan direction, CCD rows, gate and window) and their calibration (solved over neighbouring
+days), and the next group, weeks later, sees the star along another path. Any calibration error tied to that path is
+shared within a group and different between groups: an offset whose memory is the spacing of the groups, weeks. Several
+calibrations also change over weeks (charge-transfer damage between charge injections, the PSF's slow change).
+\emph{The stars}: spots or granulation that change over weeks. Earlier tests split the two: a tenth to a quarter of the
+slow term follows the scan angle (stt03, sxg), the instrument's mark; dwarfs' slow term grows with colour and
+subgiants' does not (stt04), the mark of the dwarfs' activity, which is why the calibrators are evolved stars.
+
+\paragraph{The day-scale bump.} At $G$ 11.25--11.6 the measurement has a second feature: an excess of about
+1--1.5\,ppt$^2$ at 0.3--10\,d that is gone by 20\,d. That is the excess v3 and v4 still miss (var $z$ 1.06--1.13). It is
+in all three colours alike, so it is not the stars' colour; it sits at the $G$ where the on-board gates and window
+classes switch (Section~\ref{sec:drb_ccd_gates}). A caution for reading it: pairs a day or a few days apart come only
+from the stars Gaia crosses on consecutive days (near the scanning law's nodes; the typical star has none), so a lag bin
+there is also a set of stars. v5's visit, day and scan-angle terms are aimed at it.
+
+\subsection*{The weeks term by colour}
+\paragraph{What was done.} For each $G$ bin, v4's fit was redone in each third of the stars' $BP-RP$, with only $\kappa_W$
+and $\ell_W$ free and every other term held at the bin's fit (\texttt{star-fit-colour}, 30 fits); and the same for the
+stars 0.5--1\,mag above the main sequence (\texttt{star-fit-margin}, $G$ 9.5--12), which the calibrators leave out as
+possibly active.
+
+\begin{figure}[htbp]
+\centering
+\drbFigure{1}{wkt02_weeks_term_by_colour}
+\caption{wkt02. The weeks term's amplitude $\kappa_W$ (left) and memory $\ell_W$ (right) by $G$, fitted in each third of
+the stars' colour (filled; sandwich errors), and for the stars 0.5--1\,mag above the main sequence in their own thirds
+(open, dotted; bluer, $BP-RP$ 0.7--0.9). Dotted vertical: $G=13$, the window step.}\label{fig:wkt02}
+\end{figure}
+
+\paragraph{What it shows} (Figure~\ref{fig:wkt02}, Table~\ref{tab:drb_v4_star}).
+\begin{itemize}
+\item \textbf{At $G$ 11.25--13 the weeks term grows with colour}: $\kappa_W$ is \vfoRiseLo--\vfoRiseHi\,\% larger in the
+reddest third than in the bluest, by several standard errors, and at 12--12.85 its memory is longer too (\vfoFEllBlue{}
+to \vfoFEllRed\,d at 12--12.5). The thirds meet at $BP-RP$ about 0.85 and 1.15. The direct
+measurement agrees: at 30--300\,d the reddest third's excess is \wktRedBlueLo--\wktRedBlueHi{} times the bluest's in these
+bins (wkt01).
+\item \textbf{Above $G$ 13 it does not} (\vfoRiseFaintLo{} to \vfoRiseFaintHi\,\%): there the weeks term is dominated by
+the narrower 1D windows' term, which is the instrument's, at every colour.
+\item \textbf{Below $G$ 11.25} the middle third is the largest, and the bluest third's memory runs to its lower bound
+(3\,d): no clean trend.
+\item \textbf{The stars above the main sequence} have nearly the same terms as the calibrators of the same colour, and
+the same rise with colour within their (bluer) range.
+\end{itemize}
+
+\paragraph{What the colour dependence can and cannot mean.} An instrument term that depended only on how bright a star is
+would be the same at every colour; this one is not, at $G$ 11.25--13. Two readings remain, and this test cannot tell
+them apart:
+\begin{enumerate}
+\item \textbf{The stars}: redder evolved stars vary more over weeks (cooler subgiants have larger granulation and some
+activity). Then the term should not be carried to the giants as instrument.
+\item \textbf{A colour-dependent calibration}: Gaia's photometric calibration has colour terms (the PSF's shape depends
+on the star's spectrum), solved over time scales of weeks; an error in them grows with the star's distance in colour from
+the calibrators' mean. Then it is the instrument's, and it reaches the giants by their colour. The giants themselves
+showed exactly this (Section~\ref{sec:drb_slow_origin}, sxg04): their slow term grows with $BP-RP$ beyond 1.6, where
+they agree with the subgiants below it.
+\end{enumerate}
+Against reading 1: stt04 found the subgiants' slow term flat in colour (0.52--0.58\,ppt from $BP-RP$ 0.6 to 1.8), with
+the pair fit and a different split. The next fit
+measures it as a term rather than in thirds: v5 gives $\kappa_W$ a colour slope, $\kappa_W(c)=\kappa_W\,\gamma^{c-1}$, per
+$G$ bin. If $\gamma$ is the same in the bins above and below the gate's $G$ and continues the giants' trend (sxg04), the
+instrument is the simpler reading.
+
+\subsection*{v4's day-scale saturation term}
+\paragraph{What was tried.} Beside each star's saturation column, a term that lets the saturation offset wander over
+days, $\kappa_s^2 f_if_j e^{-|t_i-t_j|/\ell_s}$, with $f$ the saturation shape of the error ratio. It did not work
+(Figure~\ref{fig:vfo01}):
+\begin{itemize}
+\item \textbf{its memory $\ell_s$ ends at a bound} (0.1 or 10\,d) in \vfoEllSBound{} of 10 bins: there is no day-scale
+term shaped like $f$;
+\item \textbf{it gains the most where nothing saturates}: \vfoGainFaintLo--\vfoGainFaintHi\,nat held out at $G\geq12.85$,
+where $f$ only marks large errors; it acts there as more weight on large-error epochs;
+\item \textbf{the excess it was built for stays}: held-out var $z$ at 0.3--3\,d \vfoDayFourLo--\vfoDayFourHi{} at $G$
+10.8--12, as under v3;
+\item the held-out PIT fails in \vfoKsFail{} of 10 bins and the outlier class is above 5\,\% in \vfoWover; the injections
+recover every term except $\kappa_s$ (pull spread \vfoPullKappaSSd, worst \vfoPullKappaSMax). The onset $r_0$ of the
+saturation shape, varied alone (1.2, 1.8, 2.4), does not help: 1.2 equals v3, the others are worse.
+\end{itemize}
+By its go/no-go, v4 is a no-go; v3 stays the noise model. The excess at a day is not carried by the epochs the error
+ratio flags, as the CCD sample already said (the gate itself has no flag). v5 tries terms on every epoch instead.
+
+\begin{figure}[htbp]
+\centering
+\drbFigure{1}{vfo01_heldout_v3_v4}
+\caption{vfo01. Held-out var $z$ (each star at its own noise scale), every $G$ bin by every lag bin, under v3 (top) and
+v4 (bottom).}\label{fig:vfo01}
+\end{figure}
+
+\begin{table}[htbp]
+\centering\small
+\caption{v4 by $G$ bin. $\kappa_s$ [ppt], $\ell_s$ [d]: the day-scale saturation term; var $z$: held out at 0.3--3\,d,
+v3 and v4; $\Delta\log L$: v4 against v3's terms on the same held-out stars [nat]; KS with its 5\,\% critical value;
+$\kappa_W$ [ppt] in the colour thirds (edges in $BP-RP$) and the reddest's rise over the bluest.}\label{tab:drb_v4_star}
+\begin{tabular}{@{}lrrrrrrrrrrrl@{}}
+\toprule
+$G$ & $\kappa_s$ & $\ell_s$ & \multicolumn{2}{c}{var $z$} & $\Delta\log L$ & KS & crit. & \multicolumn{3}{c}{$\kappa_W$} & rise & edges \\
+ & & & v3 & v4 & & & & blue & mid & red & [\%] & \\
+\midrule
+\vfoAG & \vfoAKappaS & \vfoAEllS & \vfoADayThree & \vfoADayFour & \vfoAGain & \vfoAKs & \vfoAKsCrit & \vfoABlue & \vfoAMid & \vfoARed & \vfoARise & \vfoAEdges \\
+\vfoBG & \vfoBKappaS & \vfoBEllS & \vfoBDayThree & \vfoBDayFour & \vfoBGain & \vfoBKs & \vfoBKsCrit & \vfoBBlue & \vfoBMid & \vfoBRed & \vfoBRise & \vfoBEdges \\
+\vfoCG & \vfoCKappaS & \vfoCEllS & \vfoCDayThree & \vfoCDayFour & \vfoCGain & \vfoCKs & \vfoCKsCrit & \vfoCBlue & \vfoCMid & \vfoCRed & \vfoCRise & \vfoCEdges \\
+\vfoDG & \vfoDKappaS & \vfoDEllS & \vfoDDayThree & \vfoDDayFour & \vfoDGain & \vfoDKs & \vfoDKsCrit & \vfoDBlue & \vfoDMid & \vfoDRed & \vfoDRise & \vfoDEdges \\
+\vfoEG & \vfoEKappaS & \vfoEEllS & \vfoEDayThree & \vfoEDayFour & \vfoEGain & \vfoEKs & \vfoEKsCrit & \vfoEBlue & \vfoEMid & \vfoERed & \vfoERise & \vfoEEdges \\
+\vfoFG & \vfoFKappaS & \vfoFEllS & \vfoFDayThree & \vfoFDayFour & \vfoFGain & \vfoFKs & \vfoFKsCrit & \vfoFBlue & \vfoFMid & \vfoFRed & \vfoFRise & \vfoFEdges \\
+\vfoGG & \vfoGKappaS & \vfoGEllS & \vfoGDayThree & \vfoGDayFour & \vfoGGain & \vfoGKs & \vfoGKsCrit & \vfoGBlue & \vfoGMid & \vfoGRed & \vfoGRise & \vfoGEdges \\
+\vfoHG & \vfoHKappaS & \vfoHEllS & \vfoHDayThree & \vfoHDayFour & \vfoHGain & \vfoHKs & \vfoHKsCrit & \vfoHBlue & \vfoHMid & \vfoHRed & \vfoHRise & \vfoHEdges \\
+\vfoIG & \vfoIKappaS & \vfoIEllS & \vfoIDayThree & \vfoIDayFour & \vfoIGain & \vfoIKs & \vfoIKsCrit & \vfoIBlue & \vfoIMid & \vfoIRed & \vfoIRise & \vfoIEdges \\
+\vfoJG & \vfoJKappaS & \vfoJEllS & \vfoJDayThree & \vfoJDayFour & \vfoJGain & \vfoJKs & \vfoJKsCrit & \vfoJBlue & \vfoJMid & \vfoJRed & \vfoJRise & \vfoJEdges \\
+\bottomrule
+\end{tabular}
+\end{table}
+
 \section{What DR4 itself says of the stars that are not quiet (study 111)}\label{sec:drb_dr4_flags}
 Study 108 found \drbCatStars{} of the quiet stars not quiet; study 111 looked each of them up in DR4's own tables on the
 mirror: the variability tables (its summary, classifier, eclipsing-binary models and the others), the non-single-star
@@ -6633,6 +6791,110 @@ from them stand: the network pilot's offset and the grid's rise with colour are 
 The new reference matters where the measurements become precise, and it keeps the comparison honest at the luminous
 end, where a fixed mass is biased. It is a reference for plots only: the population model keeps its own mass prior, and
 the fitted relation is what the paper measures (PLAN, "A comparison to keep in mind").
+
+\section{The likelihood along $\nu_{\max}$: why we read low above 3\,µHz (study 132, 2026-12-11)}\label{sec:drb_numax_profile}
+\paragraph{The question.} The calibration against \emph{Kepler} and TESS (Section~\ref{sec:drb_kepler_tess}) reads
+$\nu_{\max}$ right below 1\,µHz and low above it: by about 0.15\,dex at 1--3\,µHz, 0.4 at 3--6, 0.3 at 6--10 and 0.8 at
+10--20\,µHz. None of its 210 stars settled before its time ran out, so the posteriors are where the grid stood, not where
+it would end. Two explanations predict different things. If the likelihood peaks at the right $\nu_{\max}$, the grid
+simply did not get there, and more time or better seeds fix it. If the likelihood itself is high at low $\nu_{\max}$,
+no amount of time will.
+
+\paragraph{What we computed.} For 14 of those stars (2 controls near 0.9\,µHz, 12 at 4--18\,µHz, $G$ 9.6--12.4), the
+likelihood itself along $\nu_{\max}$, with no sampler: the grid's own cell likelihood on a fixed lattice of 120 values of
+$\nu_{\max}$ from 0.05 to 40\,µHz (8 values of $\Delta\nu$ averaged over at each), against the same star with no
+oscillation,
+\begin{equation}
+\Delta(\nu_{\max}) = \log L(\nu_{\max}) - \log L_0 .
+\end{equation}
+$\Delta$ large means the star's light curve wants an oscillation of that $\nu_{\max}$; the shape of $\Delta$ against
+$\nu_{\max}$ is what any posterior is made of. Five versions per star (the arms): the noise model the calibration run
+used (giants-v1), the same with the slow signal (LSP) the run found, v5 (the noise model of
+the per-star fit, Section~\ref{sec:drb_v3_star}), v5 with the LSP, and a \emph{twin}: the star's own epochs and errors, its
+fluxes replaced by a draw from the model with an oscillation at the catalogue's $\nu_{\max}$ and the amplitude the real
+star prefers there. The twin is the star as it would be if the model were exactly right: what it shows is what Gaia's
+sampling allows at best.
+
+\begin{figure}[htbp]
+\centering
+\drbFigure{1}{nmp01_profiles}
+\caption{nmp01. The likelihood along $\nu_{\max}$ for each of the 14 stars (panel label: its catalogue $\nu_{\max}$,
+blue line). Black: the star under v5; green dashed: under the calibration run's noise model; red: its twin, drawn at the
+catalogue's value. Each curve is shown relative to its own maximum; dotted, 2\,nat below it.}\label{fig:nmp01}
+\end{figure}
+
+\paragraph{What the likelihood looks like} (Figure~\ref{fig:nmp01}). The oscillation is detected: $\Delta$ at the
+catalogue's $\nu_{\max}$ is \nmpAtLo{} to \nmpAtHi\,nat above no oscillation in the 12 stars above 3\,µHz (Table~\ref{tab:drb_numax_profile}).
+But it is not located. Above 3\,µHz each curve is a plateau: it falls steeply above the true $\nu_{\max}$ and hardly at all
+below it. The maximum stands only \nmpGapLo--\nmpGapHi\,nat (median \nmpGapMedian) above $\Delta$ at the catalogue's
+value, and every $\nu_{\max}$ within 2\,nat of the maximum is, for the posterior, about as good as the best. In
+\nmpReachLow{} of the 12 stars that set reaches below a fifth of the true value (Figure~\ref{fig:nmp02}). So the data
+say ``there is an oscillation, and its $\nu_{\max}$ is not above about this value'', not where it is.
+
+\begin{figure}[htbp]
+\centering
+\drbFigure{0.75}{nmp02_flat_sets}
+\caption{nmp02. For each star (rows, by catalogue $\nu_{\max}$, star), the $\nu_{\max}$ within 2\,nat of the
+likelihood's best: the star under v5 (black) and its twin (red); dots, the best.}\label{fig:nmp02}
+\end{figure}
+
+\paragraph{It is not the noise model, nor a slow signal.} The two noise models give nearly the same curves (black against
+green in nmp01), and adding the LSP changes neither. The peak falls within 0.1\,dex of the catalogue's $\nu_{\max}$ in
+\nmpOldPeak, \nmpOldLspPeak, \nmpFivePeak{} and \nmpFiveLspPeak{} of 12 stars (old, old with the LSP, v5, v5 with the
+LSP); the median peak is \nmpFiveOffset\,dex off under v5 and \nmpOldOffset{} under the old model.
+
+\paragraph{It is the data.} The twins, whose oscillation is exactly the model's, are just as flat
+(red in nmp01, nmp02): their peak falls within 0.1\,dex in \nmpTwinPeak{} of 12, their 2-nat sets reach below a fifth of the
+truth in \nmpTwinReachLow. With Gaia's few dozen epochs, spread over years in groups of hours, and the small amplitudes
+of giants at 3--20\,µHz (a few tenths of a ppt), the power at $\nu_{\max}$ cannot be told from the same power spread
+below it. So a posterior over $\nu_{\max}$ is the plateau times the prior. The grid's prior is uniform in
+$\log\nu_{\max}$ and the plateau runs from the truth down by a decade or more, so the posterior's mass sits below the
+truth: the calibration's low readings are what the likelihood says, not a sampler that ran out of time.
+
+\paragraph{The controls.} At 0.9\,µHz the twins are sharp (a narrow peak at the truth) but the real stars are not: one
+peaks at 1.4\,µHz and one at 0.12\,µHz, each within a few nat of the truth. Two stars do not tell whether the model
+misses something at low $\nu_{\max}$; the calibration's \emph{right} average there (Section~\ref{sec:drb_kepler_tess})
+says the bias, if any, is small.
+
+\paragraph{Against the go/no-go} (fixed before the data, study 132's docstring). (1) Peak within 0.1\,dex for at least
+8 of 12 in an arm: no arm (best \nmpTwinPeak, the twins). (2) The likelihood \emph{prefers} low values by more than 2\,nat
+in at least 6 of 12: no (\nmpOldLow--\nmpFiveLspLow{} of 12): it does not prefer them, it cannot exclude them.
+(3) Undetectable ($\Delta$ at the truth under 2\,nat) in at least 6 of 12: no (\nmpFiveWeak{} under v5). (4) The controls peak
+within 0.1\,dex in every arm: no (\nmpFiveCtrl{} of 2 under v5). (5) The twins peak within 0.1\,dex for at least 10 of 12:
+no (\nmpTwinPeak): the model cannot recover its own $\nu_{\max}$ at Gaia's epochs above 3\,µHz.
+
+\begin{table}[htbp]
+\centering\small
+\caption{The 14 stars. $\Delta_{\rm true}$: the likelihood at the catalogue's $\nu_{\max}$ above no oscillation [nat];
+gap: the maximum above it [nat]; the sets within 2\,nat of the maximum [µHz], the star under v5 and its twin.}\label{tab:drb_numax_profile}
+\begin{tabular}{@{}rrrrrrr@{}}
+\toprule
+$\nu_{\max}$ [µHz] & $G$ & $\Delta_{\rm true}$ & gap & 2-nat set & twin's $\Delta_{\rm true}$ & twin's set \\
+\midrule
+\nmpATruth & \nmpAG & \nmpAAt & \nmpAGap & \nmpASet & \nmpATwinAt & \nmpATwinSet \\
+\nmpBTruth & \nmpBG & \nmpBAt & \nmpBGap & \nmpBSet & \nmpBTwinAt & \nmpBTwinSet \\
+\nmpCTruth & \nmpCG & \nmpCAt & \nmpCGap & \nmpCSet & \nmpCTwinAt & \nmpCTwinSet \\
+\nmpDTruth & \nmpDG & \nmpDAt & \nmpDGap & \nmpDSet & \nmpDTwinAt & \nmpDTwinSet \\
+\nmpETruth & \nmpEG & \nmpEAt & \nmpEGap & \nmpESet & \nmpETwinAt & \nmpETwinSet \\
+\nmpFTruth & \nmpFG & \nmpFAt & \nmpFGap & \nmpFSet & \nmpFTwinAt & \nmpFTwinSet \\
+\nmpGTruth & \nmpGG & \nmpGAt & \nmpGGap & \nmpGSet & \nmpGTwinAt & \nmpGTwinSet \\
+\nmpHTruth & \nmpHG & \nmpHAt & \nmpHGap & \nmpHSet & \nmpHTwinAt & \nmpHTwinSet \\
+\nmpITruth & \nmpIG & \nmpIAt & \nmpIGap & \nmpISet & \nmpITwinAt & \nmpITwinSet \\
+\nmpJTruth & \nmpJG & \nmpJAt & \nmpJGap & \nmpJSet & \nmpJTwinAt & \nmpJTwinSet \\
+\nmpKTruth & \nmpKG & \nmpKAt & \nmpKGap & \nmpKSet & \nmpKTwinAt & \nmpKTwinSet \\
+\nmpLTruth & \nmpLG & \nmpLAt & \nmpLGap & \nmpLSet & \nmpLTwinAt & \nmpLTwinSet \\
+\nmpMTruth & \nmpMG & \nmpMAt & \nmpMGap & \nmpMSet & \nmpMTwinAt & \nmpMTwinSet \\
+\nmpNTruth & \nmpNG & \nmpNAt & \nmpNGap & \nmpNSet & \nmpNTwinAt & \nmpNTwinSet \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\paragraph{What it means.} Above about 3\,µHz Gaia's epochs bound $\nu_{\max}$ from above and detect the oscillation,
+but do not place it. Two ways on: limit the first paper's T1 to $\nu_{\max}$ below about 3\,µHz, where the
+calibration is right; or give each star a second, independent handle on $\nu_{\max}$ (the expected value from its
+luminosity and temperature, or from the spectra's $\log g$, Section~\ref{sec:drb_logg_numax}) as part of its prior, so
+that the plateau is cut by something the epochs do not provide. The second changes what is measured: above 3\,µHz the
+relation would then rest on the prior there, not on the light curves.
 
 \section{Dimming and eclipses in the giants (studies 125, 126, 2026-12-04)}\label{sec:drb_dimming}
 \paragraph{The question.} An eclipse, or a cloud of dust passing in front of the star, only dims it. With a few tens to
