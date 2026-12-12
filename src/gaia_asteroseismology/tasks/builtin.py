@@ -59,6 +59,8 @@
   weeks term, a drift, the G ≈ 11 term) from evolved quiet stars and from giants below 120 L☉ (study 124's refit v3).
 * ``numax-profile`` (``numax_profile``): one star's likelihood along ν_max under two noises, with and without an
   LSP, and its twin's at the catalogue's ν_max (study 132).
+* ``shared-colour-table``, ``shared-colour-giants`` (``shared_colour``): the calibration term shared by all stars and
+  linear in colour, from the quiet stars, and the giants' response to it (study 133).
 
 Symbols
 -------
@@ -147,6 +149,7 @@ from . import (  # noqa: E402,F401  (registers their tasks)
     quiet_noise,
     rehearsal,
     scaling,
+    shared_colour,
     short_lag,
     slow_excess,
     star_checks,
